@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/afrase/deshi/internal/api"
@@ -27,6 +28,8 @@ type turn struct {
 	request int64      // the record of the request that is under way; 0 before it is sent
 	began   time.Time  // when that was sent
 	tries   api.Retry  // that failed since the last reply
+	empty   bool       // the last reply was empty
+	cuts    int        // how many replies in a row were cut inside a command
 	calls   []log.Call // of the last reply, those without a result
 	command *command   // the one that runs in front
 	end     *log.End   // set when the turn is to end as soon as it isn't busy
@@ -197,18 +200,67 @@ func (s *Session) replied(reply log.Reply, err error) {
 		return
 	}
 	t.calls = reply.Calls
+	s.goOn(reply)
+}
+
+// goOn does what comes after a reply.
+func (s *Session) goOn(reply log.Reply) {
+	t := s.turn
+	end, over := endOf(reply)
+	wasEmpty := t.empty
+	t.empty = over && end.How == log.EndDone && strings.TrimSpace(reply.Text) == ""
+	if reply.Stop != log.StopLength {
+		t.cuts = 0
+	}
 	switch {
-	case reply.Stop == log.StopRefusal:
-		s.halt(log.EndRefused, nil)
+	case t.end != nil:
+		s.finish()
+	case t.empty && !wasEmpty:
+		// Now and then a model says nothing after a command's result. Asked
+		// the same again it says nothing again. Twice means it has no more
+		// to add.
+		s.prod(view.Note("continue", nil, continueText))
+	case over:
+		s.halt(end.How, end.Error)
 	case reply.Stop == log.StopLength:
-		s.halt(log.EndLength, nil)
-	case reply.Stop == log.StopWindow:
-		s.halt(log.EndFailed, &log.Error{Kind: string(KindTooBig), Message: "the chat has filled the model's window"})
-	case len(reply.Calls) == 0:
-		s.halt(log.EndDone, nil)
+		s.wasCut(reply.Half)
 	default:
 		s.next()
 	}
+}
+
+const (
+	continueText = "Go on from where you stopped."
+	cutText      = "Your reply was cut at its length limit, inside a command. That command was not run."
+	maxCuts      = 2 // in a row, after which the turn ends
+)
+
+// wasCut tells the model that its reply was cut inside a command. half
+// says that this one can only be told in a note.
+func (s *Session) wasCut(half bool) {
+	t := s.turn
+	t.cuts++
+	if t.cuts > maxCuts {
+		s.halt(log.EndLength, nil)
+		return
+	}
+	for len(t.calls) > 0 {
+		s.answer(log.Result{Call: t.calls[0].Call, How: log.HowNotRun, Text: shell.NotRunCut})
+	}
+	if half && t.end == nil {
+		s.prod(view.Note("cut", nil, cutText))
+		return
+	}
+	s.next()
+}
+
+// prod asks the model to go on with a note.
+func (s *Session) prod(note string) {
+	if err := s.add(log.Input{Steered: true, Notes: []string{note}}); err != nil {
+		s.halt(log.EndFailed, notWritten(err))
+		return
+	}
+	s.send()
 }
 
 // lost voids a try that got no reply. If there is to be another one, the
@@ -244,7 +296,7 @@ func endOf(r log.Reply) (log.End, bool) {
 		full := &log.Error{Kind: string(KindTooBig), Message: "the chat has filled the model's window"}
 		return log.End{How: log.EndFailed, Error: full}, true
 	case r.Stop == log.StopLength:
-		return log.End{How: log.EndLength}, len(r.Calls) == 0
+		return log.End{How: log.EndLength}, len(r.Calls) == 0 && !r.Half
 	default:
 		return log.End{How: log.EndDone}, len(r.Calls) == 0
 	}

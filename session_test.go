@@ -2,6 +2,7 @@ package deshi
 
 import (
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -161,6 +162,67 @@ func TestATurnEndsWithTheReplyThatEndsIt(t *testing.T) {
 			chat.closeAndCompare()
 		})
 	}
+}
+
+// A model that says nothing is asked once more, and told so.
+func TestAnEmptyReply(t *testing.T) {
+	bake := fake.Reply{fake.Command{Command: "echo rye"}}
+	for name, c := range map[string]struct {
+		steps []fake.Step
+		want  string
+	}{
+		"once":           {[]fake.Step{bake, fake.Reply{}, fake.Reply{fake.Text("Baked.")}}, "reply end\ninput <note kind=\"continue\">Go on from where you stopped.</note>|\nrequest\nreply end Baked.\nend done"},
+		"twice":          {[]fake.Step{bake, fake.Reply{fake.Thinking("Hm")}, fake.Reply{}}, "stopped.</note>|\nrequest\nreply end\nend done"},
+		"now and again":  {[]fake.Step{fake.Reply{}, bake, fake.Reply{}, fake.Reply{fake.Text("Baked.")}}, "reply end Baked.\nend done"},
+		"without a call": {[]fake.Step{fake.Reply{}, fake.Reply{}}, "input Bake\nrequest\nreply end\ninput <note kind=\"continue\">Go on from where you stopped.</note>|\nrequest\nreply end\nend done"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, c.steps...)
+			chat := b.create()
+			chat.say("Bake")
+			chat.ends(1)
+			if got := script(chat.closeAndCompare()); !strings.HasSuffix(got, c.want) {
+				t.Errorf("got\n%s", got)
+			}
+			if n := len(b.posts()); n != len(c.steps) {
+				t.Errorf("%d requests were sent", n)
+			}
+			b.checkPrefixes()
+		})
+	}
+}
+
+// A reply that is cut inside a command goes on, but not forever.
+func TestACommandIsTooLong(t *testing.T) {
+	cut := fake.Reply{fake.Text("One"), fake.Command{Command: "touch ran"}, fake.Arguments(`{"command": "cat > a`), fake.Length}
+	half := fake.HTTPError{Status: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: `data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t1","name":"bash","input":{}}}
+
+data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}
+
+`}
+	b := newBakery(t, nil, cut, half, fake.Reply{fake.Command{Command: "echo short"}}, cut, cut, cut, fake.Reply{fake.Text("Here.")})
+	c := b.create()
+	c.say("Bake")
+	if end := c.ends(1); end.How != "length" {
+		t.Errorf("it ended as %+v, %v", end, end.Error)
+	}
+	c.say("Are you there?")
+	c.ends(2)
+	got := told(c.closeAndCompare())
+	for _, want := range []string{
+		"reply length One\nresult c1 not run [not run: the reply was cut at its length limit]\nresult c2 not run [not run: the reply was cut at its length limit]\n" +
+			"request\nreply length\ninput <note kind=\"cut\">Your reply was cut at its length limit, inside a command. That command was not run.</note>|\n" +
+			"request\nreply tool_use\ncommand\nresult c3 ended short",
+		"result c9 not run [not run: the reply was cut at its length limit]\nend length\nturn",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(b.folder, "ran")); err == nil {
+		t.Error("a command ran")
+	}
+	b.checkPrefixes()
 }
 
 func TestSendRefuses(t *testing.T) {
