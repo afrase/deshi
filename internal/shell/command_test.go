@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -45,6 +46,24 @@ func TestHandOver(t *testing.T) {
 		t.Errorf("at its end: %+v, output %q", r, text)
 	}
 	waitClosed(t, c.Gone())
+}
+
+func TestWaitLimit(t *testing.T) {
+	for limit, want := range map[time.Duration]time.Duration{
+		-time.Second:    0,
+		0:               0,
+		5 * time.Second: 5 * time.Second,
+		2 * time.Hour:   MaxWait,
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			began := time.Now()
+			c := &Command{PID: os.Getpid(), began: began, done: make(chan struct{})}
+			r := c.Wait(t.Context(), limit)
+			if took := time.Since(began); r.How != Running || took != want {
+				t.Errorf("a limit of %v: waited %v, %+v", limit, took, r)
+			}
+		})
+	}
 }
 
 func TestLeftBehind(t *testing.T) {

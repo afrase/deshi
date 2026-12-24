@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// How long Wait waits when it isn't told, and at most.
+// How long to wait for a command when the model doesn't say, and at most.
 const (
 	DefaultWait = 120 * time.Second
 	MaxWait     = time.Hour
@@ -115,13 +115,10 @@ func (c *Command) Done() <-chan struct{} { return c.done }
 // session is left either.
 func (c *Command) Gone() <-chan struct{} { return c.gone }
 
-// Wait returns when the command has ended, limit is over (0 is DefaultWait)
+// Wait returns when the command has ended, limit (at most MaxWait) is over
 // or ctx is done. In the last two cases the command goes on in the
 // background and the result says Running. After Done it returns at once.
 func (c *Command) Wait(ctx context.Context, limit time.Duration) Result {
-	if limit <= 0 {
-		limit = DefaultWait
-	}
 	timer := time.NewTimer(min(limit, MaxWait))
 	defer timer.Stop()
 
