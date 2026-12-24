@@ -258,6 +258,66 @@ end done`
 	}
 }
 
+// A command ends while the model writes the summary. The summary says so, but
+// it is no answer, so a turn follows as in any quiet chat.
+func TestACommandEndsWhileTheUserCompacts(t *testing.T) {
+	const compacted = "turn compact\nrequest\nended c1 "
+	for name, c := range map[string]struct {
+		end  func(b *bakery, c *chat)
+		want string
+	}{
+		"by itself": {
+			func(b *bakery, _ *chat) { b.touch("stop") },
+			compacted + "ended\ncompact\nend done\nturn command ended\nrequest\nreply end It is done.\nend done",
+		},
+		"by the user": {
+			func(b *bakery, c *chat) { b.must(c.StopCommand(t.Context(), "c1")) },
+			compacted + "stopped\ncompact\nend done",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			silence := make(chan struct{})
+			b := newBakery(
+				t, nil, fake.Reply{fake.Command{Command: server, Wait: 1}}, fake.Reply{fake.Text("I tell you when it is done.")},
+				fake.Reply{fake.Text("The user"), fake.Silence(silence), fake.Text(" bakes.")}, fake.Reply{fake.Text("It is done.")},
+			)
+			chat := b.create()
+			chat.say("Bake")
+			chat.ends(1)
+			chat.compact("", false)
+			c.end(b, chat)
+			chat.wait("end of the command", func(events []Event) bool { return endedCommands(events) == 1 })
+			close(silence)
+			chat.ends(2)
+			if strings.Contains(c.want, causeEnded) {
+				chat.ends(3)
+				if last := string(b.last().Body); strings.Count(last, "command ended") != 1 {
+					t.Errorf("the model got %s", last)
+				}
+			}
+			if got := told(chat.closeAndCompare()); !strings.HasSuffix(got, "\n"+c.want) {
+				t.Errorf("got\n%s", got)
+			}
+		})
+	}
+}
+
+// What ended before is no reason to send anything after a plain one.
+func TestCompactPlainStartsNothing(t *testing.T) {
+	b := newBakery(t, nil)
+	c := b.written(
+		log.Turn{Turn: 1}, log.Input{Text: "Serve"}, log.Request{},
+		log.Reply{Stop: log.StopToolUse, Calls: []log.Call{{Call: "c1", Command: "serve"}}},
+		log.Command{Call: "c1", Command: "serve"}, log.Result{Call: "c1", How: log.HowRunning}, log.Request{},
+		log.Reply{Stop: log.StopEnd, Text: "It runs."}, log.End{Turn: 1, How: log.EndDone},
+	)
+	c.compact("", true)
+	c.ends(2)
+	if got := script(c.closeAndCompare()); !strings.HasSuffix(got, "\ncompact\nend done") || !strings.Contains(got, "\nended c1 ") {
+		t.Errorf("got\n%s", got)
+	}
+}
+
 func TestCompactRefuses(t *testing.T) {
 	silence := make(chan struct{})
 	b := newBakery(t, nil, fake.Reply{fake.Text("Yes"), fake.Silence(silence)})

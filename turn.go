@@ -40,6 +40,7 @@ type turn struct {
 	summary     *summary    // set while the model is asked for one
 	trial       *log.Shrink // what the request leaves out; logged if the server takes it
 	full        bool        // the server has said that the chat is too big
+	wakes       bool        // a command ended while the user's compaction ran, and that is worth a turn
 	compactions int         // that the harness began by itself
 	halvings    int         // that were tried
 
@@ -481,7 +482,7 @@ func (s *Session) finish() {
 		s.live.pass(TurnEnded{Turn: t.number, How: log.EndFailed, Error: errorOf(t.unwritten)})
 	}
 	s.drop()
-	s.wake()
+	s.wake(t.wakes)
 	s.unload()
 }
 
@@ -515,9 +516,13 @@ func notRun(end string) string {
 }
 
 // wake starts a turn if a command has ended and nobody else will tell the
-// model. The log has to be loaded.
-func (s *Session) wake() {
-	if s.turn != nil || s.closing || len(s.owed) > 0 || !due(s.records, false).wakes || !mayWake(s.records) {
+// model. told says that a summary just did, but the model wasn't asked to go
+// on. The log has to be loaded.
+func (s *Session) wake(told bool) {
+	if s.turn != nil || s.closing || len(s.owed) > 0 || !mayWake(s.records) {
+		return
+	}
+	if !told && !due(s.records, false).wakes {
 		return
 	}
 	if err := s.start(causeEnded, log.Input{}); err != nil {

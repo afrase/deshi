@@ -318,9 +318,14 @@ func (s *Session) logEnd(e log.Ended) {
 	if s.closing && e.How == log.HowStopped && e.Reason == "" {
 		e.Reason = closed
 	}
-	if s.turn != nil {
+	if t := s.turn; t != nil {
 		if err := s.settle(e); err != nil {
 			s.halt(log.EndFailed, notWritten(err))
+			return
+		}
+		// The summary will tell it, so it isn't due any more after the turn.
+		if t.summary != nil && t.summary.by == log.CompactByUser {
+			t.wakes = t.wakes || due(s.records, false).wakes
 		}
 		return
 	}
@@ -330,5 +335,5 @@ func (s *Session) logEnd(e log.Ended) {
 		return
 	}
 	defer s.unload()
-	s.wake()
+	s.wake(false)
 }
