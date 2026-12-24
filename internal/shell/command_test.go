@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -206,6 +207,21 @@ func TestStuck(t *testing.T) {
 	}
 	if isClosed(c.Gone()) {
 		t.Fatal("Gone is closed and the command lives")
+	}
+
+	// All who ask while a stop runs get its answer.
+	began := time.Now()
+	var all sync.WaitGroup
+	for range 10 {
+		all.Go(func() {
+			if stuck := c.Stop(); len(stuck) != 1 {
+				t.Errorf("stuck %v", stuck)
+			}
+		})
+	}
+	all.Wait()
+	if took := time.Since(began); took > 8*2*grace {
+		t.Errorf("ten stops at once took %v", took)
 	}
 
 	// It is still there to be stopped once that is possible.

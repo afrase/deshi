@@ -225,7 +225,15 @@ func (c *Command) stop(reason string) []int {
 	c.tell()
 	c.finish(Result{How: Stopped, Took: took, Reason: reason, Stuck: stuck})
 
-	return stuck
+	// Whoever asked meanwhile gets the same answer, not a stop of their own.
+	for {
+		select {
+		case answer := <-c.stops:
+			answer <- stuck
+		default:
+			return stuck
+		}
+	}
 }
 
 func (c *Command) finish(r Result) {
