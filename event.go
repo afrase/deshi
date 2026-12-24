@@ -21,9 +21,6 @@ type Started struct {
 	At     int64  // the last event that was copied from there
 }
 
-// Limits are what is known of a model's size, in tokens. 0 is unknown.
-type Limits struct{ Window, Output int64 }
-
 // OptionsChanged gives the model that is asked from here on.
 type OptionsChanged struct {
 	Connection, Model string

@@ -1,0 +1,404 @@
+package connect
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+const madeUp = "sk-" + "rye-0123456789"
+
+var errNone = errors.New("no such key")
+
+// memory keeps keys as the system's store does.
+type memory struct {
+	keys map[string]string
+	fail error
+}
+
+func (m *memory) Get(_ context.Context, name string) ([]byte, error) {
+	key, ok := m.keys[name]
+	if !ok {
+		return nil, errNone
+	}
+	return []byte(key), m.fail
+}
+
+func (m *memory) Set(_ context.Context, name string, key []byte) error {
+	if m.fail == nil {
+		m.keys[name] = string(key)
+	}
+	return m.fail
+}
+
+func (m *memory) Delete(_ context.Context, name string) error {
+	if m.fail == nil {
+		delete(m.keys, name)
+	}
+	return m.fail
+}
+
+func newStore(t *testing.T) (*Store, *memory) {
+	t.Helper()
+	keys := &memory{keys: map[string]string{}}
+	return New(filepath.Join(t.TempDir(), "home"), keys), keys
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func get(t *testing.T, s *Store, name string) Connection {
+	t.Helper()
+	c, err := s.Get(name)
+	must(t, err)
+	return c
+}
+
+func write(t *testing.T, s *Store, text string) {
+	t.Helper()
+	must(t, os.MkdirAll(s.home, 0o700))
+	must(t, os.WriteFile(filepath.Join(s.home, connectionsName), []byte(text), 0o600))
+}
+
+func read(t *testing.T, s *Store) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(s.home, connectionsName))
+	must(t, err)
+	return string(data)
+}
+
+func TestSaveAndList(t *testing.T) {
+	s, _ := newStore(t)
+	if all, err := s.List(); err != nil || all != nil {
+		t.Fatalf("nothing saved gave %v, %v", all, err)
+	}
+	bakery := Connection{
+		Name: "bakery", API: Chat, BaseURL: "http://oven.example:8080/v1/", KeyEnv: "OVEN_KEY",
+		Headers: map[string]string{"X-Team": "${TEAM}", "X-Empty": ""}, Extra: json.RawMessage(`{"cache_control":null,"a":"<b>&"}`),
+		Reasoning: "reasoning_content", Silence: 90 * time.Second,
+		Limits: map[string]Limits{"rye/large": {Window: 200000, Output: 32000}, "oat": {}},
+	}
+	garden := Connection{Name: "garden", API: Messages}
+	must(t, s.Save(bakery))
+	must(t, s.Save(garden))
+	all, err := New(s.home, nil).List()
+	must(t, err)
+	for i := range all {
+		if all[i].Extra != nil {
+			all[i].Extra, err = marshal(all[i].Extra)
+			must(t, err)
+		}
+	}
+	if want := []Connection{bakery, garden}; !reflect.DeepEqual(all, want) {
+		t.Errorf("got  %+v\nwant %+v", all, want)
+	}
+
+	garden.API = Responses
+	must(t, s.Save(garden))
+	must(t, s.Delete("bakery"))
+	if all, err = s.List(); err != nil || len(all) != 1 || all[0].API != Responses {
+		t.Errorf("after a change and a delete: %+v, %v", all, err)
+	}
+	if err := s.Delete("bakery"); err == nil {
+		t.Error("what isn't there was deleted")
+	}
+	entries, err := os.ReadDir(s.home)
+	must(t, err)
+	for _, e := range entries {
+		info, err := e.Info()
+		must(t, err)
+		if info.Mode() != 0o600 || !slices.Contains([]string{connectionsName, lockName}, e.Name()) {
+			t.Errorf("%s has the mode %v", e.Name(), info.Mode())
+		}
+	}
+}
+
+func TestRefused(t *testing.T) {
+	s, _ := newStore(t)
+	good := Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example"}
+	for name, change := range map[string]func(*Connection){
+		"no name":             func(c *Connection) { c.Name = "" },
+		"a slash":             func(c *Connection) { c.Name = "a/b" },
+		"a space":             func(c *Connection) { c.Name = "a b" },
+		"a line break":        func(c *Connection) { c.Name = "a\n" },
+		"a dash first":        func(c *Connection) { c.Name = "-a" },
+		"a long name":         func(c *Connection) { c.Name = strings.Repeat("a", 65) },
+		"no API":              func(c *Connection) { c.API = "" },
+		"no scheme":           func(c *Connection) { c.BaseURL = "oven.example" },
+		"another scheme":      func(c *Connection) { c.BaseURL = "ftp://oven.example" },
+		"no host":             func(c *Connection) { c.BaseURL = "https://:443" },
+		"a password":          func(c *Connection) { c.BaseURL = "https://me:" + madeUp + "@oven.example" },
+		"a broken password":   func(c *Connection) { c.BaseURL = "https://me:" + madeUp + "%zz@oven.example" },
+		"a query":             func(c *Connection) { c.BaseURL = "https://oven.example?key=" + madeUp },
+		"a key as variable":   func(c *Connection) { c.KeyEnv = madeUp },
+		"extra that is null":  func(c *Connection) { c.Extra = json.RawMessage(`null`) },
+		"extra that is wrong": func(c *Connection) { c.Extra = json.RawMessage(`{"a":`) },
+		"a silence below 0":   func(c *Connection) { c.Silence = -1 },
+		"a window below 0":    func(c *Connection) { c.Limits = map[string]Limits{"rye": {Window: -1}} },
+	} {
+		c := good
+		change(&c)
+		err := s.Save(c)
+		if err == nil {
+			t.Errorf("%s was taken", name)
+		} else if strings.Contains(err.Error(), madeUp) {
+			t.Errorf("%s: the key is in the error: %v", name, err)
+		}
+	}
+	must(t, s.Save(good))
+}
+
+// A key goes to the host it was given for and to no other.
+func TestKeyStaysWithItsHost(t *testing.T) {
+	s, keys := newStore(t)
+	base := Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example"}
+	for _, c := range []struct {
+		change Connection
+		keeps  bool
+	}{
+		{Connection{API: Messages, BaseURL: "https://OVEN.example:443/v2/"}, true},
+		{Connection{API: Responses, BaseURL: "https://oven.example", KeyEnv: "OVEN_KEY"}, true},
+		{Connection{API: Messages, BaseURL: "https://garden.example"}, false},
+		{Connection{API: Messages, BaseURL: "https://oven.example.garden.example"}, false},
+		{Connection{API: Messages, BaseURL: "https://oven.example:8443"}, false},
+		{Connection{API: Messages, BaseURL: "http://oven.example"}, false},
+		{Connection{API: Messages, BaseURL: "http://oven.example:443"}, false},
+		{Connection{API: Messages}, false},
+	} {
+		must(t, s.Save(base))
+		must(t, s.SetKey("bakery", []byte("  "+madeUp+"\n")))
+		if got, err := s.Key(t.Context(), get(t, s, "bakery")); err != nil || string(got) != madeUp {
+			t.Fatalf("the key is %q, %v", got, err)
+		}
+		c.change.Name = "bakery"
+		must(t, s.Save(c.change))
+		now := get(t, s, "bakery")
+		got, err := s.Key(t.Context(), now)
+		must(t, err)
+		if now.HasKey != c.keeps || (got != nil) != c.keeps || len(keys.keys) == 1 != c.keeps {
+			t.Errorf("%s: HasKey %v, key %q, %d stored", now.Address(), now.HasKey, got, len(keys.keys))
+		}
+		if !c.keeps {
+			// A connection that a turn took before the change finds none either.
+			now.HasKey = true
+			if _, err := s.Key(t.Context(), now); !errors.Is(err, errNone) {
+				t.Errorf("%s: %v", now.Address(), err)
+			}
+		}
+		must(t, s.Delete("bakery"))
+		if len(keys.keys) > 0 {
+			t.Errorf("after the delete there is %v", keys.keys)
+		}
+	}
+
+	// The two vendors' own addresses are two hosts.
+	must(t, s.Save(Connection{Name: "own", API: Messages}))
+	must(t, s.SetKey("own", []byte(madeUp)))
+	must(t, s.Save(Connection{Name: "own", API: Responses}))
+	if get(t, s, "own").HasKey {
+		t.Error("one vendor's key goes to the other")
+	}
+}
+
+// Somebody edits the address in the file. The key isn't used there, and a
+// new one takes its place.
+func TestAddressEditedByHand(t *testing.T) {
+	s, keys := newStore(t)
+	must(t, s.Save(Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example"}))
+	must(t, s.SetKey("bakery", []byte(madeUp)))
+	text := read(t, s)
+	write(t, s, strings.Replace(text, `"url": "https://oven.example"`, `"url": "https://garden.example"`, 1))
+	c := get(t, s, "bakery")
+	if key, err := s.Key(t.Context(), c); c.BaseURL != "https://garden.example" || c.HasKey || key != nil || err != nil {
+		t.Errorf("%+v, key %q, %v", c, key, err)
+	}
+	must(t, s.SetKey("bakery", []byte("new")))
+	if len(keys.keys) != 1 || !get(t, s, "bakery").HasKey {
+		t.Errorf("stored: %v", keys.keys)
+	}
+}
+
+func TestKeyRefused(t *testing.T) {
+	s, keys := newStore(t)
+	must(t, s.Save(Connection{Name: "bakery", API: Messages}))
+	for _, key := range []string{"", " \n", madeUp + "\n" + madeUp, madeUp + " x", madeUp + "ü"} {
+		if err := s.SetKey("bakery", []byte(key)); err == nil || strings.Contains(err.Error(), madeUp) {
+			t.Errorf("%q: %v", key, err)
+		}
+	}
+	if err := s.SetKey("garden", []byte(madeUp)); err == nil {
+		t.Error("a key for no connection was taken")
+	}
+
+	// A store that is locked: nothing changes, so it can be tried again.
+	must(t, s.SetKey("bakery", []byte(madeUp)))
+	before := read(t, s)
+	keys.fail = errors.New("locked")
+	for name, err := range map[string]error{
+		"set":    s.SetKey("bakery", []byte("new")),
+		"move":   s.Save(Connection{Name: "bakery", API: Messages, BaseURL: "https://garden.example"}),
+		"delete": s.Delete("bakery"),
+	} {
+		if !errors.Is(err, keys.fail) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if after := read(t, s); after != before {
+		t.Errorf("the file has changed: %s", after)
+	}
+	if strings.Contains(before, madeUp) {
+		t.Error("the key is in the file")
+	}
+}
+
+// What a newer version wrote stays, at each level.
+func TestUnknownFieldsStay(t *testing.T) {
+	s, _ := newStore(t)
+	write(t, s, `{
+		"theme": {"dark": true},
+		"connections": [
+			{"name": "bakery", "api": "messages", "URL": "https://oven.example", "silence": "5m", "proxy": "p<1>",
+			 "limits": {"rye": {"window": 5, "images": 9}, "oat": {"images": 1}}},
+			{"name": "garden", "api": "telepathy", "url": 7}
+		]
+	}`)
+	c := get(t, s, "bakery")
+	c.BaseURL, c.Silence = "https://garden.example", 0
+	c.Limits = map[string]Limits{"rye": {Output: 3}}
+	must(t, s.Save(c))
+	must(t, s.Save(Connection{Name: "new", API: Chat}))
+	var got, want any
+	must(t, json.Unmarshal([]byte(read(t, s)), &got))
+	must(t, json.Unmarshal([]byte(`{
+		"theme": {"dark": true},
+		"connections": [
+			{"name": "bakery", "api": "messages", "url": "https://garden.example", "proxy": "p<1>",
+			 "limits": {"rye": {"output": 3, "images": 9}}},
+			{"name": "garden", "api": "telepathy", "url": 7},
+			{"name": "new", "api": "chat"}
+		]
+	}`), &want))
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+}
+
+// A connection that was broken by hand hides no other, and saving it anew
+// repairs it.
+func TestBrokenByHand(t *testing.T) {
+	s, _ := newStore(t)
+	write(t, s, `{"connections": [
+		{"name": "bakery", "api": "messages", "silence": 300},
+		{"name": "garden", "api": "chat"},
+		{"name": "garden", "api": "messages"},
+		{"name": "pond", "api": "chat", "silence": "long"},
+		{"name": "shed", "api": "chat", "limits": {"rye": 5}},
+		"what"
+	]}`)
+	all, err := s.List()
+	if len(all) != 1 || all[0].Name != "garden" || all[0].API != Chat || err == nil {
+		t.Errorf("got %+v, %v", all, err)
+	}
+	for _, name := range []string{"bakery", "garden", "pond", "shed"} {
+		if !strings.Contains(err.Error(), `"`+name+`"`) {
+			t.Errorf("%s is not in the error: %v", name, err)
+		}
+	}
+	if _, err := s.Get("bakery"); err == nil {
+		t.Error("a broken connection was given")
+	}
+	must(t, s.Save(Connection{Name: "bakery", API: Messages}))
+	if c := get(t, s, "bakery"); c.Silence != 0 {
+		t.Errorf("got %+v", c)
+	}
+
+	// A file that is no JSON is never written over.
+	write(t, s, `{"connections": [`)
+	if err := s.Save(Connection{Name: "bakery", API: Messages}); err == nil || !strings.Contains(err.Error(), connectionsName) {
+		t.Errorf("a broken file: %v", err)
+	}
+	if got := read(t, s); got != `{"connections": [` {
+		t.Errorf("the broken file is now %s", got)
+	}
+}
+
+// Many programs save at once, and somebody reads all the while.
+func TestTwoPrograms(t *testing.T) {
+	s, _ := newStore(t)
+	const programs, each = 8, 5
+	errs := make(chan error, programs)
+	for p := range programs {
+		go func() {
+			own := New(s.home, &memory{keys: map[string]string{}})
+			var err error
+			for i := range each {
+				c := Connection{Name: fmt.Sprintf("c%d-%d", p, i), API: Messages}
+				_, listErr := own.List()
+				err = errors.Join(err, own.Save(c), own.SaveModels(c, []Model{{ID: "rye"}}), listErr)
+			}
+			errs <- err
+		}()
+	}
+	for range programs {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	all, err := s.List()
+	must(t, err)
+	if len(all) != programs*each {
+		t.Errorf("%d connections, want %d", len(all), programs*each)
+	}
+	for _, c := range all {
+		if models, err := s.Models(c); err != nil || len(models) != 1 {
+			t.Errorf("%s: %v, %v", c.Name, models, err)
+		}
+	}
+}
+
+func TestModels(t *testing.T) {
+	s, _ := newStore(t)
+	c := Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example", Limits: map[string]Limits{
+		"rye": {Output: 5}, "spelt": {Window: 7}, "oat": {},
+	}}
+	must(t, s.Save(c))
+	typed := []Model{{ID: "oat"}, {ID: "rye", Limits: Limits{Output: 5}}, {ID: "spelt", Limits: Limits{Window: 7}}}
+	want := func(c Connection, want []Model) {
+		t.Helper()
+		if got, err := s.Models(c); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("got  %+v, %v\nwant %+v", got, err, want)
+		}
+	}
+	want(c, typed)
+
+	must(t, s.SaveModels(c, []Model{
+		{ID: "wheat", Name: "Wheat", Limits: Limits{Window: 1, Output: 2}, Adaptive: true, Efforts: []string{"low", "high"}},
+		{ID: "rye", Limits: Limits{Window: 3, Output: 4}, Efforts: []string{}},
+	}))
+	want(c, []Model{
+		{ID: "wheat", Name: "Wheat", Limits: Limits{Window: 1, Output: 2}, Adaptive: true, Efforts: []string{"low", "high"}},
+		{ID: "rye", Limits: Limits{Window: 3, Output: 5}, Efforts: []string{}},
+		{ID: "oat"},
+		{ID: "spelt", Limits: Limits{Window: 7}},
+	})
+
+	// Another address has other models.
+	moved := c
+	moved.BaseURL = "https://garden.example"
+	want(moved, typed)
+
+	must(t, s.Delete("bakery"))
+	want(c, typed)
+}
