@@ -251,6 +251,12 @@ func TestStrict(t *testing.T) {
 		strings.Replace(request(hello), `"stream":true`, `"stream":true,"temperature":1`, 1): "unknown field",
 		strings.Replace(request(hello), `"max_tokens":100,`, "", 1):                          "max_tokens",
 		request(hello) + "x": "after the JSON value",
+		strings.Replace(request(hello), `"model":"baker-1",`, "", 1): "model: Field required",
+		strings.Replace(request(hello), `"stream":true,`, "", 1):     "only streams",
+		request(user(picture("url", "image/png", "AAAA"))):           "needs base64 data",
+		request(user(picture("base64", "", "AAAA"))):                 "needs base64 data",
+		request(user(picture("base64", "image/png", ""))):            "needs base64 data",
+		request(hello + "," + use + "," + user(`{"type":"tool_result","tool_use_id":"t1","content":[`+picture("base64", "", "AAAA")+`]}`)): "needs base64 data",
 	} {
 		s := New(Reply{Text("Hi")})
 		got := post(t, serve(t, s), body)
@@ -265,6 +271,52 @@ func TestStrict(t *testing.T) {
 	s := New(Reply{Text("Hi")})
 	if got := post(t, serve(t, s), good); got.code != http.StatusOK {
 		t.Errorf("a good request got %+v", got)
+	}
+}
+
+func picture(kind, media, data string) string {
+	return `{"type":"image","source":{"type":"` + kind + `","media_type":"` + media + `","data":"` + data + `"}}`
+}
+
+func TestNeedsItsHeaders(t *testing.T) {
+	const version = "Anthropic-Version"
+	for _, c := range []struct {
+		header map[string]string
+		status int
+		want   string
+	}{
+		{map[string]string{version: "2026-10-21"}, http.StatusUnauthorized, "x-api-key header is required"},
+		{map[string]string{"X-Api-Key": "k"}, http.StatusBadRequest, "anthropic-version: header is required"},
+		{map[string]string{"X-Api-Key": "k", version: "2026-10-21"}, http.StatusOK, ""},
+		{map[string]string{"Authorization": "Bearer k", version: "2026-10-21"}, http.StatusOK, ""},
+	} {
+		s := New(Reply{Text("Hi")})
+		r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(request(hello)))
+		for name, value := range c.header {
+			r.Header.Set(name, value)
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != c.status || !strings.Contains(w.Body.String(), c.want) || (s.Violations() == nil) != (c.want == "") {
+			t.Errorf("%v: %d %s, violations %q", c.header, w.Code, w.Body, s.Violations())
+		}
+	}
+}
+
+// Thinking that wasn't asked for has no text, and its signature is still
+// good.
+func TestThinkingIsShownOnlyIfAskedFor(t *testing.T) {
+	quiet := func(messages string) string {
+		return strings.Replace(request(messages), `,"display":"summarized"`, "", 1)
+	}
+	s := New(Reply{Thinking("Rye?"), Text("Yes")}, Reply{Text("Hi")})
+	url := serve(t, s)
+	blocks := content(t, post(t, url, quiet(hello)).body)
+	if strings.Contains(blocks, "Rye?") || !strings.Contains(blocks, `"thinking":""`) {
+		t.Errorf("got %s", blocks)
+	}
+	if got := post(t, url, quiet(hello+`,{"role":"assistant","content":`+blocks+"},"+hello)); got.code != http.StatusOK {
+		t.Errorf("sent back: %+v", got)
 	}
 }
 
@@ -320,7 +372,7 @@ func TestThinkingMustFitWhatCameBefore(t *testing.T) {
 }
 
 func TestLimits(t *testing.T) {
-	image := `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + strings.Repeat("A", 4000) + `"}}`
+	image := picture("base64", "image/png", strings.Repeat("A", 4000))
 	body := request(`{"role":"user","content":[` + image + "," + image + `]}`)
 	for _, c := range []struct {
 		limits Limits
