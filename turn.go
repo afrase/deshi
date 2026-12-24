@@ -35,8 +35,9 @@ type turn struct {
 	end     *log.End   // set when the turn is to end as soon as it isn't busy
 }
 
-// start begins a turn with a message. The log has to be loaded. With an error
-// no turn runs.
+// start begins a turn with a message, or with none if in is empty and there
+// is nothing to tell the model. The log has to be loaded. With an error no
+// turn runs.
 func (s *Session) start(cause string, in log.Input) error {
 	conn, options, err := s.model()
 	if err != nil {
@@ -58,9 +59,11 @@ func (s *Session) start(cause string, in log.Input) error {
 		return err
 	}
 	s.turn = &turn{number: number, conn: conn, options: options, over: make(chan struct{})}
-	if err := s.add(in); err != nil {
-		s.halt(log.EndFailed, notWritten(err))
-		return err
+	if len(in.Notes)+len(in.Images) > 0 || in.Text != "" {
+		if err := s.add(in); err != nil {
+			s.halt(log.EndFailed, notWritten(err))
+			return err
+		}
 	}
 	s.send()
 	return nil

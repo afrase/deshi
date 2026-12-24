@@ -14,6 +14,7 @@ import (
 
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/view"
 )
 
 // written makes a chat whose log goes on with these records and then stops,
@@ -169,16 +170,25 @@ func TestCutAnywhere(t *testing.T) {
 		sizes = append(sizes, at+len(line)-1) // all but its end
 		at += len(line)
 	}
-	for _, size := range sizes[3:] { // a chat without a model takes no message
+	for i, size := range sizes[3:] { // a chat without a model takes no message
 		b.must(os.WriteFile(path, whole[:size], 0o600))
 		b.server.Add(fake.Reply{fake.Thinking("Again"), fake.Text("Here.")})
 		s, err := b.Open(t.Context(), c.id)
 		b.must(err)
 		seen := s.live.n
 		again := b.watch(s)
-		again.say("Go on")
+		if _, err := view.Answered(readLog(t, c.dir)); i%2 == 0 || err != nil { // nothing to go on from
+			again.say("Go on")
+		} else {
+			b.must(again.Continue(t.Context()))
+		}
 		again.wait("end", func(events []Event) bool {
-			return count(events, func(e TurnEnded) bool { return e.How == "done" }) > 0 && len(events) > 0 && events[len(events)-1].N > seen+3
+			if len(events) == 0 {
+				return false
+			}
+			last := events[len(events)-1]
+			end, ok := last.Body.(TurnEnded)
+			return ok && last.N > seen && end.How == "done"
 		})
 		b.must(again.Close(t.Context()))
 		<-again.done

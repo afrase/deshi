@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/view"
 )
 
 // Session is an open chat. It may be used by many at a time.
@@ -126,6 +127,31 @@ func (s *Session) Send(ctx context.Context, p Prompt) error {
 			return err
 		}
 		return s.start(p.Cause, in)
+	})
+}
+
+// Continue starts a turn without a new message, after one that failed, was
+// stopped or was cut off. The model gets the chat as it is, and only if it
+// had the last word a note that it should go on. The errors are those of
+// Send.
+func (s *Session) Continue(ctx context.Context) error {
+	return s.ask(ctx, func() error {
+		if s.turn != nil {
+			return ErrRunning
+		}
+		if err := s.load(); err != nil {
+			return err
+		}
+		defer s.unload()
+		answered, err := view.Answered(s.records)
+		if err != nil {
+			return err
+		}
+		var in log.Input
+		if answered {
+			in.Notes = []string{view.Note("continue", nil, continueText)}
+		}
+		return s.start("", in)
 	})
 }
 

@@ -172,9 +172,9 @@ func TestAnEmptyReply(t *testing.T) {
 		want  string
 	}{
 		"once":           {[]fake.Step{bake, fake.Reply{}, fake.Reply{fake.Text("Baked.")}}, "reply end\ninput <note kind=\"continue\">Go on from where you stopped.</note>|\nrequest\nreply end Baked.\nend done"},
-		"twice":          {[]fake.Step{bake, fake.Reply{fake.Thinking("Hm")}, fake.Reply{}}, "stopped.</note>|\nrequest\nreply end\nend done"},
+		"twice":          {[]fake.Step{bake, fake.Reply{fake.Thinking("Hm")}, fake.Reply{}}, "stopped.</note>|\nrequest\nreply end\n" + "end done"},
 		"now and again":  {[]fake.Step{fake.Reply{}, bake, fake.Reply{}, fake.Reply{fake.Text("Baked.")}}, "reply end Baked.\nend done"},
-		"without a call": {[]fake.Step{fake.Reply{}, fake.Reply{}}, "input Bake\nrequest\nreply end\ninput <note kind=\"continue\">Go on from where you stopped.</note>|\nrequest\nreply end\nend done"},
+		"without a call": {[]fake.Step{fake.Reply{}, fake.Reply{}}, "input Bake\nrequest\nreply end\ninput <note kind=\"continue\">Go on from where you stopped.</note>|\nrequest\nreply end\n" + "end done"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil, c.steps...)
@@ -223,6 +223,72 @@ data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}
 		t.Error("a command ran")
 	}
 	b.checkPrefixes()
+}
+
+func TestContinue(t *testing.T) {
+	b := newBakery(
+		t, nil,
+		fake.HTTPError{Status: 401, Body: "who?"},
+		fake.Reply{fake.Command{Command: "echo rye"}}, fake.HTTPError{Status: 402, Body: "pay"},
+		fake.Reply{fake.Text("One"), fake.Length}, fake.Reply{fake.Text("Two.")},
+		fake.Reply{fake.Text("No."), fake.Refusal}, fake.Reply{fake.Text("Well, yes.")},
+	)
+	c := b.create()
+	if err := c.Continue(t.Context()); err == nil || c.turn != nil {
+		t.Errorf("an empty chat went on: %v", err)
+	}
+	c.say("Bake")
+	c.ends(1)
+	for turn := 2; turn <= 4; turn++ { // after no reply, after a result and after half a reply
+		b.must(c.Continue(t.Context()))
+		c.ends(turn)
+	}
+	c.say("Eat")
+	c.ends(5)
+	b.must(c.Continue(t.Context()))
+	c.ends(6)
+	want := `turn
+input Bake
+request
+void key refused
+end failed key refused (401): who?
+turn
+request
+reply tool_use
+command
+result c1 ended rye
+[exit 0, T s]
+request
+void no money
+end failed no money (402): pay
+turn
+request
+reply length One
+end length
+turn
+input <note kind="continue">Go on from where you stopped.</note>|
+request
+reply end Two.
+end done
+turn
+input Eat
+request
+reply refusal No.
+end refused
+turn
+request
+reply end Well, yes.
+end done`
+	if got := told(c.closeAndCompare()); !strings.HasSuffix(got, want) {
+		t.Errorf("got\n%s", got)
+	}
+	b.checkPrefixes()
+	for _, turns := range [][2]int{{0, 1}, {2, 3}, {5, 6}} { // the same request, not one more message
+		posts := b.posts()
+		if first, again := string(posts[turns[0]].Body), string(posts[turns[1]].Body); first != again {
+			t.Errorf("Continue sent\n%s\nafter\n%s", again, first)
+		}
+	}
 }
 
 func TestSendRefuses(t *testing.T) {
