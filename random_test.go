@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/afrase/deshi/fake"
+	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -194,7 +195,7 @@ func (p *player) step() string {
 	if err == nil {
 		return p.reply(request, reply)
 	}
-	if errors.Is(err, errBroken) && p.chance(50) { // the user pressed Stop just then
+	if isBroken(err) && p.chance(50) { // the user pressed Stop just then
 		if reply.Text != "" {
 			p.add(log.Reply{Request: request, By: p.by(), Cut: true, Text: reply.Text})
 		}
@@ -205,6 +206,11 @@ func (p *player) step() string {
 		return log.EndFailed
 	}
 	return ""
+}
+
+func isBroken(err error) bool {
+	e, ok := errors.AsType[*api.Error](err)
+	return ok && e.Kind == api.Broken
 }
 
 // answer makes the server's next step.
@@ -239,7 +245,7 @@ func (p *player) answer() fake.Step {
 // send checks a request against the last one to the same model.
 func (p *player) send(req view.Request) (log.Reply, error) {
 	p.t.Helper()
-	now := pieces(req)
+	now := pieces(p.t, req)
 	if last := p.sent[p.options.Model]; len(last) > len(now) || !slices.Equal(last, now[:len(last)]) {
 		p.t.Fatalf("a request changed what was sent before:\n%q\n%q", last, now)
 	}
@@ -363,7 +369,7 @@ func (p *player) shrink() string {
 func (p *player) upcoming(records []log.Record) []string {
 	p.t.Helper()
 	n := int64(len(records))
-	return pieces(p.build(append(slices.Clip(records),
+	return pieces(p.t, p.build(append(slices.Clip(records),
 		log.Record{N: n + 1, Body: p.options}, log.Record{N: n + 2, Body: log.Input{Text: "And now?"}})))
 }
 
