@@ -1,0 +1,301 @@
+package view
+
+import (
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/afrase/deshi/internal/log"
+)
+
+var (
+	baker    = log.Options{API: "messages", URL: "https://api.example", Model: "baker-1"}
+	gardener = log.Options{API: "chat", URL: "http://shed.example", Model: "gardener-1"}
+)
+
+func by(o log.Options) log.By { return log.By{o.API, o.URL, o.Model} }
+
+// chat numbers the bodies, after a first line and the pick of the baker.
+func chat(bodies ...log.Body) []log.Record {
+	var records []log.Record
+	for _, b := range append([]log.Body{log.Session{ID: "a", System: "You bake."}, baker}, bodies...) {
+		records = append(records, log.Record{N: int64(len(records) + 1), Body: b})
+	}
+	return records
+}
+
+func say(text string) log.Input { return log.Input{Text: text} }
+
+func answer(text string) log.Reply {
+	return log.Reply{By: by(baker), Stop: log.StopEnd, Text: text, Raw: json.RawMessage(`"` + text + `"`)}
+}
+
+// ask is a reply with a command. Its raw form is its text and the id.
+func ask(text, call, id string) log.Reply {
+	r := answer(text)
+	r.Stop = log.StopToolUse
+	r.Calls = []log.Call{{Call: call, ID: id, Command: "do " + call}}
+	return r
+}
+
+func done(call string) log.Result {
+	return log.Result{Call: call, How: log.HowEnded, Text: call + " done"}
+}
+
+// lines writes a request down, a line to a message.
+func lines(t *testing.T, records []log.Record) string {
+	t.Helper()
+	req, err := Build(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, m := range req.Messages {
+		words := []string{"user:"}
+		if m.Reply != nil {
+			words = replyWords(*m.Reply)
+		}
+		for _, r := range m.Results {
+			words = append(words, r.ID+"="+r.Text)
+		}
+		for _, p := range m.Parts {
+			if p.Image != nil {
+				words = append(words, "<"+p.Image.File+">")
+			} else {
+				words = append(words, "["+p.Text+"]")
+			}
+		}
+		out = append(out, strings.Join(words, " "))
+	}
+	return strings.Join(out, "\n")
+}
+
+func replyWords(r Reply) []string {
+	words := []string{"model:"}
+	if r.Raw != nil {
+		words = append(words, "raw", string(r.Raw))
+	} else {
+		words = append(words, "["+r.Text+"]")
+	}
+	if r.NoReasoning {
+		words = append(words, "no reasoning")
+	}
+	for _, c := range r.Calls {
+		word := c.ID + ":" + c.Command
+		if c.Bad {
+			word += "(bad)"
+		}
+		words = append(words, word)
+	}
+	return words
+}
+
+func TestBuild(t *testing.T) {
+	picture := log.Input{
+		Notes: []string{"<note>n</note>"}, Files: []log.File{{Path: "/src/AGENTS.md", Text: "Use rye."}},
+		Images: []log.Image{{File: "img/a.png"}, {File: "img/b.png"}}, Text: "Like this",
+	}
+	refused := ask("No", "c1", "x1")
+	refused.Stop = log.StopRefusal
+	cut := log.Reply{By: by(baker), Cut: true, Text: "Half a"}
+	bad := ask("Try", "c1", "x1")
+	bad.Calls[0] = log.Call{Call: "c1", ID: "x1", Bad: `{"comm`}
+
+	for name, c := range map[string]struct {
+		bodies []log.Body
+		want   string
+	}{
+		"a turn": {
+			[]log.Body{
+				log.Turn{Turn: 1}, say("Bake"), log.Request{}, ask("Yes", "c1", "x1"), log.Command{Call: "c1"}, done("c1"),
+				log.Request{}, answer("Baked"), log.End{}, log.Turn{Turn: 2}, say("Thanks"),
+			},
+			"user: [Bake]\nmodel: raw \"Yes\" x1:do c1\nuser: x1=c1 done\nmodel: raw \"Baked\"\nuser: [Thanks]",
+		},
+		"all that an input has, the user's words last": {
+			[]log.Body{picture},
+			`user: [<note>n</note>] [<note kind="instructions" file="/src/AGENTS.md">Use rye.</note>] <img/a.png> <img/b.png> [Like this]`,
+		},
+		"a message in the middle comes after the results": {
+			[]log.Body{say("Bake"), ask("Yes", "c1", "x1"), say("Rye!"), done("c1"), log.Input{Notes: []string{"n"}}},
+			"user: [Bake]\nmodel: raw \"Yes\" x1:do c1\nuser: x1=c1 done [Rye!] [n]",
+		},
+		"void, empty and refused replies are left out": {
+			[]log.Body{
+				say("Bake"), log.Request{}, log.Void{}, answer(" \n"), refused, log.Result{Call: "c1", How: log.HowNotRun}, say("Please"),
+			},
+			"user: [Bake] [Please]",
+		},
+		"a cut reply has only its text": {
+			[]log.Body{say("Bake"), cut, say("Go on")},
+			"user: [Bake]\nmodel: [Half a]\nuser: [Go on]",
+		},
+		"bad arguments": {
+			[]log.Body{say("Bake"), bad, done("c1")},
+			"user: [Bake]\nmodel: raw \"Try\" x1:(bad)\nuser: x1=c1 done",
+		},
+		"another model gets the plain version, with our ids": {
+			[]log.Body{say("Bake"), ask("Yes", "c1", "x/1!"), done("c1"), answer("Baked"), gardener, say("Plant")},
+			"user: [Bake]\nmodel: [Yes] c1:do c1\nuser: c1=c1 done\nmodel: [Baked]\nuser: [Plant]",
+		},
+		"and the first one its own again": {
+			[]log.Body{
+				say("Bake"), ask("Yes", "c1", "x1"), done("c1"), answer("Baked"), gardener, say("Plant"),
+				log.Reply{By: by(gardener), Text: "Planted", Raw: json.RawMessage(`{}`)}, baker, say("Slice"),
+			},
+			"user: [Bake]\nmodel: raw \"Yes\" x1:do c1\nuser: x1=c1 done\nmodel: raw \"Baked\"\nuser: [Plant]\nmodel: [Planted]\nuser: [Slice]",
+		},
+		"a server may use an id again": {
+			[]log.Body{say("Bake"), ask("1", "c1", "x"), done("c1"), ask("2", "c2", "x"), done("c2")},
+			"user: [Bake]\nmodel: raw \"1\" x:do c1\nuser: x=c1 done\nmodel: raw \"2\" x:do c2\nuser: x=c2 done",
+		},
+		"a shrink": {
+			[]log.Body{
+				picture, ask("Yes", "c1", "x1"), done("c1"), // 3, 4, 5
+				log.Shrink{Drop: []log.Drop{{N: 3, Image: new(1), Text: "[img/b.png]"}, {N: 5, Text: "[out/c1.txt]"}}},
+				ask("More", "c2", "x2"), done("c2"),
+			},
+			`user: [<note>n</note>] [<note kind="instructions" file="/src/AGENTS.md">Use rye.</note>] <img/a.png> [[img/b.png]] [Like this]` +
+				"\nmodel: raw \"Yes\" no reasoning x1:do c1\nuser: x1=[out/c1.txt]\nmodel: raw \"More\" x2:do c2\nuser: x2=c2 done",
+		},
+		"a compaction, and a shrink before it": {
+			[]log.Body{
+				say("Bake"), ask("Yes", "c1", "x1"), done("c1"), log.Shrink{Drop: []log.Drop{{N: 5, Text: "-"}}},
+				log.Compact{Text: "So far"}, answer("On"), say("Go"),
+			},
+			"user: [So far]\nmodel: raw \"On\"\nuser: [Go]",
+		},
+		"a rewind to before a message": {
+			[]log.Body{say("Bake"), answer("Baked"), say("Eat"), answer("Eaten"), log.Rewind{To: 4}, say("Slice")},
+			"user: [Bake]\nmodel: raw \"Baked\"\nuser: [Slice]",
+		},
+		"a rewind is undone": {
+			[]log.Body{
+				say("Bake"), answer("Baked"), log.Rewind{To: 2}, log.Rewind{To: 4, Undo: true}, say("Eat"),
+			},
+			"user: [Bake]\nmodel: raw \"Baked\"\nuser: [Eat]",
+		},
+		"a rewind to before a rewind's own part": {
+			[]log.Body{
+				say("Bake"), answer("Baked"), log.Rewind{To: 2}, say("Plant"), answer("Planted"), // 3 to 7
+				say("Water"), log.Rewind{To: 7}, say("Rest"),
+			},
+			"user: [Plant]\nmodel: raw \"Planted\"\nuser: [Rest]",
+		},
+		"a rewind to before a compaction and a shrink": {
+			[]log.Body{
+				say("Bake"), ask("Yes", "c1", "x1"), done("c1"), // 3 to 5
+				log.Shrink{Drop: []log.Drop{{N: 5, Text: "-"}}}, log.Compact{Text: "So far"}, answer("On"),
+				log.Rewind{To: 5}, say("Go"),
+			},
+			"user: [Bake]\nmodel: raw \"Yes\" x1:do c1\nuser: x1=c1 done [Go]",
+		},
+		"a pick outlives a rewind": {
+			[]log.Body{say("Bake"), answer("Baked"), gardener, log.Rewind{To: 4}, say("Eat")},
+			"user: [Bake]\nmodel: [Baked]\nuser: [Eat]",
+		},
+		"an unknown kind": {
+			[]log.Body{say("Bake"), log.Unknown{Kind: "weather"}},
+			"user: [Bake]",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := lines(t, chat(c.bodies...)); got != c.want {
+				t.Errorf("got\n%s\nwant\n%s", got, c.want)
+			}
+		})
+	}
+}
+
+func TestBuildNamesTheChat(t *testing.T) {
+	first := log.Session{ID: "b", System: "You bake.", Tool: log.Tool{Name: "bash"}}
+	req, err := Build([]log.Record{{N: 1, Body: first}, {N: 2, Body: say("Bake")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.CacheKey != "b" || req.System != first.System || req.Tool.Name != "bash" {
+		t.Errorf("got %+v", req)
+	}
+	first.First = &log.First{ID: "a"}
+	req, err = Build([]log.Record{{N: 1, Body: first}, {N: 2, Body: say("Bake")}})
+	if err != nil || req.CacheKey != "a" {
+		t.Errorf("a fork has the cache key %q, %v", req.CacheKey, err)
+	}
+}
+
+func TestBuildRefuses(t *testing.T) {
+	for name, records := range map[string][]log.Record{
+		"nothing":               nil,
+		"no first line":         {{N: 1, Body: say("Bake")}},
+		"no message":            chat(),
+		"a reply at the end":    chat(say("Bake"), answer("Baked")),
+		"a reply to nothing":    chat(answer("Baked"), say("Eat")),
+		"two replies in a row":  chat(say("Bake"), answer("Baked"), answer("Baked"), say("Eat")),
+		"a call left open":      chat(say("Bake"), ask("Yes", "c1", "x1"), say("Eat")),
+		"a reply to a call":     chat(say("Bake"), ask("Yes", "c1", "x1"), answer("Baked"), done("c1")),
+		"a result too many":     chat(say("Bake"), ask("Yes", "c1", "x1"), done("c1"), done("c1")),
+		"a result for no call":  chat(say("Bake"), done("c1")),
+		"an input that is void": chat(say("Bake"), answer("Baked"), say(" ")),
+	} {
+		if req, err := Build(records); err == nil {
+			t.Errorf("%s: got %+v", name, req)
+		}
+	}
+}
+
+func TestNote(t *testing.T) {
+	got := Note("instructions", [][2]string{{"file", "/a \"b\"\n<c>&"}}, "x</note>y</ NOTE >z<note>")
+	want := `<note kind="instructions" file="/a &quot;b&quot; &lt;c&gt;&">x< /note>y< / NOTE >z<note></note>`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// numbers gives the places of the records.
+func numbers(records []log.Record) []int64 {
+	var ns []int64
+	for _, r := range records {
+		ns = append(ns, r.N)
+	}
+	return ns
+}
+
+func TestHistory(t *testing.T) {
+	start := func(call string) log.Command { return log.Command{Call: call} }
+	running := func(call string) log.Result { return log.Result{Call: call, How: log.HowRunning} }
+	left := func(call string) log.Result { return log.Result{Call: call, How: log.HowEnded, Left: true} }
+	end := func(call string) log.Ended { return log.Ended{Call: call} }
+	server := []log.Body{say("Serve"), ask("Yes", "c1", "x1"), start("c1")} // 3, 4, 5
+	from := func(bodies ...log.Body) []log.Body { return slices.Concat(server, bodies) }
+
+	for name, c := range map[string]struct {
+		bodies []log.Body
+		want   []int64
+	}{
+		"all of it":                        {from(running("c1"), end("c1")), []int64{1, 2, 3, 4, 5, 6, 7}},
+		"without what was rewound":         {from(done("c1"), log.Rewind{To: 2}), []int64{1, 2, 7}},
+		"with a server that outlives it":   {from(running("c1"), log.Rewind{To: 2}), []int64{1, 2, 7, 5, 6}},
+		"with what a command left behind":  {from(left("c1"), log.Rewind{To: 2}), []int64{1, 2, 7, 5, 6}},
+		"and its later end":                {from(running("c1"), log.Rewind{To: 2}, end("c1")), []int64{1, 2, 7, 5, 6, 8}},
+		"not with one that had ended":      {from(running("c1"), end("c1"), log.Rewind{To: 2}), []int64{1, 2, 8}},
+		"nor with an end without a start":  {from(done("c1"), log.Rewind{To: 2}, end("c1")), []int64{1, 2, 7}},
+		"with an end that was cut":         {from(running("c1"), say("On"), end("c1"), log.Rewind{To: 6}), []int64{1, 2, 3, 4, 5, 6, 8, 9}},
+		"with the pick that was cut":       {from(done("c1"), gardener, baker, log.Rewind{To: 2}), []int64{1, 2, 8, 9}},
+		"a server once after two rewinds":  {from(running("c1"), log.Rewind{To: 3}, say("On"), log.Rewind{To: 7}), []int64{1, 2, 3, 7, 5, 6, 9}},
+		"after the rewind that counts":     {from(running("c1"), log.Rewind{To: 3}, say("On"), log.Rewind{To: 2}), []int64{1, 2, 9, 5, 6}},
+		"a server in its place after undo": {from(running("c1"), log.Rewind{To: 2}, log.Rewind{To: 6, Undo: true}), []int64{1, 2, 3, 4, 5, 6, 8}},
+	} {
+		if got := numbers(History(chat(c.bodies...))); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", name, got, c.want)
+		}
+	}
+
+	// In a fork the first chat's commands are not ours, whatever they do.
+	fork := chat(from(running("c1"), log.Rewind{To: 2})...)
+	fork[0].Body = log.Session{ID: "b", From: &log.From{ID: "a", At: 6}}
+	if got := numbers(History(fork)); !reflect.DeepEqual(got, []int64{1, 2, 7}) {
+		t.Errorf("a fork shows %v", got)
+	}
+}
