@@ -38,13 +38,13 @@ func NotRunArguments(received string) string {
 	return "[not run: the arguments were not valid JSON: " + strings.NewReplacer("\r", " ", "\n", " ").Replace(start) + "]"
 }
 
-// Text is what the model gets: the output, cut in the middle if it is long,
-// and a last line that says how the command stands. It has at most limit
-// bytes, and never more than MaxText.
-func (c *Command) Text(r Result, limit int) string {
-	last := c.lastLine(r)
+// Text is what the model gets: the output in the file at path, cut in the
+// middle if it is long, and a last line that says how the command stands. It
+// has at most limit bytes, and never more than MaxText. shown is the file as
+// the model is told of it.
+func Text(path, shown, last string, limit int) string {
 	limit = min(limit, MaxText) - len(last) - 1 // and a newline
-	output, err := cutFile(c.spec.Output, c.spec.Shown, limit)
+	output, err := cutFile(path, shown, limit)
 	if err != nil {
 		output = "[its output can't be read: " + plain(err) + "]"
 	}
@@ -54,7 +54,8 @@ func (c *Command) Text(r Result, limit int) string {
 	return output + last
 }
 
-func (c *Command) lastLine(r Result) string {
+// LastLine says how the command stands.
+func (c *Command) LastLine(r Result) string {
 	switch r.How {
 	case Running:
 		return fmt.Sprintf(`[still running after %.0f s, process %d. Output goes to %q. You get a note when it ends. To stop it: %s]`,

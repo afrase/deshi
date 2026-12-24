@@ -106,8 +106,12 @@ func (c *Command) wait(t *testing.T) (Result, string) {
 	t.Helper()
 	waitClosed(t, c.Done())
 	r := c.Wait(context.Background(), 0)
-	text := c.Text(r, MaxText)
+	text := c.text(r)
 	return r, text[:strings.LastIndexByte(text, '[')]
+}
+
+func (c *Command) text(r Result) string {
+	return Text(c.spec.Output, c.spec.Shown, c.LastLine(r), MaxText)
 }
 
 // setVar changes a package variable for one test.

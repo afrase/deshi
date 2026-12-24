@@ -60,8 +60,8 @@ func TestLeftBehind(t *testing.T) {
 			}
 			// What the model is told to do works.
 			line := killLine(r.Groups)
-			if !strings.HasSuffix(c.Text(r, MaxText), "It left processes running. To stop them: "+line+"]") {
-				t.Errorf("text %q", c.Text(r, MaxText))
+			if text := c.text(r); !strings.HasSuffix(text, "It left processes running. To stop them: "+line+"]") {
+				t.Errorf("text %q", text)
 			}
 			killer, _ := start(t, line)
 			if r, out := killer.wait(t); r.Exit != 0 {

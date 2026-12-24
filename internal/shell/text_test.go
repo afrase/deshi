@@ -13,14 +13,16 @@ import (
 	"unicode/utf8"
 )
 
-// written is a command as it would be with this output.
-func written(t *testing.T, output string) *Command {
+const shown = "$DESHI_CHAT/out/c6.txt"
+
+// written is a file with this output.
+func written(t *testing.T, output string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "c6.txt")
 	if err := os.WriteFile(path, []byte(output), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return &Command{PID: 4242, spec: Spec{Output: path, Shown: "$DESHI_CHAT/out/c6.txt"}}
+	return path
 }
 
 func TestLastLine(t *testing.T) {
@@ -53,8 +55,9 @@ func TestLastLine(t *testing.T) {
 			"[stopped after 41 s: the disk is full, but process 4260 could not be ended]",
 		},
 	}
+	c := &Command{PID: 4242, spec: Spec{Shown: shown}}
 	for _, tt := range tests {
-		if got := written(t, "").Text(tt.r, MaxText); got != tt.want {
+		if got := c.LastLine(tt.r); got != tt.want {
 			t.Errorf("got  %s\nwant %s", got, tt.want)
 		}
 	}
@@ -71,22 +74,19 @@ func TestLastLine(t *testing.T) {
 }
 
 func TestShortOutput(t *testing.T) {
-	r := Result{How: Ended, Took: time.Second, Bytes: 1}
+	const last = "[exit 0, 1.0 s]"
 	for out, want := range map[string]string{
+		"":      last,
 		"rye\n": "rye\n[exit 0, 1.0 s]",
 		"rye":   "rye\n[exit 0, 1.0 s]",
 		"\n":    "\n[exit 0, 1.0 s]",
 	} {
-		if got := written(t, out).Text(r, MaxText); got != want {
+		if got := Text(written(t, out), shown, last, MaxText); got != want {
 			t.Errorf("%q gave %q", out, got)
 		}
 	}
 
-	c := written(t, "")
-	if err := os.Remove(c.spec.Output); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := c.Text(r, MaxText), "[its output can't be read: no such file or directory]\n[exit 0, 1.0 s]"; got != want {
+	if got, want := Text(filepath.Join(t.TempDir(), "c6.txt"), shown, last, MaxText), "[its output can't be read: no such file or directory]\n[exit 0, 1.0 s]"; got != want {
 		t.Errorf("without its file: %q", got)
 	}
 }
@@ -113,7 +113,7 @@ func TestCutLines(t *testing.T) {
 		all.WriteString("loaf " + strconv.Itoa(i) + "\n")
 	}
 	for _, output := range []string{all.String(), all.String()[:100_000]} {
-		got, err := cutFile(written(t, output).spec.Output, "$DESHI_CHAT/out/c6.txt", MaxText)
+		got, err := cutFile(written(t, output), shown, MaxText)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -140,7 +140,7 @@ func TestLongLine(t *testing.T) {
 	for _, size := range []int{2001, 50_000, 10 << 20} {
 		line := "START" + strings.Repeat("x", size-8) + "END"
 		for _, output := range []string{line, line + "\n", "one\n" + line + "\nthree\n"} {
-			got, err := cutFile(written(t, output).spec.Output, "$DESHI_CHAT/out/c6.txt", MaxText)
+			got, err := cutFile(written(t, output), shown, MaxText)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -172,8 +172,7 @@ func TestCutAnything(t *testing.T) {
 			b.WriteString(parts[random.IntN(weight)])
 		}
 		limit := 700 + random.IntN(MaxText)
-		r := Result{How: Ended, Took: time.Second, Bytes: int64(b.Len())}
-		got := written(t, b.String()).Text(r, limit)
+		got := Text(written(t, b.String()), shown, CutOff, limit)
 		if len(got) > min(limit, MaxText) {
 			t.Fatalf("%d bytes with a limit of %d", len(got), limit)
 		}
