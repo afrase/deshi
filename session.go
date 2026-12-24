@@ -314,8 +314,11 @@ func (s *Session) add(b log.Body) error {
 	s.records = append(s.records, r)
 	s.live.set(func() {
 		s.live.n = r.N
-		if _, ok := b.(log.Options); ok {
+		switch b.(type) {
+		case log.Options:
 			s.live.options = pickOf(s.records)
+		case log.End:
+			s.live.end = nil
 		}
 	})
 	return nil

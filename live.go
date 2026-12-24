@@ -24,6 +24,10 @@ type live struct {
 	options Options
 	running []Command
 	readers map[*reader]bool
+
+	// end is the end of the last turn while the log doesn't have it. Who
+	// joins now would wait for it forever.
+	end *passing
 }
 
 type reader struct {
@@ -54,6 +58,9 @@ func (l *live) pass(b Body) {
 	e := Event{Time: time.Now().UTC().Truncate(time.Millisecond), Body: b} // as the log has it
 	l.set(func() {
 		_, last := b.(TurnEnded) // without it a reader would wait forever
+		if last {
+			l.end = &passing{l.n, e}
+		}
 		for r := range l.readers {
 			if len(r.passing) < maxPassing || last {
 				r.passing = append(r.passing, passing{l.n, e})
@@ -69,6 +76,9 @@ func (l *live) join() (*reader, error) {
 		return nil, ErrClosed
 	}
 	r := &reader{wake: make(chan struct{}, 1)}
+	if l.end != nil {
+		r.passing = append(r.passing, *l.end)
+	}
 	l.readers[r] = true
 	return r, nil
 }

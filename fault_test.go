@@ -1,12 +1,14 @@
 package deshi
 
 import (
+	"context"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/afrase/deshi/fake"
 )
@@ -93,6 +95,17 @@ func TestAFailedWriteEndsTheTurn(t *testing.T) {
 	end := c.ends(1)
 	if end.How != "failed" || end.Error == nil || end.Error.Kind != KindNotWritten {
 		t.Errorf("it ended as %+v, %v", end, end.Error)
+	}
+	// Who joins only now is told too.
+	late, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	for e, err := range c.Events(late, 0) {
+		if err != nil {
+			t.Fatalf("a late reader: %v", err)
+		}
+		if _, over := e.Body.(TurnEnded); over {
+			break
+		}
 	}
 	if err := c.Send(t.Context(), Prompt{Text: "Hello?"}); err == nil {
 		t.Error("a turn started in a chat that can't be written")
