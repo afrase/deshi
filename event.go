@@ -1,180 +1,236 @@
 package deshi
 
-import "time"
+import (
+	"encoding/json"
+	"strings"
+	"time"
+)
 
-// Event is one thing that happened in a chat. It is a record of the log,
-// so a chat that is opened again gives the same events as it did live.
+// Event is one thing that happened in a chat. One with a number is a record
+// of the log, so a chat that is opened again gives the same events as it did
+// live. The others are Text, Thinking and Output, which are only for a
+// screen, and the TurnEnded of a turn that could not be written down.
 type Event struct {
-	N    int64 // its place in the log
+	N    int64 // its place in the log; 0 if it has none
 	Time time.Time
 	Body Body
 }
 
 // Body is what happened: one of the types below, by value.
-type Body interface{ event() }
+type Body interface{ event() string }
+
+// MarshalJSON writes one flat object: the number and the time, a word for
+// the type, as "reply", and then the fields of the body.
+func (e Event) MarshalJSON() ([]byte, error) {
+	head, err := json.Marshal(struct {
+		N     int64     `json:"n,omitempty"`
+		Time  time.Time `json:"time"`
+		Event string    `json:"event"`
+	}{e.N, e.Time, e.Body.event()})
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(e.Body)
+	if err != nil || string(body) == "{}" {
+		return head, err
+	}
+	head[len(head)-1] = ',' // {head} and {body} become {head,body}
+	return append(head, body[1:]...), nil
+}
 
 // Started is the first event of every chat.
 type Started struct {
-	ID     string
-	Folder string
-	From   string // the chat it was forked from; "" for none
-	At     int64  // the last event that was copied from there
+	ID     string `json:"id"`
+	Folder string `json:"folder"`
+	From   string `json:"from,omitempty"` // the chat it was forked from; "" for none
+	At     int64  `json:"at,omitempty"`   // the last event that was copied from there
 }
 
 // OptionsChanged gives the model that is asked from here on.
 type OptionsChanged struct {
-	Connection, Model string
-	Effort            string // "" is the server's default
-	Limits            Limits
+	Connection string `json:"connection"`
+	Model      string `json:"model"`
+	Effort     string `json:"effort,omitempty"` // "" is the server's default
+	Limits     Limits `json:"limits,omitzero"`
 }
 
 // TurnStarted begins a turn. All up to its TurnEnded belongs to it.
 type TurnStarted struct {
-	Turn    int
-	Cause   string // "" is the user
-	Program string // that runs the turn
+	Turn    int    `json:"turn"`
+	Cause   string `json:"cause,omitempty"`   // "" is the user
+	Program string `json:"program,omitempty"` // that runs the turn
 }
 
 // Input is a message to the model.
 type Input struct {
-	ID      string // the host's own; "" if it gave none
-	Text    string
-	Images  []InputImage
-	Notes   []string // what the host and the harness add, with their tags
-	Steered bool     // it went into a turn that was running
+	ID      string       `json:"id,omitempty"` // the host's own; "" if it gave none
+	Text    string       `json:"text,omitempty"`
+	Images  []InputImage `json:"images,omitempty"`
+	Notes   []string     `json:"notes,omitempty"`   // what the host and the harness add, with their tags
+	Steered bool         `json:"steered,omitempty"` // it went into a turn that was running
 }
 
 // InputImage is an image as it is kept.
 type InputImage struct {
-	Type string // its media type
-	File string // relative to the chat's folder
+	Type string `json:"type"` // its media type
+	File string `json:"file"` // relative to the chat's folder
 }
 
 // RequestStarted is one try to get a reply. Its N names the reply.
 type RequestStarted struct {
-	Bytes int64
-	For   string // "turn", or "compact" for a summary
+	Bytes int64  `json:"bytes"`
+	For   string `json:"for"` // "turn", or "compact" for a summary
 }
 
 // RequestVoid says that a try got no reply, and that what was shown of it
 // is void.
 type RequestVoid struct {
-	Request int64
-	Error   Error
-	Usage   *Usage    // nil if the server didn't say
-	Again   time.Time // when the next try starts; zero for none
-}
-
-// ErrorKind says what went wrong, in a word a program can act on.
-type ErrorKind string
-
-// Error is why a try or a turn failed.
-type Error struct {
-	Kind       ErrorKind
-	Status     int
-	Code       string
-	Message    string // the server's words
-	RequestID  string
-	RetryAfter time.Duration
+	Request int64     `json:"request"`
+	Error   Error     `json:"error"`
+	Usage   *Usage    `json:"usage,omitempty"` // nil if the server didn't say
+	Again   time.Time `json:"again,omitzero"`  // when the next try starts; zero for none
 }
 
 // Usage counts tokens. Input is without what was read from the cache or
 // written to it.
 type Usage struct {
-	Input, CacheRead, CacheWrite, Output int64
+	Input      int64 `json:"input"`
+	CacheRead  int64 `json:"cache_read"`
+	CacheWrite int64 `json:"cache_write"`
+	Output     int64 `json:"output"`
 
-	Thinking int64   // the part of Output that was thinking; 0 if not said
-	Cost     float64 // 0 if the server said none
+	Thinking int64   `json:"thinking,omitempty"` // the part of Output that was thinking; 0 if not said
+	Cost     float64 `json:"cost,omitempty"`     // 0 if the server said none
 }
 
 // Reply is a complete reply, or the part that was there at a Stop.
 type Reply struct {
-	Request  int64 // the N of its RequestStarted
-	Text     string
-	Thinking string
-	Calls    []Call
-	Stop     string // end, tool_use, length, window or refusal; "" if it was cut
-	Cut      bool
-	Usage    *Usage // nil if the server didn't say
+	Request  int64  `json:"request"` // the N of its RequestStarted
+	Text     string `json:"text"`
+	Thinking string `json:"thinking,omitempty"`
+	Calls    []Call `json:"calls,omitempty"`
+	Stop     string `json:"stop,omitempty"` // end, tool_use, length, window or refusal; "" if it was cut
+	Cut      bool   `json:"cut,omitempty"`
+	Usage    *Usage `json:"usage,omitempty"` // nil if the server didn't say
 }
 
 // Call is a command the model asks for.
 type Call struct {
-	Call    string // its id in this chat: c1, c2 and so on
-	Command string
+	Call    string `json:"call"` // its id in this chat: c1, c2 and so on
+	Command string `json:"command"`
 }
 
 // CommandStarted says that a command runs.
 type CommandStarted struct {
-	Call, Command string
-	PID           int
-	Started       time.Time // by the process table
-	Output        string    // its output file, relative to the chat's folder
+	Call    string    `json:"call"`
+	Command string    `json:"command"`
+	PID     int       `json:"pid"`
+	Started time.Time `json:"started"` // by the process table
+	Output  string    `json:"output"`  // its output file, relative to the chat's folder
 }
 
 // CommandResult is what the model is told of a command. Each Call gets one.
 type CommandResult struct {
-	Call string
-	How  string // ended, running, stopped, not run or unknown
-	Exit *int   // nil if there is none
-	Took time.Duration
-	Text string // what the model gets
-	Left bool   // it ended, but processes it started live on
+	Call string        `json:"call"`
+	How  string        `json:"how"`            // ended, running, stopped, not run or unknown
+	Exit *int          `json:"exit,omitempty"` // nil if there is none
+	Took time.Duration `json:"took_ns"`
+	Text string        `json:"text"`           // what the model gets
+	Left bool          `json:"left,omitempty"` // it ended, but processes it started live on
 }
 
 // CommandEnded is the end of a command that went on in the background, or
 // of what a command left behind.
 type CommandEnded struct {
-	Call string
-	How  string // ended, stopped or unknown
-	Exit *int   // nil if there is none
-	Took time.Duration
+	Call   string        `json:"call"`
+	How    string        `json:"how"`            // ended, stopped or unknown
+	Exit   *int          `json:"exit,omitempty"` // nil if there is none
+	Took   time.Duration `json:"took_ns"`
+	Left   bool          `json:"left,omitempty"`   // processes it started live on; their end is another event
+	Reason string        `json:"reason,omitempty"` // why it was stopped, if not by the user
 }
 
 // Shrunk says that old images and outputs were taken out of what the model
 // is sent. They are still in the chat.
 type Shrunk struct {
-	Why             string
-	Images, Outputs int   // how many were taken out
-	Before, After   int64 // bytes
+	Why     string `json:"why"`
+	Images  int    `json:"images"` // how many were taken out
+	Outputs int    `json:"outputs"`
+	Before  int64  `json:"before"` // bytes
+	After   int64  `json:"after"`
 }
 
 // Compacted says that the model now has Text instead of all before it, with
 // the instruction files and the images of a turn that goes on.
 type Compacted struct {
-	Request       int64  // the N of the RequestStarted that got the summary; 0 if plain
-	By            string // user or harness
-	How           string // model, or plain for one that asked no model
-	Text          string
-	Before, After int64  // tokens
-	Usage         *Usage // nil if the server didn't say, or wasn't asked
+	Request int64  `json:"request,omitempty"` // the N of the RequestStarted that got the summary; 0 if plain
+	By      string `json:"by"`                // user or harness
+	How     string `json:"how"`               // model, or plain for one that asked no model
+	Text    string `json:"text"`
+	Before  int64  `json:"before"` // tokens
+	After   int64  `json:"after"`
+	Usage   *Usage `json:"usage,omitempty"` // nil if the server didn't say, or wasn't asked
 }
 
 // Rewound says that the chat is again as it was after event To. A turn
 // that was open there is over.
 type Rewound struct {
-	To   int64
-	Undo bool // it took back the Rewound at To+1
+	To   int64 `json:"to"`
+	Undo bool  `json:"undo,omitempty"` // it took back the Rewound at To+1
 }
 
-// TurnEnded ends a turn.
+// TurnEnded ends a turn. If it could not be written to the log it has no
+// number, and comes again with one when a write works.
 type TurnEnded struct {
-	Turn  int
-	How   string // done, stopped, refused, length, interrupted or failed
-	Error *Error // set if it failed
+	Turn  int    `json:"turn"`
+	How   string `json:"how"`             // done, stopped, refused, length, interrupted or failed
+	Error *Error `json:"error,omitempty"` // set if it failed
 }
 
-func (Started) event()        {}
-func (OptionsChanged) event() {}
-func (TurnStarted) event()    {}
-func (Input) event()          {}
-func (RequestStarted) event() {}
-func (RequestVoid) event()    {}
-func (Reply) event()          {}
-func (CommandStarted) event() {}
-func (CommandResult) event()  {}
-func (CommandEnded) event()   {}
-func (Shrunk) event()         {}
-func (Compacted) event()      {}
-func (Rewound) event()        {}
-func (TurnEnded) event()      {}
+// Text is a piece of a reply that is coming in. The Reply has all of it, so
+// a reader that is too slow may miss some.
+type Text struct {
+	Request int64  `json:"request"` // the N of its RequestStarted
+	Text    string `json:"text"`
+}
+
+// Thinking is a piece of the thinking before a reply, like Text.
+type Thinking struct {
+	Request int64  `json:"request"`
+	Text    string `json:"text"`
+}
+
+// Output is what a command has just written. A piece may start further on
+// than the last one ended: the output file has all.
+type Output struct {
+	Call   string
+	Offset int64
+	Data   []byte // never cut inside a character
+}
+
+// MarshalJSON writes the data as text.
+func (o Output) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Call   string `json:"call"`
+		Offset int64  `json:"offset"`
+		Text   string `json:"text"`
+	}{o.Call, o.Offset, strings.ToValidUTF8(string(o.Data), "\uFFFD")})
+}
+
+func (Started) event() string        { return "started" }
+func (OptionsChanged) event() string { return "options" }
+func (TurnStarted) event() string    { return "turn" }
+func (Input) event() string          { return "input" }
+func (RequestStarted) event() string { return "request" }
+func (RequestVoid) event() string    { return "void" }
+func (Reply) event() string          { return "reply" }
+func (CommandStarted) event() string { return "command" }
+func (CommandResult) event() string  { return "result" }
+func (CommandEnded) event() string   { return "ended" }
+func (Shrunk) event() string         { return "shrink" }
+func (Compacted) event() string      { return "compact" }
+func (Rewound) event() string        { return "rewind" }
+func (TurnEnded) event() string      { return "end" }
+func (Text) event() string           { return "text" }
+func (Thinking) event() string       { return "thinking" }
+func (Output) event() string         { return "output" }

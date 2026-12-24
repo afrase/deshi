@@ -52,7 +52,7 @@ func bodyOf(body log.Body) Body {
 	case log.Result:
 		return CommandResult{Call: b.Call, How: b.How, Exit: b.Exit, Took: ms(b.Took), Text: b.Text, Left: b.Left}
 	case log.Ended:
-		return CommandEnded{Call: b.Call, How: b.How, Exit: b.Exit, Took: ms(b.Took)}
+		return CommandEnded{Call: b.Call, How: b.How, Exit: b.Exit, Took: ms(b.Took), Left: b.Left, Reason: b.Reason}
 	case log.Shrink:
 		return shrunk(b)
 	case log.Compact:
@@ -106,16 +106,6 @@ func shrunk(s log.Shrink) Shrunk {
 		}
 	}
 	return e
-}
-
-func errorOf(e *log.Error) *Error {
-	if e == nil {
-		return nil
-	}
-	return &Error{
-		Kind: ErrorKind(e.Kind), Status: e.Status, Code: e.Code, Message: e.Message,
-		RequestID: e.RequestID, RetryAfter: ms(e.RetryAfter),
-	}
 }
 
 func ms(n int64) time.Duration { return time.Duration(n) * time.Millisecond }

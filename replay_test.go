@@ -49,7 +49,10 @@ func TestEachRecordHasItsEvent(t *testing.T) {
 			log.Result{Call: "c1", How: log.HowEnded, Exit: &exit, Took: 20, Text: "rye", Left: true},
 			CommandResult{Call: "c1", How: "ended", Exit: &exit, Took: 20 * time.Millisecond, Text: "rye", Left: true},
 		},
-		{log.Ended{Call: "c1", How: log.HowStopped, Took: 20}, CommandEnded{Call: "c1", How: "stopped", Took: 20 * time.Millisecond}},
+		{
+			log.Ended{Call: "c1", How: log.HowStopped, Took: 20, Left: true, Reason: "the disk is full"},
+			CommandEnded{Call: "c1", How: "stopped", Took: 20 * time.Millisecond, Left: true, Reason: "the disk is full"},
+		},
 		{
 			log.Shrink{Why: "413", Before: 9, After: 4, Drop: []log.Drop{{N: 4, Image: new(0)}, {N: 4, Image: new(1)}, {N: 6}}},
 			Shrunk{Why: "413", Before: 9, After: 4, Images: 2, Outputs: 1},

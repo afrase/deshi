@@ -19,6 +19,7 @@ type Kind string
 // The kinds of an Error.
 const (
 	NoKey       Kind = "no key"      // a header needs what isn't there; nothing was sent
+	KeyStore    Kind = "key store"   // the system's store didn't give the key; nothing was sent
 	KeyRefused  Kind = "key refused" // it is wrong or was revoked
 	NoMoney     Kind = "no money"    // credit or a spending limit is used up
 	NotAllowed  Kind = "not allowed"
