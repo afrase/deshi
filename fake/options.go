@@ -1,0 +1,76 @@
+package fake
+
+import (
+	"encoding/json"
+	"slices"
+)
+
+// checkOptions checks what a request says besides its messages.
+func checkOptions(b *messagesBody, models []Model) error {
+	efforts := []string{"low", "medium", "high", "xhigh", "max"}
+	if i := slices.IndexFunc(models, func(m Model) bool { return m.ID == b.Model }); i >= 0 {
+		m := models[i]
+		efforts = m.Efforts
+		if m.Output > 0 && b.MaxTokens > m.Output {
+			return invalid("max_tokens: %d > %d, which is the maximum allowed number of output tokens for %s", b.MaxTokens, m.Output, m.ID)
+		}
+		if !m.Adaptive && b.Thinking.Type == "adaptive" {
+			return invalid("adaptive thinking is not supported on this model")
+		}
+	}
+	if e := b.OutputConfig.Effort; e != "" && !slices.Contains(efforts, e) {
+		return invalid("output_config.effort: the model doesn't take %q", e)
+	}
+	if t := b.Thinking; t != (messagesThinking{}) && t.Type != "adaptive" {
+		return invalid("thinking.type: %q is not supported", t.Type)
+	}
+	if err := checkTyped("cache_control", b.CacheControl, "ephemeral"); err != nil {
+		return err
+	}
+	// The newest models can't be forced to call a tool.
+	return checkTyped("tool_choice", b.ToolChoice, "auto", "none")
+}
+
+// checkTyped checks an object that has only a type, if it is there.
+func checkTyped(field string, raw json.RawMessage, types ...string) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	var v struct {
+		Type string `json:"type"`
+	}
+	if err := strict(raw, &v); err != nil || !slices.Contains(types, v.Type) {
+		return invalid("%s: it must be one of %q", field, types)
+	}
+	return nil
+}
+
+// checkTools gives the name of the first tool, "" if there is none.
+func checkTools(raw json.RawMessage) (string, error) {
+	if len(raw) == 0 {
+		return "", nil
+	}
+	var tools []struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Schema      struct {
+			Type string `json:"type"`
+			// The rest of the schema is the tool's own affair.
+			Properties json.RawMessage `json:"properties"`
+			Required   []string        `json:"required"`
+			Additional *bool           `json:"additionalProperties"`
+		} `json:"input_schema"`
+	}
+	if err := strict(raw, &tools); err != nil {
+		return "", invalid("tools: %v", err)
+	}
+	for i, t := range tools {
+		if !callID.MatchString(t.Name) || t.Schema.Type != "object" {
+			return "", invalid("tools.%d: it needs a name and an input_schema of the type object", i)
+		}
+	}
+	if len(tools) == 0 {
+		return "", nil
+	}
+	return tools[0].Name, nil
+}

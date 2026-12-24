@@ -49,6 +49,8 @@ func get(t *testing.T, url string) answer {
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set("X-Api-Key", "k")
+	req.Header.Set("Anthropic-Version", "2026-10-21")
 	return read(t, do(t, req)) //nolint:bodyclose // read closes it
 }
 

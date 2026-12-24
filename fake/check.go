@@ -2,6 +2,7 @@ package fake
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,7 +37,7 @@ type messagesBody struct {
 	ToolChoice    json.RawMessage   `json:"tool_choice"`
 	Messages      []messagesMessage `json:"messages"`
 	Thinking      messagesThinking  `json:"thinking"`
-	OutputConfig  json.RawMessage   `json:"output_config"`
+	OutputConfig  messagesOutput    `json:"output_config"`
 	CacheControl  json.RawMessage   `json:"cache_control"`
 	Metadata      json.RawMessage   `json:"metadata"`
 	ServiceTier   string            `json:"service_tier"`
@@ -46,6 +47,10 @@ type messagesBody struct {
 type messagesThinking struct {
 	Type    string `json:"type"`
 	Display string `json:"display"`
+}
+
+type messagesOutput struct {
+	Effort string `json:"effort"`
 }
 
 type messagesMessage struct {
@@ -86,12 +91,21 @@ type conversation struct {
 	calls         map[string]bool // every id of a call; true while it has no result
 }
 
-func checkMessages(header http.Header, body []byte) (*conversation, error) {
+func checkMessagesHeader(header http.Header) error {
 	if header.Get("X-Api-Key") == "" && header.Get("Authorization") == "" {
-		return nil, &problem{http.StatusUnauthorized, "authentication_error", "x-api-key header is required"}
+		return &problem{http.StatusUnauthorized, "authentication_error", "x-api-key header is required"}
 	}
 	if header.Get("Anthropic-Version") == "" {
-		return nil, invalid("anthropic-version: header is required")
+		return invalid("anthropic-version: header is required")
+	}
+	return nil
+}
+
+// checkMessages checks a whole request. Of a model in the list it also
+// knows what the model takes.
+func checkMessages(header http.Header, body []byte, models []Model) (*conversation, error) {
+	if err := checkMessagesHeader(header); err != nil {
+		return nil, err
 	}
 	var b messagesBody
 	if err := strict(body, &b); err != nil {
@@ -107,18 +121,16 @@ func checkMessages(header http.Header, body []byte) (*conversation, error) {
 	case len(b.Messages) == 0:
 		return nil, invalid("messages: at least one message is required")
 	}
+	if err := checkOptions(&b, models); err != nil {
+		return nil, err
+	}
+	tool, err := checkTools(b.Tools)
+	if err != nil {
+		return nil, err
+	}
 	c := &conversation{
-		prefix: newPrefix(b.System, b.Tools), model: b.Model,
+		prefix: newPrefix(b.System, b.Tools), model: b.Model, tool: tool,
 		showsThinking: b.Thinking.Display == "summarized", calls: map[string]bool{},
-	}
-	var tools []struct{ Name string }
-	if len(b.Tools) > 0 {
-		if err := json.Unmarshal(b.Tools, &tools); err != nil {
-			return nil, invalid("tools: %v", err)
-		}
-	}
-	if len(tools) > 0 {
-		c.tool = tools[0].Name
 	}
 	for i, m := range b.Messages {
 		if err := c.message(i, m); err != nil {
@@ -197,7 +209,8 @@ func (c *conversation) block(at, role string, b messagesBlock) error {
 }
 
 func (c *conversation) image(at string, b messagesBlock) error {
-	if b.Source.Type != "base64" || b.Source.MediaType == "" || b.Source.Data == "" {
+	_, err := base64.StdEncoding.DecodeString(b.Source.Data)
+	if err != nil || b.Source.Type != "base64" || b.Source.MediaType == "" || b.Source.Data == "" {
 		return invalid("%s.source: an image needs base64 data and its media type", at)
 	}
 	c.images++

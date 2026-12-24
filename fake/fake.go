@@ -179,7 +179,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/v1/models"):
-		s.listMessagesModels(w, r)
+		s.listMessagesModels(w, r, number)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/v1/messages"):
 		s.messages(w, r, number, body)
 	default:

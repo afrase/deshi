@@ -14,7 +14,7 @@ import (
 // messages answers POST /v1/messages.
 func (s *Server) messages(w http.ResponseWriter, r *http.Request, number int, body []byte) {
 	s.mu.Lock()
-	limits := s.limits
+	limits, models := s.limits, s.models
 	s.mu.Unlock()
 	// Something in front of the real server says this, before it has read
 	// the request.
@@ -25,7 +25,7 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, number int, bo
 		})
 		return
 	}
-	c, err := checkMessages(r.Header, body)
+	c, err := checkMessages(r.Header, body, models)
 	if err != nil {
 		s.violation(number, err.Error())
 		writeProblem(w, err)
@@ -238,10 +238,15 @@ func pieces(text string) []string {
 }
 
 // listMessagesModels answers GET /v1/models, a page at a time.
-func (s *Server) listMessagesModels(w http.ResponseWriter, r *http.Request) {
+func (s *Server) listMessagesModels(w http.ResponseWriter, r *http.Request, number int) {
 	s.mu.Lock()
 	models := s.models
 	s.mu.Unlock()
+	if err := checkMessagesHeader(r.Header); err != nil {
+		s.violation(number, err.Error())
+		writeProblem(w, err)
+		return
+	}
 	if models == nil {
 		writeProblem(w, &problem{http.StatusNotFound, "not_found_error", "Not found"})
 		return
