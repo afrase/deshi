@@ -1,0 +1,320 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/afrase/deshi/fake"
+	"github.com/afrase/deshi/internal/keys"
+)
+
+// secret is a key as a vendor might write one.
+const secret = "sk-" + "rye-0123456789abcdef"
+
+// TestMain makes the test's own program the command when a test asks for it,
+// so that the command runs as a process of its own.
+func TestMain(m *testing.M) {
+	keys.InMemory()
+	if os.Getenv("DESHI_TEST_MAIN") != "" {
+		main()
+	}
+	m.Run()
+}
+
+// shop is a folder, a home and a server.
+type shop struct {
+	t      *testing.T
+	server *fake.Server
+	url    string
+	folder string
+	home   string
+}
+
+func newShop(t *testing.T, script ...fake.Step) *shop {
+	t.Helper()
+	s := &shop{t: t, server: fake.New(script...), folder: t.TempDir(), home: filepath.Join(t.TempDir(), "home")}
+	s.server.SetModels(fake.Model{ID: "baker-1", Window: 200_000, Output: 8000, Adaptive: true, Efforts: []string{"high"}}, fake.Model{ID: "bakers/2"})
+	web := httptest.NewServer(s.server)
+	t.Cleanup(func() {
+		web.Close()
+		if v := s.server.Violations(); v != nil {
+			t.Errorf("the server found: %q", v)
+		}
+	})
+	s.url = web.URL
+	return s
+}
+
+// deshi is the command as a process, in the shop's folder.
+func (s *shop) deshi(args ...string) *exec.Cmd {
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Dir = s.folder
+	cmd.Env = append(os.Environ(), "DESHI_TEST_MAIN=1", "DESHI_HOME="+s.home, "OVEN_KEY="+secret)
+	return cmd
+}
+
+// run runs it and gives what it printed and its exit code.
+func (s *shop) run(args ...string) (stdout, stderr string, code int) {
+	s.t.Helper()
+	cmd := s.deshi(args...)
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	err := cmd.Run()
+	if _, ok := errors.AsType[*exec.ExitError](err); err != nil && !ok {
+		s.t.Fatal(err)
+	}
+	if strings.Contains(out.String()+errs.String(), secret) {
+		s.t.Errorf("the key was printed:\n%s%s", &out, &errs)
+	}
+	return out.String(), errs.String(), cmd.ProcessState.ExitCode()
+}
+
+func (s *shop) connect() {
+	s.t.Helper()
+	out, errs, code := s.run("connect", "add", "work", "--api", "messages", "--url", s.url, "--key-env", "OVEN_KEY")
+	if want := "Added work, " + s.url + ": works, 2 models.\n"; out != want || code != 0 {
+		s.t.Fatalf("got %q, %q, exit %d", out, errs, code)
+	}
+}
+
+func (s *shop) write(name, text string) {
+	s.t.Helper()
+	if err := os.WriteFile(filepath.Join(s.folder, name), []byte(text), 0o700); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func chatID(t *testing.T, stderr string) string {
+	t.Helper()
+	line, _, _ := strings.Cut(stderr, "\n")
+	id, ok := strings.CutPrefix(line, "Chat ")
+	if !ok {
+		t.Fatalf("no chat is named in %q", stderr)
+	}
+	return id
+}
+
+func TestItFixesABug(t *testing.T) {
+	const fixed = "The total took the price away. `./test.sh` passes now."
+	s := newShop(
+		t,
+		fake.Reply{fake.Thinking("See it fail first."), fake.Text("I'll run the test."), fake.Command{Command: "./test.sh; cat total.sh"}},
+		fake.Reply{
+			fake.Text("A minus where a plus belongs."),
+			fake.Command{Command: "sed 's/ - / + /' total.sh > new && cat new > total.sh && rm new"}, fake.Command{Command: "./test.sh"},
+		},
+		fake.Reply{fake.Text(fixed)},
+		fake.Reply{fake.Text("Only total.sh.")},
+	)
+	s.write("total.sh", "echo $(( $1 - $2 ))\n")
+	s.write("test.sh", "#!/bin/bash\ngot=$(bash total.sh 2 3)\nif [ \"$got\" != 5 ]; then echo \"FAIL: 2 and 3 make $got\"; exit 1; fi\necho ok\n")
+	s.connect()
+
+	out, errs, code := s.run("-p", "The test fails, fix it", "--model", "work/baker-1", "--effort", "high")
+	if out != fixed+"\n" || code != 0 {
+		t.Errorf("got %q, %q, exit %d", out, errs, code)
+	}
+	test := exec.Command("./test.sh")
+	test.Dir = s.folder
+	if said, err := test.CombinedOutput(); err != nil {
+		t.Errorf("the bug is still there: %s", said)
+	}
+	requests := s.server.Requests()
+	if last := string(requests[len(requests)-1].Body); !strings.Contains(last, `FAIL: 2 and 3 make -1`) || !strings.Contains(last, `ok\n[exit 0`) {
+		t.Errorf("the model was told %s", last)
+	}
+
+	// The same chat goes on, from another folder and as JSON.
+	id := chatID(t, errs)
+	s.folder = t.TempDir()
+	out, errs, code = s.run("-p", "Which files?", "--resume", id, "--json")
+	if code != 0 || chatID(t, errs) != id {
+		t.Errorf("got %q, exit %d", errs, code)
+	}
+	var kinds []string
+	for line := range strings.Lines(out) {
+		var e struct {
+			N     int64
+			Time  time.Time
+			Event string
+			Text  string
+		}
+		if err := json.Unmarshal([]byte(line), &e); err != nil || e.Time.Location() != time.UTC || e.Time.IsZero() || (e.N == 0) != (e.Event == "text") {
+			t.Fatalf("the line %q: %v", line, err)
+		}
+		if e.Event == "reply" && e.Text != "Only total.sh." {
+			t.Errorf("the reply is %q", e.Text)
+		}
+		if e.Event != "text" {
+			kinds = append(kinds, e.Event)
+		}
+	}
+	if got := strings.Join(kinds, " "); got != "turn input request reply end" {
+		t.Errorf("the events are %s", got)
+	}
+}
+
+func TestAFailedTurn(t *testing.T) {
+	s := newShop(t, fake.HTTPError{Status: 402, Body: `{"error":{"message":"Your credit is used up"}}`})
+	s.connect()
+	out, errs, code := s.run("-p", "Bake", "--model", "work/baker-1")
+	if out != "" || code != exitFailed || !strings.HasSuffix(errs, "\ndeshi: no money (402): Your credit is used up\n") {
+		t.Errorf("got %q, %q, exit %d", out, errs, code)
+	}
+}
+
+func TestWhatStillRunsIsStopped(t *testing.T) {
+	s := newShop(t, fake.Reply{fake.Command{Command: "echo $$ > pid; exec sleep 600", Wait: 1}}, fake.Reply{fake.Text("It runs.")})
+	s.connect()
+	out, errs, code := s.run("-p", "Start it", "--model", "work/baker-1")
+	if out != "It runs.\n" || code != 0 || !strings.Contains(errs, "Stopping c1, which still runs: echo $$ > pid") {
+		t.Errorf("got %q, %q, exit %d", out, errs, code)
+	}
+	s.gone()
+}
+
+// gone checks that the process that wrote the file "pid" doesn't live. A dead
+// one may still wait for the system to take it off the table.
+func (s *shop) gone() {
+	s.t.Helper()
+	pid, err := os.ReadFile(filepath.Join(s.folder, "pid"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	// ps fails if there is none.
+	state, _ := exec.Command("ps", "-o", "stat=", "-p", strings.TrimSpace(string(pid))).Output()
+	if len(state) > 0 && state[0] != 'Z' {
+		s.t.Errorf("the process %s lives: %s", pid, state)
+	}
+}
+
+func TestAnInterruptStopsTheCommand(t *testing.T) {
+	s := newShop(t, fake.Reply{fake.Command{Command: "echo $$ > pid.new; mv pid.new pid; exec sleep 600"}})
+	s.connect()
+	cmd := s.deshi("-p", "Start it", "--model", "work/baker-1")
+	var errs bytes.Buffer
+	cmd.Stderr = &errs
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for until := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(s.folder, "pid")); err == nil {
+			break
+		}
+		if time.Now().After(until) {
+			t.Error("the command didn't start")
+			break
+		}
+	}
+	if err := cmd.Process.Signal(os.Interrupt); err != nil {
+		t.Error(err)
+	}
+	_ = cmd.Wait()
+	if code := cmd.ProcessState.ExitCode(); code != exitInterrupted || !strings.HasSuffix(errs.String(), "deshi: interrupted\n") {
+		t.Errorf("exit %d, %q", code, &errs)
+	}
+	s.gone()
+}
+
+func TestWrongCalls(t *testing.T) {
+	s := newShop(t)
+	s.connect()
+	for _, c := range []struct {
+		args string
+		code int
+		want string
+	}{
+		{"", exitUsage, "deshi: it needs a prompt: -p PROMPT: see deshi --help\n"},
+		{"-p Bake", exitUsage, "deshi: it needs a model: --model CONNECTION/MODEL. There are:\n  work/baker-1\n  work/bakers/2\n: see deshi --help\n"},
+		{"-p Bake --model baker-1", exitUsage, "deshi: the model is given as CONNECTION/MODEL, not as \"baker-1\": see deshi --help\n"},
+		{"-p Bake --resume x --folder y", exitUsage, "deshi: a chat stays in its folder, so --resume and --folder don't go together: see deshi --help\n"},
+		{"-p Bake bread", exitUsage, "deshi: \"bread\" is one argument too many: see deshi --help\n"},
+		{"--oven", exitUsage, "deshi: flag provided but not defined: -oven: see deshi --help\n"},
+		{"connect", exitUsage, "deshi: after connect comes add: see deshi --help\n"},
+		{"connect add --api messages", exitUsage, "deshi: the connection needs a name, right after add: see deshi --help\n"},
+		{"connect add home", exitUsage, "deshi: --api says how the server is spoken to: --api messages: see deshi --help\n"},
+		{"connect add home --api chat", exitFailed, "deshi: this version can't speak the API \"chat\" yet, only \"messages\"\n"},
+		{"-p Bake --model home/baker-1", exitFailed, "deshi: there is no connection \"home\"\n"},
+		{"-p Bake --resume 20261224-000000-abcd", exitFailed, "deshi: there is no chat \"20261224-000000-abcd\"\n"},
+	} {
+		out, errs, code := s.run(strings.Fields(c.args)...)
+		if out != "" || errs != c.want || code != c.code {
+			t.Errorf("%s\ngot  %q, %q, exit %d\nwant %q, exit %d", c.args, out, errs, code, c.want, c.code)
+		}
+	}
+	for _, args := range []string{"--help", "connect add --help"} {
+		if out, errs, code := s.run(strings.Fields(args)...); out != usage || errs != "" || code != 0 {
+			t.Errorf("%s: got %q, %q, exit %d", args, out, errs, code)
+		}
+	}
+}
+
+// typist types an answer when it is asked something.
+type typist struct {
+	said     bytes.Buffer
+	keyboard io.Writer
+	answer   string
+}
+
+func (p *typist) Write(asked []byte) (int, error) {
+	if bytes.HasPrefix(asked, []byte("Key for ")) {
+		if _, err := io.WriteString(p.keyboard, p.answer); err != nil {
+			return 0, err
+		}
+	}
+	return p.said.Write(asked)
+}
+
+// The key is typed at a terminal here, which has to stay silent.
+func TestAKeyIsTyped(t *testing.T) {
+	s := newShop(t, fake.Reply{fake.Text("Yes.")})
+	t.Setenv("DESHI_HOME", s.home)
+	keyboard, terminal := openTerminal(t)
+	var out bytes.Buffer
+	errs := typist{keyboard: keyboard, answer: secret + "\n"}
+	std := streams{in: terminal, out: &out, err: &errs}
+	for _, word := range []string{"Added", "Changed"} {
+		out.Reset()
+		code := run(t.Context(), []string{"connect", "add", "work", "--api", "messages", "--url", s.url}, std)
+		if want := word + " work, " + s.url + ": works, 2 models.\n"; code != 0 || out.String() != want {
+			t.Fatalf("got %q, %q, exit %d", &out, &errs.said, code)
+		}
+		errs.answer = "\n" // the stored one stays
+	}
+	out.Reset()
+	if code := run(t.Context(), []string{"-p", "Bake", "--model", "work/baker-1", "--folder", s.folder}, std); code != 0 || out.String() != "Yes.\n" {
+		t.Errorf("got %q, %q, exit %d", &out, &errs.said, code)
+	}
+	for _, r := range s.server.Requests() {
+		if r.Header.Get("X-Api-Key") != secret {
+			t.Errorf("%s came without the key", r.Path)
+		}
+	}
+	if strings.Count(errs.said.String(), "Key for "+s.url) != 2 || strings.Contains(errs.said.String(), secret) {
+		t.Errorf("it said %q", &errs.said)
+	}
+	// The last thing on the screen is ours, so all before it can be read.
+	if _, err := terminal.WriteString("over\n"); err != nil {
+		t.Fatal(err)
+	}
+	screen := ""
+	for piece := make([]byte, 1024); !strings.Contains(screen, "over"); {
+		n, err := keyboard.Read(piece)
+		if err != nil {
+			t.Fatal(err)
+		}
+		screen += string(piece[:n])
+	}
+	if strings.Contains(screen, secret) {
+		t.Errorf("the screen shows %q", screen)
+	}
+}
