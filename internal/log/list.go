@@ -33,6 +33,9 @@ func List(root, folder string) ([]Info, error) {
 	}
 	var infos []Info
 	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), halfDone) {
+			continue
+		}
 		info, ok := ReadInfo(filepath.Join(root, e.Name()))
 		if ok && (folder == "" || info.Folder == folder) {
 			infos = append(infos, info)

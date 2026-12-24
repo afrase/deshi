@@ -68,7 +68,7 @@ func Create(root string, s Session) (*Log, Record, error) {
 	s.V = Version
 	var dir string
 	for {
-		s.ID = time.Now().UTC().Format("20060102-150405") + "-" + strings.ToLower(rand.Text()[:4])
+		s.ID = newID()
 		dir = filepath.Join(root, s.ID)
 		err := os.Mkdir(dir, 0o700)
 		if err == nil {
@@ -83,6 +83,10 @@ func Create(root string, s Session) (*Log, Record, error) {
 		return nil, Record{}, errors.Join(err, os.RemoveAll(dir))
 	}
 	return l, r, nil
+}
+
+func newID() string {
+	return time.Now().UTC().Format("20060102-150405") + "-" + strings.ToLower(rand.Text()[:4])
 }
 
 // begin fills a new chat's folder.
