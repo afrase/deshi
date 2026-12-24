@@ -161,6 +161,9 @@ type Reply struct {
 	Text     string `json:"text"`
 	Thinking string `json:"thinking,omitempty"` // for people; what goes back is in Raw
 	Calls    []Call `json:"calls,omitempty"`
+	// Half says that one more call had begun and never ended. It can't be
+	// sent back, so it isn't among Calls.
+	Half bool `json:"half,omitempty"`
 	// Raw is the server's own JSON, to go back to the same server
 	// untouched. A cut reply has none.
 	Raw   json.RawMessage `json:"raw,omitempty"`

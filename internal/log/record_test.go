@@ -60,12 +60,12 @@ var samples = []struct {
 	{
 		Reply{
 			Request: 7, By: By{"messages", "https://api.example", "baker-1"}, Stop: StopToolUse, Cut: true, Text: "I'll look.",
-			Thinking: "Hm.", Calls: []Call{{Call: "c1", ID: "toolu_01", Command: "ls", Wait: 5, Bad: "{"}},
+			Thinking: "Hm.", Calls: []Call{{Call: "c1", ID: "toolu_01", Command: "ls", Wait: 5, Bad: "{"}}, Half: true,
 			Raw:   json.RawMessage(`[{"type":"text","text":"I'll look."}]`),
 			Usage: &Usage{Input: 1, CacheRead: 2, CacheWrite: 3, Output: 4, Thinking: 5, Cost: 0.25},
 		},
 		`"k":"reply","request":7,"by":["messages","https://api.example","baker-1"],"stop":"tool_use","cut":true,` +
-			`"text":"I'll look.","thinking":"Hm.","calls":[{"call":"c1","id":"toolu_01","command":"ls","wait":5,"bad":"{"}],` +
+			`"text":"I'll look.","thinking":"Hm.","calls":[{"call":"c1","id":"toolu_01","command":"ls","wait":5,"bad":"{"}],"half":true,` +
 			`"raw":[{"type":"text","text":"I'll look."}],` +
 			`"usage":{"input":1,"cache_read":2,"cache_write":3,"output":4,"thinking":5,"cost":0.25}}`,
 	},

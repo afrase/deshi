@@ -102,15 +102,17 @@ func TestStops(t *testing.T) {
 		events []string
 		stop   string
 		calls  int
+		half   bool
 	}{
-		{[]string{stopped("stop_sequence")}, log.StopEnd, 0},
-		{[]string{stopped("a_new_one")}, log.StopEnd, 0},
-		{[]string{call, ended, stopped("end_turn")}, log.StopToolUse, 1},
-		{[]string{call, ended, stopped("max_tokens")}, log.StopLength, 1},
-		{[]string{call, stopped("tool_use")}, log.StopEnd, 0}, // the call never ended
+		{[]string{stopped("stop_sequence")}, log.StopEnd, 0, false},
+		{[]string{stopped("a_new_one")}, log.StopEnd, 0, false},
+		{[]string{call, ended, stopped("end_turn")}, log.StopToolUse, 1, false},
+		{[]string{call, ended, stopped("max_tokens")}, log.StopLength, 1, false},
+		{[]string{call, stopped("tool_use")}, log.StopEnd, 0, true}, // the call never ended
+		{[]string{call, stopped("max_tokens")}, log.StopLength, 0, true},
 	} {
 		reply, err := ask(t, connect(t, fake.New(canned(c.events...))), bareRequest())
-		if err != nil || reply.Stop != c.stop || len(reply.Calls) != c.calls {
+		if err != nil || reply.Stop != c.stop || len(reply.Calls) != c.calls || reply.Half != c.half {
 			t.Errorf("%q: got %+v, %v", c.events, reply, err)
 		}
 	}

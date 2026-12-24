@@ -235,6 +235,7 @@ func (r *reader) whole() (log.Reply, error) {
 		// The API wants a call that never ended to be left out, and half
 		// a thought has no signature.
 		if !b.closed && b.begin.Type != "text" {
+			reply.Half = reply.Half || b.begin.Type == "tool_use"
 			continue
 		}
 		// It refuses a blank text, even its own.
