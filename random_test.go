@@ -184,7 +184,7 @@ func (p *player) step() string {
 		return p.shrink()
 	}
 	p.server.Add(p.answer())
-	request := p.add(log.Request{Bytes: 1, For: "turn"}).N
+	request := p.add(log.Request{Bytes: 1, For: log.ForTurn}).N
 	reply, err := p.send(p.build(p.records))
 	if err == nil {
 		return p.reply(request, reply)
@@ -193,11 +193,11 @@ func (p *player) step() string {
 		if reply.Text != "" {
 			p.add(log.Reply{Request: request, By: p.by(), Cut: true, Text: reply.Text})
 		}
-		return "stopped"
+		return log.EndStopped
 	}
 	p.add(log.Void{Request: request, Error: log.Error{Kind: "broken"}})
 	if p.chance(30) {
-		return "failed"
+		return log.EndFailed
 	}
 	return ""
 }
@@ -269,11 +269,11 @@ func (p *player) reply(request int64, r log.Reply) string {
 	}
 	switch {
 	case r.Stop == log.StopRefusal:
-		return "refused"
+		return log.EndRefused
 	case stopped:
-		return "stopped"
+		return log.EndStopped
 	case len(r.Calls) == 0:
-		return "done"
+		return log.EndDone
 	}
 	if p.chance(15) {
 		in := p.input()
@@ -325,7 +325,7 @@ func (p *player) shrink() string {
 		}
 	}
 	body := log.Shrink{Why: "413", Drop: drop, Before: 2, After: 1}
-	request := p.add(log.Request{Bytes: 1, For: "turn"}).N
+	request := p.add(log.Request{Bytes: 1, For: log.ForTurn}).N
 	trial := append(slices.Clip(p.records), log.Record{N: request + 1, Body: body})
 	req := p.build(trial)
 	if p.chance(30) {

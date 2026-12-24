@@ -28,7 +28,7 @@ func TestEachRecordHasItsEvent(t *testing.T) {
 			log.Input{ID: "p1", Text: "Bake", Steered: true, Notes: []string{"n"}, Images: []log.Image{{File: "img/a.png", Type: "image/png"}}},
 			Input{ID: "p1", Text: "Bake", Steered: true, Notes: []string{"n"}, Images: []InputImage{{File: "img/a.png", Type: "image/png"}}},
 		},
-		{log.Request{Bytes: 7, For: "compact"}, RequestStarted{Bytes: 7, For: "compact"}},
+		{log.Request{Bytes: 7, For: log.ForCompact}, RequestStarted{Bytes: 7, For: "compact"}},
 		{
 			log.Void{Request: 5, Usage: &logged, Again: noon, Error: log.Error{
 				Kind: "overloaded", Status: 529, Code: "busy", Message: "Busy", RequestID: "r1", RetryAfter: 1500,
@@ -59,8 +59,8 @@ func TestEachRecordHasItsEvent(t *testing.T) {
 			Compacted{By: "user", How: "model", Text: "So far", Before: 9, After: 4, Usage: &usage},
 		},
 		{log.Rewind{To: 88, Undo: true}, Rewound{To: 88, Undo: true}},
-		{log.End{Turn: 2, How: "done"}, TurnEnded{Turn: 2, How: "done"}},
-		{log.End{Turn: 2, How: "failed", Error: &log.Error{Kind: "refused"}}, TurnEnded{Turn: 2, How: "failed", Error: &Error{Kind: "refused"}}},
+		{log.End{Turn: 2, How: log.EndDone}, TurnEnded{Turn: 2, How: "done"}},
+		{log.End{Turn: 2, How: log.EndFailed, Error: &log.Error{Kind: "refused"}}, TurnEnded{Turn: 2, How: "failed", Error: &Error{Kind: "refused"}}},
 	} {
 		got, ok := eventOf(log.Record{N: 3, Time: noon, Body: c.body})
 		if want := (Event{N: 3, Time: noon, Body: c.want}); !ok || !reflect.DeepEqual(got, want) {

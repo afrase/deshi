@@ -48,7 +48,7 @@ var samples = []struct {
 			`"text":"Is the bread done & sliced?","files":[{"path":"/src/AGENTS.md","text":"Use rye."}],` +
 			`"images":[{"file":"img/ab.png","type":"image/png","bytes":9}]}`,
 	},
-	{Request{Bytes: 2140, For: "turn"}, `"k":"request","bytes":2140,"for":"turn"}`},
+	{Request{Bytes: 2140, For: ForTurn}, `"k":"request","bytes":2140,"for":"turn"}`},
 	{
 		Void{
 			Request: 5, Again: noon, Usage: &Usage{Input: 3},
@@ -89,7 +89,7 @@ var samples = []struct {
 	},
 	{Rewind{To: 1, Undo: true}, `"k":"rewind","to":1,"undo":true}`},
 	{
-		End{Turn: 2, How: "failed", Error: &Error{Kind: "refused", Status: 400}},
+		End{Turn: 2, How: EndFailed, Error: &Error{Kind: "refused", Status: 400}},
 		`"k":"end","turn":2,"how":"failed","error":{"kind":"refused","status":400}}`,
 	},
 }

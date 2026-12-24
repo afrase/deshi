@@ -110,10 +110,16 @@ type Image struct {
 	Bytes int64  `json:"bytes"`
 }
 
+// The values of Request.For.
+const (
+	ForTurn    = "turn"
+	ForCompact = "compact" // it asks for a summary
+)
+
 // Request is one try to get a reply.
 type Request struct {
 	Bytes int64  `json:"bytes"`
-	For   string `json:"for"` // "turn" or "compact"
+	For   string `json:"for"`
 }
 
 // Void marks a try that got no reply.
@@ -253,10 +259,20 @@ type Rewind struct {
 	Undo bool  `json:"undo,omitempty"` // it takes back the rewind at To+1
 }
 
+// The values of End.How.
+const (
+	EndDone        = "done"
+	EndStopped     = "stopped" // by the user
+	EndRefused     = "refused" // by the model
+	EndLength      = "length"  // the reply was too long
+	EndInterrupted = "interrupted"
+	EndFailed      = "failed" // Error says why
+)
+
 // End closes a turn.
 type End struct {
 	Turn  int    `json:"turn"`
-	How   string `json:"how"` // done, stopped, refused, length, interrupted or failed
+	How   string `json:"how"`
 	Error *Error `json:"error,omitempty"`
 }
 
