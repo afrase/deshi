@@ -1,0 +1,212 @@
+package log
+
+import (
+	"bytes"
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+var noon = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+// samples has a record of each kind with all its fields set, and the exact
+// line it is on disk. A change here is a change of the format.
+var samples = []struct {
+	body Body
+	line string
+}{
+	{
+		Session{
+			V: 1, ID: "b", Folder: "/src/bakery-2",
+			From: &From{ID: "a", At: 88, Commands: true}, First: &First{ID: "a", Folder: "/src/bakery"},
+			System: "You bake <bread>.", Tool: Tool{Name: "bash", Description: "Runs it.", Schema: json.RawMessage(`{"type":"object"}`)},
+		},
+		`"k":"session","v":1,"id":"b","folder":"/src/bakery-2","from":{"id":"a","at":88,"commands":true},` +
+			`"first":{"id":"a","folder":"/src/bakery"},"system":"You bake <bread>.",` +
+			`"tool":{"name":"bash","description":"Runs it.","input_schema":{"type":"object"}}}`,
+	},
+	{
+		Options{
+			Connection: "work", API: "messages", URL: "https://api.example", Model: "baker-1", Effort: "high",
+			Window: 200000, Output: 64000, Adaptive: true, Efforts: []string{"low", "high"},
+		},
+		`"k":"options","connection":"work","api":"messages","url":"https://api.example","model":"baker-1",` +
+			`"effort":"high","window":200000,"output":64000,"adaptive":true,"efforts":["low","high"]}`,
+	},
+	{Turn{Turn: 2, Cause: "command ended", Program: "shop"}, `"k":"turn","turn":2,"cause":"command ended","program":"shop"}`},
+	{
+		Input{
+			ID: "p1", Steered: true, Notes: []string{`<note kind="continue">Go on.</note>`},
+			Told: &Told{Running: []string{"c1"}, Ended: []string{"c2"}, Elsewhere: []string{"c3"}, Folder: "/src", LeftOut: true},
+			Text: "Is the bread done & sliced?", Files: []File{{Path: "/src/AGENTS.md", Text: "Use rye."}},
+			Images: []Image{{File: "img/ab.png", Type: "image/png", Bytes: 9}},
+		},
+		`"k":"input","id":"p1","steered":true,"notes":["<note kind=\"continue\">Go on.</note>"],` +
+			`"told":{"running":["c1"],"ended":["c2"],"elsewhere":["c3"],"folder":"/src","left_out":true},` +
+			`"text":"Is the bread done & sliced?","files":[{"path":"/src/AGENTS.md","text":"Use rye."}],` +
+			`"images":[{"file":"img/ab.png","type":"image/png","bytes":9}]}`,
+	},
+	{Request{Bytes: 2140, For: "turn"}, `"k":"request","bytes":2140,"for":"turn"}`},
+	{
+		Void{
+			Request: 5, Again: noon, Usage: &Usage{Input: 3},
+			Error: Error{Kind: "overloaded", Status: 529, Code: "busy", Message: "Busy", RequestID: "r1", RetryAfter: 1500},
+		},
+		`"k":"void","request":5,"error":{"kind":"overloaded","status":529,"code":"busy","message":"Busy","request_id":"r1",` +
+			`"retry_after_ms":1500},"usage":{"input":3,"cache_read":0,"cache_write":0,"output":0},"again":"2026-12-24T12:00:00Z"}`,
+	},
+	{
+		Reply{
+			Request: 7, By: By{"messages", "https://api.example", "baker-1"}, Stop: StopToolUse, Cut: true, Text: "I'll look.",
+			Thinking: "Hm.", Calls: []Call{{Call: "c1", ID: "toolu_01", Command: "ls", Wait: 5, Bad: "{"}},
+			Raw:   json.RawMessage(`[{"type":"text","text":"I'll look."}]`),
+			Usage: &Usage{Input: 1, CacheRead: 2, CacheWrite: 3, Output: 4, Thinking: 5, Cost: 0.25},
+		},
+		`"k":"reply","request":7,"by":["messages","https://api.example","baker-1"],"stop":"tool_use","cut":true,` +
+			`"text":"I'll look.","thinking":"Hm.","calls":[{"call":"c1","id":"toolu_01","command":"ls","wait":5,"bad":"{"}],` +
+			`"raw":[{"type":"text","text":"I'll look."}],` +
+			`"usage":{"input":1,"cache_read":2,"cache_write":3,"output":4,"thinking":5,"cost":0.25}}`,
+	},
+	{
+		Command{Call: "c1", Command: "ls", PID: 4242, Start: noon.Add(118 * time.Millisecond), Out: "out/c1.txt"},
+		`"k":"command","call":"c1","command":"ls","pid":4242,"start":"2026-12-24T12:00:00.118Z","out":"out/c1.txt"}`,
+	},
+	{
+		Result{Call: "c1", How: HowEnded, Exit: new(0), Took: 3200, Bytes: 812, Left: true, Text: "rye\n[exit 0, 3.2 s]"},
+		`"k":"result","call":"c1","how":"ended","exit":0,"ms":3200,"bytes":812,"left":true,"text":"rye\n[exit 0, 3.2 s]"}`,
+	},
+	{Ended{Call: "c1", How: HowStopped, Exit: new(143), Took: 9}, `"k":"ended","call":"c1","how":"stopped","exit":143,"ms":9}`},
+	{
+		Shrink{Why: "413", Drop: []Drop{{N: 4, Image: new(0), Text: "[image]"}, {N: 9, Text: "[output]"}}, Before: 10, After: 5},
+		`"k":"shrink","why":"413","drop":[{"n":4,"image":0,"text":"[image]"},{"n":9,"text":"[output]"}],"before":10,"after":5}`,
+	},
+	{
+		Compact{By: "user", How: "model", Text: "So far.", Told: &Told{Folder: "/src"}, Before: 90, After: 9, Usage: &Usage{Output: 1}},
+		`"k":"compact","by":"user","how":"model","text":"So far.","told":{"folder":"/src"},"before":90,"after":9,` +
+			`"usage":{"input":0,"cache_read":0,"cache_write":0,"output":1}}`,
+	},
+	{Rewind{To: 1, Undo: true}, `"k":"rewind","to":1,"undo":true}`},
+	{
+		End{Turn: 2, How: "failed", Error: &Error{Kind: "refused", Status: 400}},
+		`"k":"end","turn":2,"how":"failed","error":{"kind":"refused","status":400}}`,
+	},
+}
+
+func TestEachKindHasItsLine(t *testing.T) {
+	seen := map[string]bool{}
+	for i, s := range samples {
+		n := int64(i + 1)
+		line, err := encode(Record{N: n, Time: noon, Body: s.body})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `{"n":` + string(mustJSON(t, n)) + `,"t":"2026-12-24T12:00:00Z",` + s.line + "\n"
+		if string(line) != want {
+			t.Errorf("%s\n got %s\nwant %s", s.body.kind(), line, want)
+		}
+		r, err := decode(line, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(r, Record{N: n, Time: noon, Body: s.body}) {
+			t.Errorf("%s came back as %+v", s.body.kind(), r)
+		}
+		seen[s.body.kind()] = true
+	}
+	if len(seen) != len(bodies) {
+		t.Errorf("%d kinds have a sample, of %d", len(seen), len(bodies))
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestRawJSONKeepsItsBytes(t *testing.T) {
+	for _, raw := range []string{
+		`[{"z":1,"a":{"b":[]},"z":2}]`,              // order, and a key twice
+		`{"html":"<b>&</b>","esc":"\u003cb\u003e"}`, // neither form becomes the other
+		`{"slash":"a\/b","e":"é \u00e9 😀 \ud83d\ude00"}`,
+		`[1.0,1E5,-0,12345678901234567890123]`,
+		`{"thinking":"","signature":"EqQB+/="}`,
+		`"\ud800"`, // half a pair
+	} {
+		if got := rawTwice(t, raw); got != raw {
+			t.Errorf("%s came back as %s", raw, got)
+		}
+	}
+	if got := rawTwice(t, " [ {\"a\" : \"x  y\"},\n\t2 ] "); got != `[{"a":"x  y"},2]` {
+		t.Errorf("only the space between tokens may go, got %s", got)
+	}
+	rawTwice(t, "\"a\u2028b\"")
+}
+
+// rawTwice writes and reads a reply with raw, twice, and checks that the
+// second time changes nothing.
+func rawTwice(t *testing.T, raw string) string {
+	t.Helper()
+	back := json.RawMessage(raw)
+	var first string
+	for i := range 2 {
+		line, err := encode(Record{N: 2, Body: Reply{Raw: back}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Count(line, []byte("\n")) != 1 {
+			t.Fatalf("not one line: %q", line)
+		}
+		r, err := decode(line, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		back = r.Body.(Reply).Raw
+		if i == 0 {
+			first = string(back)
+		}
+	}
+	if string(back) != first {
+		t.Errorf("written again, %s became %s", first, back)
+	}
+	return first
+}
+
+func TestBrokenRawIsNotWritten(t *testing.T) {
+	l, _, err := Create(t.TempDir(), Session{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeLog(t, l)
+	if _, err := l.Append(Reply{Raw: json.RawMessage(`[{"type":`)}); err == nil {
+		t.Error("half a JSON value was taken")
+	}
+	if r, err := l.Append(End{}); err != nil || r.N != 2 {
+		t.Errorf("the next record: %+v, %v", r, err)
+	}
+}
+
+func TestDecodeRefuses(t *testing.T) {
+	for what, line := range map[string]string{
+		"another number":       `{"n":3,"k":"end"}`,
+		"a second session":     `{"n":2,"k":"session"}`,
+		"a rewind to itself":   `{"n":2,"k":"rewind","to":2}`,
+		"a rewind to nowhere":  `{"n":2,"k":"rewind"}`,
+		"a field of no use":    `{"n":2,"k":"end","turn":"two"}`,
+		"half a line":          `{"n":2,"k":"end"`,
+		"an empty line":        ``,
+		"what a crash can put": strings.Repeat("\x00", 20),
+	} {
+		if r, err := decode([]byte(line), 2); err == nil {
+			t.Errorf("%s was read as %+v", what, r)
+		}
+	}
+	if _, err := decode([]byte(`{"n":1,"k":"end"}`), 1); err == nil {
+		t.Error("a chat began without its session record")
+	}
+}

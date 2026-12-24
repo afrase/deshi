@@ -1,0 +1,283 @@
+// Package log keeps a chat on disk: one append-only file of records, one
+// JSON object to a line. It knows the format and the file, and nothing
+// about what the records mean to a model.
+package log
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// Version is the format this code writes. A chat with a higher one can
+// only be read.
+const Version = 1
+
+// Record is one line of the log.
+type Record struct {
+	N    int64 // its place, from 1, without gaps
+	Time time.Time
+	Body Body
+}
+
+// Body is what a record says: one of the types below, or Unknown.
+type Body interface{ kind() string }
+
+// Session is the first line. System and Tool stay as the chat got them,
+// because a change would make the model's earlier reasoning invalid.
+type Session struct {
+	V      int    `json:"v"`
+	ID     string `json:"id"`
+	Folder string `json:"folder"`
+	From   *From  `json:"from,omitempty"`
+	First  *First `json:"first,omitempty"`
+	System string `json:"system"`
+	Tool   Tool   `json:"tool"`
+}
+
+// From says what a fork was copied from. Every command and turn up to At
+// belongs to that chat.
+type From struct {
+	ID       string `json:"id"`
+	At       int64  `json:"at"`
+	Commands bool   `json:"commands,omitempty"` // commands ran there after At
+}
+
+// First is the chat a line of forks began with: its id is the cache key,
+// and its folder is the one System names.
+type First struct {
+	ID     string `json:"id"`
+	Folder string `json:"folder"`
+}
+
+// Tool is the one tool as the model is told of it.
+type Tool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	Schema      json.RawMessage `json:"input_schema,omitempty"`
+}
+
+// Options is the picked model with what was known of it then.
+type Options struct {
+	Connection string   `json:"connection"`
+	API        string   `json:"api"`
+	URL        string   `json:"url"`
+	Model      string   `json:"model"`
+	Effort     string   `json:"effort,omitempty"`
+	Window     int64    `json:"window,omitempty"` // tokens; 0: unknown
+	Output     int64    `json:"output,omitempty"` // tokens; 0: unknown
+	Adaptive   bool     `json:"adaptive,omitempty"`
+	Efforts    []string `json:"efforts,omitempty"`
+}
+
+// Turn begins a turn.
+type Turn struct {
+	Turn    int    `json:"turn"`
+	Cause   string `json:"cause,omitempty"` // "" is the user
+	Program string `json:"program,omitempty"`
+}
+
+// Input is what the user and the harness say to the model.
+type Input struct {
+	ID      string   `json:"id,omitempty"` // the host's own
+	Steered bool     `json:"steered,omitempty"`
+	Notes   []string `json:"notes,omitempty"` // finished, with their tags
+	Told    *Told    `json:"told,omitempty"`
+	Text    string   `json:"text,omitempty"`
+	Files   []File   `json:"files,omitempty"`
+	Images  []Image  `json:"images,omitempty"`
+}
+
+// Told says what the notes of an input or a compaction told the model, so
+// that nobody has to search their text for it.
+type Told struct {
+	Running   []string `json:"running,omitempty"`   // commands that run
+	Ended     []string `json:"ended,omitempty"`     // commands that ended
+	Elsewhere []string `json:"elsewhere,omitempty"` // commands of the chat this one was copied from
+	Folder    string   `json:"folder,omitempty"`    // where commands run from here on
+	LeftOut   bool     `json:"left_out,omitempty"`  // commands ran in a part that is left out
+}
+
+// File is an instruction file as it was read.
+type File struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
+}
+
+// Image is a picture in the chat's folder.
+type Image struct {
+	File  string `json:"file"` // relative to the chat's folder
+	Type  string `json:"type"`
+	Bytes int64  `json:"bytes"`
+}
+
+// Request is one try to get a reply.
+type Request struct {
+	Bytes int64  `json:"bytes"`
+	For   string `json:"for"` // "turn" or "compact"
+}
+
+// Void marks a try that got no reply.
+type Void struct {
+	Request int64     `json:"request"`
+	Error   Error     `json:"error"`
+	Usage   *Usage    `json:"usage,omitempty"`
+	Again   time.Time `json:"again,omitzero"` // when the next try starts
+}
+
+// Error is why a try or a turn failed.
+type Error struct {
+	Kind       string `json:"kind"`
+	Status     int    `json:"status,omitempty"`
+	Code       string `json:"code,omitempty"`
+	Message    string `json:"message,omitempty"`
+	RequestID  string `json:"request_id,omitempty"`
+	RetryAfter int64  `json:"retry_after_ms,omitempty"`
+}
+
+// By names who made a reply: the API, the address and the model.
+type By [3]string
+
+// The values of Reply.Stop: the same words for every API.
+const (
+	StopEnd     = "end"      // it had said all
+	StopToolUse = "tool_use" // it waits for its commands
+	StopLength  = "length"   // at the longest reply allowed
+	StopWindow  = "window"   // the window is full
+	StopRefusal = "refusal"  // the model refused
+)
+
+// Reply is a complete answer, or the finished part of one that was cut.
+type Reply struct {
+	Request  int64  `json:"request"`
+	By       By     `json:"by"`
+	Stop     string `json:"stop,omitempty"`
+	Cut      bool   `json:"cut,omitempty"` // the user stopped it
+	Text     string `json:"text"`
+	Thinking string `json:"thinking,omitempty"` // for people; what goes back is in Raw
+	Calls    []Call `json:"calls,omitempty"`
+	// Raw is the server's own JSON, to go back to the same server
+	// untouched. A cut reply has none.
+	Raw   json.RawMessage `json:"raw,omitempty"`
+	Usage *Usage          `json:"usage,omitempty"`
+}
+
+// Call is a command the model asked for.
+type Call struct {
+	Call    string `json:"call"` // ours: c1, c2, ...
+	ID      string `json:"id"`   // the server's
+	Command string `json:"command"`
+	Wait    int    `json:"wait,omitempty"` // seconds; 0: not said
+	// Bad is what came instead of usable arguments. Raw holds {} for them.
+	Bad string `json:"bad,omitempty"`
+}
+
+// Usage counts tokens. Input is without what the cache read or wrote.
+type Usage struct {
+	Input      int64   `json:"input"`
+	CacheRead  int64   `json:"cache_read"`
+	CacheWrite int64   `json:"cache_write"`
+	Output     int64   `json:"output"`
+	Thinking   int64   `json:"thinking,omitempty"`
+	Cost       float64 `json:"cost,omitempty"` // only if the server said one
+}
+
+// Command is a started command. Start and PID together name its process
+// after a restart.
+type Command struct {
+	Call    string    `json:"call"`
+	Command string    `json:"command"`
+	PID     int       `json:"pid"`
+	Start   time.Time `json:"start"` // the process table's, not our clock's
+	Out     string    `json:"out"`   // relative to the chat's folder
+}
+
+// The values of Result.How and Ended.How.
+const (
+	HowEnded   = "ended"
+	HowRunning = "running" // handed over to the background
+	HowStopped = "stopped"
+	HowNotRun  = "not run"
+	HowUnknown = "unknown" // cut off, it may or may not have finished
+)
+
+// Result is what the model gets for a call. Each call has exactly one.
+type Result struct {
+	Call  string `json:"call"`
+	How   string `json:"how"`
+	Exit  *int   `json:"exit,omitempty"`
+	Took  int64  `json:"ms,omitempty"`
+	Bytes int64  `json:"bytes,omitempty"` // of the whole output
+	Left  bool   `json:"left,omitempty"`  // it ended and left processes behind
+	Text  string `json:"text"`
+}
+
+// Ended is the later end of a command, or of what it left behind.
+type Ended struct {
+	Call string `json:"call"`
+	How  string `json:"how"`
+	Exit *int   `json:"exit,omitempty"`
+	Took int64  `json:"ms,omitempty"`
+}
+
+// Shrink takes old images and outputs out of what the model is sent, and
+// with them all reasoning before this point.
+type Shrink struct {
+	Why    string `json:"why"`
+	Drop   []Drop `json:"drop"`
+	Before int64  `json:"before"` // bytes
+	After  int64  `json:"after"`
+}
+
+// Drop is one thing taken out: an image of the input N, or without Image
+// the text of the result N. Text stands in its place.
+type Drop struct {
+	N     int64  `json:"n"`
+	Image *int   `json:"image,omitempty"`
+	Text  string `json:"text"`
+}
+
+// Compact starts the model's view anew with one finished message.
+type Compact struct {
+	By     string `json:"by"`  // "user" or "harness"
+	How    string `json:"how"` // "model" or "plain"
+	Text   string `json:"text"`
+	Told   *Told  `json:"told,omitempty"`
+	Before int64  `json:"before,omitempty"` // tokens
+	After  int64  `json:"after,omitempty"`
+	Usage  *Usage `json:"usage,omitempty"`
+}
+
+// Rewind says that from here on the chat is as it was after record To.
+type Rewind struct {
+	To   int64 `json:"to"`
+	Undo bool  `json:"undo,omitempty"` // it takes back the rewind at To+1
+}
+
+// End closes a turn.
+type End struct {
+	Turn  int    `json:"turn"`
+	How   string `json:"how"` // done, stopped, refused, length, interrupted or failed
+	Error *Error `json:"error,omitempty"`
+}
+
+// Unknown is a record of a kind this version doesn't know. It keeps its
+// place in the file and means nothing here.
+type Unknown struct {
+	Kind string `json:"-"`
+}
+
+func (Session) kind() string   { return "session" }
+func (Options) kind() string   { return "options" }
+func (Turn) kind() string      { return "turn" }
+func (Input) kind() string     { return "input" }
+func (Request) kind() string   { return "request" }
+func (Void) kind() string      { return "void" }
+func (Reply) kind() string     { return "reply" }
+func (Command) kind() string   { return "command" }
+func (Result) kind() string    { return "result" }
+func (Ended) kind() string     { return "ended" }
+func (Shrink) kind() string    { return "shrink" }
+func (Compact) kind() string   { return "compact" }
+func (Rewind) kind() string    { return "rewind" }
+func (End) kind() string       { return "end" }
+func (u Unknown) kind() string { return u.Kind }

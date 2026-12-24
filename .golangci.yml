@@ -148,6 +148,11 @@ linters:
       # report there and would call the directive unused.
       - linters: [nolintlint]
         text: 'for linter "contextcheck"'
+      # internal/log is the chat's log; the standard library's is not used
+      # (log/slog is).
+      - path: ^internal/log/
+        linters: [revive]
+        text: "^package-naming:"
       # Commands aren't read through godoc.
       - path: ^cmd/|/cmd/
         linters: [revive]
