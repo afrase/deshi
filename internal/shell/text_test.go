@@ -69,6 +69,9 @@ func TestLastLine(t *testing.T) {
 	if got, want := NotRunArguments(`{"command": "cat > a.t`), `[not run: the arguments were not valid JSON: {"command": "cat > a.t]`; got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
+	if got, want := NotRunArguments(`{"wait": 3}`), `[not run: the arguments have no command: {"wait": 3}]`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
 	if got := NotRunArguments("a\nb" + strings.Repeat("é", 500)); len(got) > 300 || strings.Contains(got, "\n") || !utf8.ValidString(got) {
 		t.Errorf("got %q", got)
 	}

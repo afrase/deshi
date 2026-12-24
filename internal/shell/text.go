@@ -2,6 +2,7 @@ package shell
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
@@ -31,11 +32,15 @@ func NotStarted(err error) string {
 	return "[could not start: " + err.Error() + "]"
 }
 
-// NotRunArguments is what a call gets whose arguments were not a JSON
-// object. It quotes the start of them.
+// NotRunArguments is what a call gets whose arguments were no use. It quotes
+// the start of them.
 func NotRunArguments(received string) string {
 	start, _ := front([]byte(received), 200)
-	return "[not run: the arguments were not valid JSON: " + strings.NewReplacer("\r", " ", "\n", " ").Replace(start) + "]"
+	what := "were not valid JSON"
+	if json.Valid([]byte(received)) {
+		what = "have no command"
+	}
+	return "[not run: the arguments " + what + ": " + strings.NewReplacer("\r", " ", "\n", " ").Replace(start) + "]"
 }
 
 // Text is what the model gets: the output in the file at path, cut in the
