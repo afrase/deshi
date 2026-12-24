@@ -2,6 +2,7 @@ package log
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -26,17 +27,37 @@ func NewReader(dir string) (*Reader, error) {
 
 // Next gives the next record, or io.EOF if there is none by now. Asked again
 // later, it goes on from there.
+//
+// A line that was only half there is always read anew: its write may have
+// failed and been cut off, with another line in its place by now. The two
+// joined can even look like a record.
 func (r *Reader) Next() (Record, error) {
-	record, err := r.lines.next()
-	if !errors.Is(err, io.EOF) {
-		return record, err
+	for try := 1; ; try++ {
+		ahead, err := r.lines.r.Peek(r.lines.r.Buffered())
+		if err != nil {
+			return Record{}, err
+		}
+		if !bytes.Contains(ahead, []byte{'\n'}) {
+			if err := r.again(); err != nil {
+				return Record{}, err
+			}
+		}
+		record, err := r.lines.next()
+		// A long line takes several reads, and the cut may come between them.
+		if _, broken := errors.AsType[brokenError](err); !broken || try == 2 {
+			return record, err
+		}
+		if err := r.again(); err != nil {
+			return Record{}, err
+		}
 	}
-	// What was read of a half-written line has to be read again.
-	if _, err := r.f.Seek(r.lines.size, io.SeekStart); err != nil {
-		return Record{}, err
-	}
+}
+
+// again forgets what was read of the next line.
+func (r *Reader) again() error {
+	_, err := r.f.Seek(r.lines.size, io.SeekStart)
 	r.lines.r = bufio.NewReader(r.f)
-	return Record{}, io.EOF
+	return err
 }
 
 // Close closes the file.

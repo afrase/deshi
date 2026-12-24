@@ -58,3 +58,43 @@ func TestReaderFollowsAnOpenChat(t *testing.T) {
 	}
 	rest(Record{N: int64(len(records) + 2), Body: End{Turn: 2}})
 }
+
+// A write that failed halfway is cut off, and another line takes its place.
+// The reader may have the start of the first one already.
+func TestReaderForgetsALineThatWasCutOff(t *testing.T) {
+	dir, records := newChat(t, t.TempDir())
+	path := filepath.Join(dir, fileName)
+	next := int64(len(records) + 1)
+	cut, err := encode(Record{N: next, Body: Turn{Turn: 7}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(whole, cut[:len(cut)-5]...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewReader(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close() //nolint:errcheck // it was only read
+	for range records {
+		if _, err := r.Next(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Truncate(path, int64(len(whole))); err != nil {
+		t.Fatal(err)
+	}
+	l, _ := open(t, dir)
+	want := appendTo(t, l, End{Turn: 2})
+	if got, err := r.Next(); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v, want %+v", got, err, want)
+	}
+	if _, err := r.Next(); !errors.Is(err, io.EOF) {
+		t.Errorf("then %v", err)
+	}
+}
