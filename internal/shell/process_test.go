@@ -9,10 +9,6 @@ import (
 func TestProcessTable(t *testing.T) {
 	before := time.Now()
 	c, _ := start(t, "sleep 1000")
-	boot, err := bootTime()
-	if err != nil || !boot.Before(before) {
-		t.Fatalf("boot %v, %v", boot, err)
-	}
 	if off := c.Started.Sub(before).Abs(); off > 2*time.Second {
 		t.Errorf("start time is off by %v", off)
 	}

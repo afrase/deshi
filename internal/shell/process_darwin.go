@@ -1,6 +1,9 @@
 package shell
 
 import (
+	"bytes"
+	"encoding/binary"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -47,10 +50,19 @@ func processOf(k *unix.KinfoProc) process {
 	}
 }
 
-func bootTime() (time.Time, error) {
-	tv, err := unix.SysctlTimeval("kern.boottime")
-	if err != nil {
-		return time.Time{}, err
+// environOf is the environment a process was started with, nil when the
+// system doesn't tell it. The kernel gives a count of arguments, the
+// program's path, padding, the arguments and then the environment.
+func environOf(pid int) []string {
+	raw, err := unix.SysctlRaw("kern.procargs2", pid)
+	if err != nil || len(raw) < 4 {
+		return nil
 	}
-	return time.Unix(tv.Unix()), nil
+	count := int(binary.NativeEndian.Uint32(raw))
+	_, rest, _ := bytes.Cut(raw[4:], []byte{0})
+	words := strings.Split(string(bytes.TrimLeft(rest, "\x00")), "\x00")
+	if count > len(words) {
+		return nil
+	}
+	return words[count:]
 }

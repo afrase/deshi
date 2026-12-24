@@ -60,6 +60,16 @@ func readStat(pid int, boot time.Time) (process, bool) {
 	return parseStat(pid, stat, boot)
 }
 
+// environOf is the environment a process was started with, nil when the
+// system doesn't tell it.
+func environOf(pid int) []string {
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
+	if err != nil {
+		return nil
+	}
+	return strings.Split(string(raw), "\x00")
+}
+
 // parseStat reads the fields after the name, which stands in brackets and
 // may hold anything, brackets too.
 func parseStat(pid int, stat []byte, boot time.Time) (process, bool) {

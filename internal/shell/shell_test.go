@@ -57,7 +57,7 @@ func testSpec(t *testing.T, command string) Spec {
 	return Spec{
 		Command: command,
 		Dir:     t.TempDir(),
-		Env:     []string{"PATH=" + os.Getenv("PATH"), "BAKERY=open"},
+		Env:     []string{"PATH=" + os.Getenv("PATH"), mark},
 		Output:  filepath.Join(t.TempDir(), "c1.txt"),
 		Shown:   "$DESHI_CHAT/out/c1.txt",
 	}
