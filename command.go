@@ -102,8 +102,8 @@ func (s *Session) launch(call log.Call) {
 	ctx, cancel := context.WithCancel(context.Background())
 	inFront, handOver := context.WithCancel(context.Background())
 	t.busy, t.command, t.cancel, t.handOver = true, nil, cancel, handOver
-	if len(t.steers) > 0 {
-		s.hurry()
+	for _, m := range t.steers {
+		s.hurry(m)
 	}
 	s.work(func() {
 		defer cancel()

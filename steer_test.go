@@ -117,6 +117,70 @@ func TestAMessageBehindALongCommand(t *testing.T) {
 	}
 }
 
+// Each message waits its own ten seconds, whatever becomes of the others.
+func TestAMessageThatWasTakenBackHurriesNothing(t *testing.T) {
+	b := newBakery(
+		t, nil,
+		fake.Reply{fake.Command{Command: server}, fake.Command{Command: strings.ReplaceAll(server, "stop", "over")}},
+		fake.Reply{fake.Text("It builds.")}, fake.Reply{fake.Text("It is over.")},
+	)
+	c := b.create()
+	b.time.stop()
+	c.say("Build it")
+	output := func(call string) {
+		c.wait("output of "+call, func(events []Event) bool { return count(events, func(o Output) bool { return o.Call == call }) > 0 })
+	}
+	output("c1")
+	asked := 0
+	steer := func(text string) (takeBack func(), answer chan bool) {
+		ctx, cancel := context.WithCancel(t.Context())
+		answer = make(chan bool, 1)
+		go func() {
+			taken, err := c.Steer(ctx, Prompt{Text: text})
+			if !errors.Is(err, ctx.Err()) {
+				t.Error(err)
+			}
+			answer <- taken
+		}()
+		for asked++; len(b.time.asked()) < asked; {
+			time.Sleep(time.Millisecond)
+		}
+		return func() {
+			cancel()
+			if <-answer {
+				t.Errorf("%q was taken", text)
+			}
+		}, answer
+	}
+	takeBack, _ := steer("Use rye.")
+	takeBack()
+	takeBack, _ = steer("Use oat.")
+	_, taken := steer("Use corn.")
+	handed := false
+	c.do(func() { c.turn.handOver = func() { handed = true } })
+	b.time.mu.Lock()
+	first := b.time.due[0]
+	b.time.mu.Unlock()
+	first()
+	if handed {
+		t.Error("the first message still hurried the command")
+	}
+
+	b.touch("stop")
+	output("c2")
+	takeBack()
+	b.time.run()
+	if !<-taken {
+		t.Error("the last message was not taken")
+	}
+	c.ends(1)
+	b.touch("over")
+	c.ends(2)
+	if got := told(c.closeAndCompare()); !strings.Contains(got, "result c2 running") {
+		t.Errorf("got\n%s", got)
+	}
+}
+
 func TestAMessageBetweenTwoTries(t *testing.T) {
 	b := newBakery(t, nil, overloaded, fake.Reply{fake.Text("Rye it is.")})
 	c := b.create()

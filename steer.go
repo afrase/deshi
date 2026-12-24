@@ -41,7 +41,7 @@ func (s *Session) Steer(ctx context.Context, p Prompt) (taken bool, err error) {
 		m = &steer{in, make(chan bool, 1)}
 		s.turn.steers = append(s.turn.steers, m)
 		if s.turn.busy {
-			s.hurry()
+			s.hurry(m)
 		} else {
 			s.take()
 		}
@@ -97,8 +97,9 @@ func (s *Session) take() bool {
 	return n.told == nil || put(log.Input{Steered: true})
 }
 
-// hurry gives the command in front a last few seconds.
-func (s *Session) hurry() {
+// hurry gives the command in front a last few seconds, unless m is taken
+// back meanwhile.
+func (s *Session) hurry(m *steer) {
 	t := s.turn
 	if len(t.calls) == 0 {
 		return
@@ -106,7 +107,7 @@ func (s *Session) hurry() {
 	call := t.calls[0].Call
 	s.h.clock.after(steerWait, func() {
 		s.report(t, func() {
-			if len(t.steers) > 0 && len(t.calls) > 0 && t.calls[0].Call == call {
+			if slices.Contains(t.steers, m) && len(t.calls) > 0 && t.calls[0].Call == call {
 				t.handOver()
 			}
 		})
