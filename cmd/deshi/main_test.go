@@ -56,7 +56,12 @@ func newShop(t *testing.T, script ...fake.Step) *shop {
 
 // deshi is the command as a process, in the shop's folder.
 func (s *shop) deshi(args ...string) *exec.Cmd {
-	cmd := exec.Command(os.Args[0], args...)
+	s.t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	cmd := exec.Command(self, args...)
 	cmd.Dir = s.folder
 	cmd.Env = append(os.Environ(), "DESHI_TEST_MAIN=1", "DESHI_HOME="+s.home, "OVEN_KEY="+secret)
 	return cmd
@@ -173,7 +178,12 @@ func TestAFailedTurn(t *testing.T) {
 }
 
 func TestWhatStillRunsIsStopped(t *testing.T) {
-	s := newShop(t, fake.Reply{fake.Command{Command: "echo $$ > pid; exec sleep 600", Wait: 1}}, fake.Reply{fake.Text("It runs.")})
+	s := newShop(
+		t,
+		fake.Reply{fake.Command{Command: "echo $$ > pid; exec sleep 600", Wait: 1}},
+		fake.Reply{fake.Command{Command: "until [ -s pid ]; do sleep 0.05; done"}}, // the first may be slow
+		fake.Reply{fake.Text("It runs.")},
+	)
 	s.connect()
 	out, errs, code := s.run("-p", "Start it", "--model", "work/baker-1")
 	if out != "It runs.\n" || code != 0 || !strings.Contains(errs, "Stopping c1, which still runs: echo $$ > pid") {
