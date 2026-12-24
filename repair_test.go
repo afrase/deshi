@@ -203,7 +203,7 @@ func TestCutAnywhere(t *testing.T) {
 const crashEnv = "DESHI_TEST_CRASH"
 
 // TestCrashHelper is the program that crashes. It works in the folder it is
-// started in, and goes on for a minute at most.
+// started in. Its time limit ends it if nobody else does.
 func TestCrashHelper(t *testing.T) {
 	if os.Getenv(crashEnv) == "" {
 		t.Skip("run by TestAnotherProgramCrashes")
@@ -256,7 +256,7 @@ func TestAnotherProgramCrashes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	helper := exec.Command(os.Args[0], "-test.run=^TestCrashHelper$", "-test.v")
+	helper := exec.Command(os.Args[0], "-test.run=^TestCrashHelper$", "-test.v", "-test.timeout=60s")
 	helper.Dir = folder
 	helper.Env = append(os.Environ(), crashEnv+"=1")
 	stdout, err := helper.StdoutPipe()
