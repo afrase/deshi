@@ -20,13 +20,14 @@ import (
 const forking = `perl -e '$SIG{TERM} = "IGNORE"; while (time - $^T < 60) { exit if fork }' &`
 
 func TestHandOver(t *testing.T) {
+	began := time.Now()
 	dir := t.TempDir()
 	stop := filepath.Join(dir, "stop")
 	c, out := start(t, "echo ready; until [ -e "+stop+" ]; do sleep 0.02; done; echo bye; exit 3")
 	out.waitReady(t)
 
 	r := c.Wait(context.Background(), time.Millisecond)
-	if r.How != Running || len(r.Groups) != 1 || r.Groups[0] != c.PID {
+	if r.How != Running || len(r.Groups) != 1 || r.Groups[0] != c.PID || r.Bytes != int64(len("ready\n")) || !tookSince(r, began) {
 		t.Fatalf("after the limit: %+v", r)
 	}
 	// Told to come back early.
@@ -43,10 +44,14 @@ func TestHandOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, text := c.wait(t)
-	if r.How != Ended || r.Exit != 3 || text != "ready\nbye\n" {
+	if r.How != Ended || r.Exit != 3 || text != "ready\nbye\n" || !tookSince(r, began) {
 		t.Errorf("at its end: %+v, output %q", r, text)
 	}
 	waitClosed(t, c.Gone())
+}
+
+func tookSince(r Result, began time.Time) bool {
+	return r.Took > 0 && r.Took <= time.Since(began)
 }
 
 func TestWaitLimit(t *testing.T) {
@@ -83,6 +88,10 @@ func TestLeftBehind(t *testing.T) {
 			if isClosed(c.Gone()) {
 				t.Fatal("Gone is closed and sleep still runs")
 			}
+			// Its number stays taken while others of its group live.
+			if p, ok := readProcess(c.PID); !ok || p.live {
+				t.Fatalf("the shell is no zombie: %+v, %v", p, ok)
+			}
 			// What the model is told to do works.
 			line := killLine(r.Groups)
 			if text := c.text(r); !strings.HasSuffix(text, "It left processes running. To stop them: "+line+"]") {
@@ -93,6 +102,9 @@ func TestLeftBehind(t *testing.T) {
 				t.Errorf("%s: %+v %s", line, r, out)
 			}
 			waitClosed(t, c.Gone())
+			if p, ok := readProcess(c.PID); ok {
+				t.Errorf("the shell was not reaped: %+v", p)
+			}
 		})
 	}
 }
@@ -120,6 +132,7 @@ func TestStop(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			began := time.Now()
 			setVar(t, &grace, 500*time.Millisecond)
 			if tt.name == "polite" {
 				setVar(t, &grace, 20*time.Second)
@@ -130,7 +143,7 @@ func TestStop(t *testing.T) {
 				t.Errorf("could not end %v", stuck)
 			}
 			r, text := c.wait(t)
-			if r.How != Stopped || r.Reason != "" || text != tt.out {
+			if r.How != Stopped || r.Reason != "" || text != tt.out || !tookSince(r, began) {
 				t.Errorf("result %+v, output %q", r, text)
 			}
 			waitClosed(t, c.Gone())
@@ -271,6 +284,9 @@ func TestLive(t *testing.T) {
 	}
 	if end != r.Bytes {
 		t.Errorf("Live ended at %d of %d", end, r.Bytes)
+	}
+	if most := int(r.Took/(150*time.Millisecond)) + 3; len(out.pieces) > most {
+		t.Errorf("%d pieces in %v", len(out.pieces), r.Took)
 	}
 }
 
