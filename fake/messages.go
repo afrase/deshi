@@ -117,7 +117,8 @@ func (m *messagesStream) play(parts Reply, number, tokens int) {
 		},
 	}})
 	m.send("ping", object{})
-	stop := End
+	var stop Stop
+	end := End // without a Stop
 	for _, part := range parts {
 		switch p := part.(type) {
 		case Text:
@@ -129,10 +130,10 @@ func (m *messagesStream) play(parts Reply, number, tokens int) {
 			if p.Wait > 0 {
 				input["wait"] = p.Wait
 			}
-			stop = ToolUse
+			end = ToolUse
 			m.call(string(mustJSON(input)))
 		case Arguments:
-			stop = ToolUse
+			end = ToolUse
 			m.call(string(p))
 		case Stop:
 			stop = p
@@ -151,7 +152,7 @@ func (m *messagesStream) play(parts Reply, number, tokens int) {
 	}
 	m.endBlock()
 	m.send("message_delta", object{
-		"delta": object{"stop_reason": messagesStops[stop], "stop_sequence": nil},
+		"delta": object{"stop_reason": messagesStops[cmp.Or(stop, end)], "stop_sequence": nil},
 		"usage": object{"output_tokens": m.output},
 	})
 	m.send("message_stop", object{})

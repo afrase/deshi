@@ -162,9 +162,11 @@ func TestStops(t *testing.T) {
 	for reply, want := range map[*Reply]string{
 		{Text("Hi")}:         `"stop_reason":"end_turn"`,
 		{Text("Hi"), Length}: `"stop_reason":"max_tokens"`,
-		{Arguments(`{"command": "cat > `), Length}: `"stop_reason":"max_tokens"`,
-		{Window}:  `"stop_reason":"model_context_window_exceeded"`,
-		{Refusal}: `"stop_reason":"refusal"`,
+		{Arguments(`{"command": "cat > `), Length}:   `"stop_reason":"max_tokens"`,
+		{Length, Command{Command: "ls"}, Text("Hi")}: `"stop_reason":"max_tokens"`,
+		{Refusal, Arguments("{")}:                    `"stop_reason":"refusal"`,
+		{Window}:                                     `"stop_reason":"model_context_window_exceeded"`,
+		{Refusal}:                                    `"stop_reason":"refusal"`,
 	} {
 		stream := post(t, serve(t, New(*reply)), request(hello)).body
 		if !strings.Contains(stream, want) {
