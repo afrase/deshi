@@ -167,6 +167,14 @@ func TestBuild(t *testing.T) {
 			},
 			"user: [So far]\nmodel: raw \"On\"\nuser: [Go]",
 		},
+		"all that a compaction has, and a shrink after it": {
+			[]log.Body{
+				say("Bake"),
+				log.Compact{Text: "So far", Files: picture.Files, Images: picture.Images}, // 4
+				log.Shrink{Drop: []log.Drop{{N: 4, Image: new(0), Text: "[img/a.png]"}}},
+			},
+			`user: [<note kind="instructions" file="/src/AGENTS.md">Use rye.</note>] [[img/a.png]] <img/b.png> [So far]`,
+		},
 		"a rewind to before a message": {
 			[]log.Body{say("Bake"), answer("Baked"), say("Eat"), answer("Eaten"), log.Rewind{To: 4}, say("Slice")},
 			"user: [Bake]\nmodel: raw \"Baked\"\nuser: [Slice]",

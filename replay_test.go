@@ -55,8 +55,8 @@ func TestEachRecordHasItsEvent(t *testing.T) {
 			Shrunk{Why: "413", Before: 9, After: 4, Images: 2, Outputs: 1},
 		},
 		{
-			log.Compact{By: "user", How: "model", Text: "So far", Before: 9, After: 4, Usage: &logged},
-			Compacted{By: "user", How: "model", Text: "So far", Before: 9, After: 4, Usage: &usage},
+			log.Compact{Request: 7, By: log.CompactByUser, How: log.CompactModel, Text: "So far", Before: 9, After: 4, Usage: &logged},
+			Compacted{Request: 7, By: "user", How: "model", Text: "So far", Before: 9, After: 4, Usage: &usage},
 		},
 		{log.Rewind{To: 88, Undo: true}, Rewound{To: 88, Undo: true}},
 		{log.End{Turn: 2, How: log.EndDone}, TurnEnded{Turn: 2, How: "done"}},

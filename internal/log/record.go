@@ -234,23 +234,36 @@ type Shrink struct {
 	After  int64  `json:"after"`
 }
 
-// Drop is one thing taken out: an image of the input N, or without Image
-// the text of the result N. Text stands in its place.
+// Drop is one thing taken out: an image of the input or compaction N, or
+// without Image the text of the result N. Text stands in its place.
 type Drop struct {
 	N     int64  `json:"n"`
 	Image *int   `json:"image,omitempty"`
 	Text  string `json:"text"`
 }
 
-// Compact starts the model's view anew with one finished message.
+// The values of Compact.By and Compact.How.
+const (
+	CompactByUser    = "user"
+	CompactByHarness = "harness"
+	CompactModel     = "model"
+	CompactPlain     = "plain" // no model was asked
+)
+
+// Compact starts the model's view anew with one finished message. Its files
+// and images stand beside the text, as in an Input. So nobody has to search
+// the text for the files, and the images can be sent and dropped later.
 type Compact struct {
-	By     string `json:"by"`  // "user" or "harness"
-	How    string `json:"how"` // "model" or "plain"
-	Text   string `json:"text"`
-	Told   *Told  `json:"told,omitempty"`
-	Before int64  `json:"before,omitempty"` // tokens
-	After  int64  `json:"after,omitempty"`
-	Usage  *Usage `json:"usage,omitempty"`
+	Request int64   `json:"request,omitempty"` // that got the summary; 0: none was sent
+	By      string  `json:"by"`
+	How     string  `json:"how"`
+	Told    *Told   `json:"told,omitempty"`
+	Text    string  `json:"text"`
+	Files   []File  `json:"files,omitempty"`
+	Images  []Image `json:"images,omitempty"`
+	Before  int64   `json:"before,omitempty"` // tokens
+	After   int64   `json:"after,omitempty"`
+	Usage   *Usage  `json:"usage,omitempty"`
 }
 
 // Rewind says that from here on the chat is as it was after record To.

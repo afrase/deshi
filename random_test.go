@@ -149,18 +149,27 @@ func (p *player) pick() {
 func (p *player) by() log.By { return log.By{p.options.API, p.options.URL, p.options.Model} }
 
 func (p *player) input() log.Input {
-	in := log.Input{ID: fmt.Sprintf("p%d", len(p.records)), Text: p.words()}
+	in := log.Input{ID: fmt.Sprintf("p%d", len(p.records)), Text: p.words(), Files: p.files(), Images: p.pictures()}
 	if p.chance(20) {
 		in.Notes = []string{view.Note("continue", nil, "Go on.")}
 	}
-	if p.chance(20) {
-		in.Files = []log.File{{Path: "/src/bakery/AGENTS.md", Text: p.words() + "</note>"}}
+	return in
+}
+
+func (p *player) files() []log.File {
+	if p.chance(80) {
+		return nil
 	}
+	return []log.File{{Path: "/src/bakery/AGENTS.md", Text: p.words() + "</note>"}}
+}
+
+func (p *player) pictures() []log.Image {
+	var images []log.Image
 	for p.chance(30) {
 		p.images++
-		in.Images = append(in.Images, log.Image{File: fmt.Sprintf("img/%d.png", p.images), Type: "image/png", Bytes: 10})
+		images = append(images, log.Image{File: fmt.Sprintf("img/%d.png", p.images), Type: "image/png", Bytes: 10})
 	}
-	return in
+	return images
 }
 
 func (p *player) turn() {
@@ -302,21 +311,29 @@ func (p *player) command(c log.Call, stopped bool) {
 }
 
 func (p *player) compact() {
-	p.add(log.Compact{By: "user", How: "plain", Text: view.Note("summary", nil, p.words())})
+	p.add(log.Compact{
+		By: log.CompactByUser, How: log.CompactModel, Text: view.Note("summary", nil, p.words()),
+		Files: p.files(), Images: p.pictures(),
+	})
 	clear(p.sent)
 }
 
 // shrink tries a smaller request. It is logged only if it got a reply.
 func (p *player) shrink() string {
 	var drop []log.Drop
+	dropImages := func(n int64, images []log.Image) {
+		for i := range images {
+			if p.chance(50) {
+				drop = append(drop, log.Drop{N: n, Image: &i, Text: "[an image was here]"})
+			}
+		}
+	}
 	for _, r := range p.path {
 		switch b := r.Body.(type) {
 		case log.Input:
-			for i := range b.Images {
-				if p.chance(50) {
-					drop = append(drop, log.Drop{N: r.N, Image: &i, Text: "[an image was here]"})
-				}
-			}
+			dropImages(r.N, b.Images)
+		case log.Compact:
+			dropImages(r.N, b.Images)
 		case log.Result:
 			if p.chance(50) {
 				drop = append(drop, log.Drop{N: r.N, Text: "[an output was here]"})

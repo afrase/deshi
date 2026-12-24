@@ -83,8 +83,15 @@ var samples = []struct {
 		`"k":"shrink","why":"413","drop":[{"n":4,"image":0,"text":"[image]"},{"n":9,"text":"[output]"}],"before":10,"after":5}`,
 	},
 	{
-		Compact{By: "user", How: "model", Text: "So far.", Told: &Told{Folder: "/src"}, Before: 90, After: 9, Usage: &Usage{Output: 1}},
-		`"k":"compact","by":"user","how":"model","text":"So far.","told":{"folder":"/src"},"before":90,"after":9,` +
+		Compact{
+			Request: 12, By: CompactByUser, How: CompactModel, Told: &Told{Folder: "/src"}, Text: "So far.",
+			Files:  []File{{Path: "/src/AGENTS.md", Text: "Use rye."}},
+			Images: []Image{{File: "img/ab.png", Type: "image/png", Bytes: 9}},
+			Before: 90, After: 9, Usage: &Usage{Output: 1},
+		},
+		`"k":"compact","request":12,"by":"user","how":"model","told":{"folder":"/src"},"text":"So far.",` +
+			`"files":[{"path":"/src/AGENTS.md","text":"Use rye."}],` +
+			`"images":[{"file":"img/ab.png","type":"image/png","bytes":9}],"before":90,"after":9,` +
 			`"usage":{"input":0,"cache_read":0,"cache_write":0,"output":1}}`,
 	},
 	{Rewind{To: 1, Undo: true}, `"k":"rewind","to":1,"undo":true}`},

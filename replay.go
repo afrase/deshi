@@ -56,7 +56,10 @@ func bodyOf(body log.Body) Body {
 	case log.Shrink:
 		return shrunk(b)
 	case log.Compact:
-		return Compacted{By: b.By, How: b.How, Text: b.Text, Before: b.Before, After: b.After, Usage: (*Usage)(b.Usage)}
+		return Compacted{
+			Request: b.Request, By: b.By, How: b.How, Text: b.Text,
+			Before: b.Before, After: b.After, Usage: (*Usage)(b.Usage),
+		}
 	case log.Rewind:
 		return Rewound(b)
 	case log.End:

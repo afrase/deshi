@@ -171,7 +171,7 @@ type builder struct {
 func (b *builder) add(r log.Record) error {
 	switch body := r.Body.(type) {
 	case log.Compact:
-		b.say(Part{Text: body.Text})
+		b.say(b.input(r.N, log.Input{Files: body.Files, Images: body.Images, Text: body.Text})...)
 	case log.Input:
 		b.say(b.input(r.N, body)...)
 	case log.Reply:

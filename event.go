@@ -142,8 +142,10 @@ type Shrunk struct {
 	Before, After   int64 // bytes
 }
 
-// Compacted says that the model now has Text instead of all before it.
+// Compacted says that the model now has Text instead of all before it, with
+// the instruction files and the images of a turn that goes on.
 type Compacted struct {
+	Request       int64  // the N of the RequestStarted that got the summary; 0 if plain
 	By            string // user or harness
 	How           string // model, or plain for one that asked no model
 	Text          string
