@@ -1,0 +1,89 @@
+{
+  "model": "baker-1",
+  "max_tokens": 64000,
+  "stream": true,
+  "cache_control": {"type": "ephemeral"},
+  "thinking": {"type": "adaptive", "display": "summarized"},
+  "output_config": {"effort": "high"},
+  "system": "You bake.",
+  "tools": [
+    {
+      "name": "bash",
+      "description": "Runs a <command>.",
+      "input_schema": {
+        "type": "object",
+        "properties": {"command": {"type": "string"}, "wait": {"type": "integer"}},
+        "required": ["command"],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {"type": "text", "text": "<note kind=\"instructions\" file=\"/bakery/AGENTS.md\">Use rye.</note>"},
+        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "dGhlIGJ5dGVzIG9mIGltZy9hYjEyLnBuZw=="}},
+        {"type": "text", "text": "Fix the oven, \"please\"\u2028"}
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {"type": "thinking", "thinking": "", "signature": "s1=="},
+        {"type": "redacted_thinking", "data": "r1"},
+        {"type": "text", "text": "I'll look & see."},
+        {"type": "later", "new": {"z": 1, "a": [1.0]}},
+        {
+          "type": "tool_use",
+          "id": "toolu_01",
+          "name": "bash",
+          "input": {"wait": 5, "command": "ls <a>"},
+          "caller": {"type": "direct"}
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {"type": "tool_result", "tool_use_id": "toolu_01", "content": "oven.go\n[exit 0, 0.1 s]"},
+        {"type": "text", "text": "Use port 4000 instead."}
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {"type": "text", "text": "I'll look & see."},
+        {"type": "later", "new": {"z": 1, "a": [1.0]}},
+        {
+          "type": "tool_use",
+          "id": "toolu_01",
+          "name": "bash",
+          "input": {"wait": 5, "command": "ls <a>"},
+          "caller": {"type": "direct"}
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [{"type": "tool_result", "tool_use_id": "toolu_01", "content": "left out"}]
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {"type": "text", "text": "Two at once."},
+        {"type": "tool_use", "id": "c3", "name": "bash", "input": {"command": "make > log", "wait": 60}},
+        {"type": "tool_use", "id": "c4", "name": "bash", "input": {"command": "ls"}},
+        {"type": "tool_use", "id": "c5", "name": "bash", "input": {}}
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {"type": "tool_result", "tool_use_id": "c3", "content": "[exit 0, 1.0 s]"},
+        {"type": "tool_result", "tool_use_id": "c4", "content": "[no output, exit 0, 0.1 s]"},
+        {"type": "tool_result", "tool_use_id": "c5", "content": "[not run]"}
+      ]
+    }
+  ]
+}

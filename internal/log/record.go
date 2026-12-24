@@ -173,7 +173,8 @@ type Call struct {
 	ID      string `json:"id"`   // the server's
 	Command string `json:"command"`
 	Wait    int    `json:"wait,omitempty"` // seconds; 0: not said
-	// Bad is what came instead of usable arguments. Raw holds {} for them.
+	// Bad is what came instead of usable arguments. If it isn't a JSON
+	// object, Raw holds {} for it.
 	Bad string `json:"bad,omitempty"`
 }
 
