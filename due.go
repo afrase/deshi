@@ -73,12 +73,15 @@ func hear(running map[string]bool, told *log.Told) {
 }
 
 func endedNote(c log.Command, e log.Ended) string {
-	how, reason := "ended", ""
+	how, after, reason := "ended", " after "+span(ms(e.Took)), ""
+	if e.Reason != "" {
+		reason = ": " + e.Reason
+	}
 	switch {
-	case e.How == log.HowUnknown:
-		how = "cut off"
+	case e.How == log.HowUnknown: // nobody saw when
+		how, after = "cut off when the program that ran it ended", ""
 	case e.Reason != "":
-		how, reason = "stopped", ": "+e.Reason
+		how = "stopped"
 	case e.How == log.HowStopped:
 		how = "stopped by the user"
 	case e.Exit != nil:
@@ -88,8 +91,8 @@ func endedNote(c log.Command, e log.Ended) string {
 	if e.Left {
 		left = " It left processes running."
 	}
-	return view.Note("command ended", [][2]string{{"call", e.Call}}, fmt.Sprintf(`%s, process %d: %s after %s%s.%s Output: %q`,
-		brief(c.Command), c.PID, how, span(ms(e.Took)), reason, left, shown(c.Out)))
+	return view.Note("command ended", [][2]string{{"call", e.Call}}, fmt.Sprintf(`%s, process %d: %s%s%s.%s Output: %q`,
+		brief(c.Command), c.PID, how, after, reason, left, shown(c.Out)))
 }
 
 // shown is a file of the chat as the model is told of it. Each command has

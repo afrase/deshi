@@ -137,34 +137,55 @@ func (h *Harness) dir(id string) (string, error) {
 	return "", fmt.Errorf("there is no chat %q", id)
 }
 
-// Open opens a chat again. A chat can be open only once at a time.
+// Open opens a chat again. A chat can be open only once at a time in one
+// Harness. Other programs may have it open too, but only one works in it.
+//
+// If the program that worked in it last has crashed, Open ends what that one
+// left running and writes the end of its turn. It starts nothing.
 func (h *Harness) Open(ctx context.Context, id string) (*Session, error) {
+	s, records, err := h.reopen(ctx, id)
+	if err != nil || openBooks(records).closed() {
+		return s, err
+	}
+	// The chat can be read whatever comes of this. What is missing now, the
+	// next message writes.
+	err = s.ask(context.WithoutCancel(ctx), func() error {
+		defer s.unload()
+		return s.load()
+	})
+	if _, busy := errors.AsType[*BusyError](err); err != nil && !busy { // busy: it is no crash, the turn runs there
+		h.config.Log.Warn("a chat could not be put in order after a crash", "chat", id, "error", err)
+	}
+	return s, nil
+}
+
+func (h *Harness) reopen(ctx context.Context, id string) (*Session, []log.Record, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
-		return nil, ErrClosed
+		return nil, nil, ErrClosed
 	}
 	dir, err := h.dir(id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if h.open[id] != nil {
-		return nil, fmt.Errorf("the chat %s is open already", id)
+		return nil, nil, fmt.Errorf("the chat %s is open already", id)
 	}
 	l, records, err := log.Open(dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := l.Close(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(records) == 0 {
-		return nil, fmt.Errorf("the chat %s can't be read: %w", id, l.ReadOnly())
+		return nil, nil, fmt.Errorf("the chat %s can't be read: %w", id, l.ReadOnly())
 	}
-	return h.begin(dir, records), nil
+	return h.begin(dir, records), records, nil
 }
 
 // begin runs a session. The caller holds the lock.
@@ -195,7 +216,7 @@ func (h *Harness) List(ctx context.Context, folder string) ([]Info, error) {
 }
 
 // Delete removes a chat with all its files. It closes it first if it is open
-// here.
+// here. While another program works in it, the error is a *BusyError.
 func (h *Harness) Delete(ctx context.Context, id string) error {
 	dir, err := h.dir(id)
 	if err != nil {
@@ -209,7 +230,15 @@ func (h *Harness) Delete(ctx context.Context, id string) error {
 			return err
 		}
 	}
-	return os.RemoveAll(dir)
+	lock, err := log.Acquire(dir, h.config.Program)
+	if err != nil {
+		return busy(err)
+	}
+	if l, records, err := log.Open(dir); err == nil {
+		h.stopLeftovers(dir, openBooks(records).started) // of a program that crashed
+		_ = l.Close()                                    // it was only read
+	}
+	return errors.Join(os.RemoveAll(dir), lock.Release())
 }
 
 // Close closes every open chat, as Session.Close does, all at once.

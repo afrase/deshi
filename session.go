@@ -31,6 +31,12 @@ type Session struct {
 
 	// The log is open, and its records are in memory, only while there is
 	// something to do. A quiet chat holds neither.
+	//
+	// The lock is held as long as the log lacks something that only this
+	// program knows: while a turn runs, a command is left running or a
+	// record is owed. Whoever gets the lock takes all that is missing for the
+	// work of a crash.
+	lock     *log.Lock
 	log      *log.Log
 	records  []log.Record
 	owed     []log.Body // records that could not be written yet
@@ -81,7 +87,8 @@ func (s *Session) Options() Options {
 }
 
 // SetOptions picks the model that is asked from the next message on. While a
-// turn runs it is ErrRunning.
+// turn runs it is ErrRunning, and a *BusyError while another program works in
+// the chat.
 func (s *Session) SetOptions(ctx context.Context, o Options) error {
 	return s.ask(ctx, func() error {
 		if s.turn != nil {
@@ -103,7 +110,8 @@ func (s *Session) SetOptions(ctx context.Context, o Options) error {
 }
 
 // Send starts a turn. It returns once the message is in the log, or with an
-// error if the chat did not take it: ErrRunning while a turn runs.
+// error if the chat did not take it: ErrRunning while a turn runs, a
+// *BusyError while another program works in the chat.
 func (s *Session) Send(ctx context.Context, p Prompt) error {
 	return s.ask(ctx, func() error {
 		if s.turn != nil {
@@ -169,6 +177,7 @@ func (s *Session) close() {
 // run is the session's goroutine.
 func (s *Session) run() {
 	defer func() {
+		s.release()
 		s.live.set(func() { s.live.closed = true })
 		s.h.forget(s.id)
 		close(s.over)
@@ -191,12 +200,16 @@ func (s *Session) failed() {
 		if s.turn != nil {
 			s.live.pass(TurnEnded{Turn: s.turn.number, How: log.EndFailed, Error: errorOf(logged(errFault))})
 			s.drop()
+			s.owed = nil // the next one to take the lock closes the books
+			s.unload()
 		}
 	})
 }
 
+func (s *Session) protect(f func()) bool { return s.h.protect(s.id, f) }
+
 // protect runs f and says whether it came to its end without a panic.
-func (s *Session) protect(f func()) (ok bool) {
+func (h *Harness) protect(chat string, f func()) (ok bool) {
 	defer func() {
 		p := recover()
 		if p == nil {
@@ -209,7 +222,7 @@ func (s *Session) protect(f func()) (ok bool) {
 			what = e.Error()
 		}
 		defer func() { _ = recover() }() // the logger is the host's
-		s.h.config.Log.Error("a fault in a chat", "chat", s.id, "fault", what, "stack", string(debug.Stack()))
+		h.config.Log.Error("a fault in a chat", "chat", chat, "fault", what, "stack", string(debug.Stack()))
 	}()
 	f()
 	return true
@@ -272,12 +285,38 @@ func (s *Session) ask(ctx context.Context, f func() error) error {
 	return answer
 }
 
-// load opens the log of a quiet chat and reads it, and then writes what is
-// owed. No turn starts before that works.
+// load takes the lock of a quiet chat, opens its log and reads it, and then
+// writes what is owed or what a crash left out. No turn starts before that
+// works. With an error nothing stays open.
 func (s *Session) load() error {
+	taken := s.lock == nil
+	if taken {
+		lock, err := log.Acquire(s.dir, s.h.config.Program)
+		if err != nil {
+			return busy(err)
+		}
+		s.lock = lock
+	}
+	err := s.read()
+	if err == nil {
+		err = s.pay()
+	}
+	if err == nil && taken {
+		err = s.closeBooks()
+	}
+	if err != nil {
+		s.unload()
+	}
+	return err
+}
+
+func (s *Session) read() error {
 	l, records, err := log.Open(s.dir)
 	if err != nil {
 		return err
+	}
+	if why := l.ReadOnly(); why != nil {
+		return errors.Join(fmt.Errorf("the chat can only be read: %w", why), l.Close())
 	}
 	if err := l.Repair(); err != nil {
 		return errors.Join(err, l.Close())
@@ -287,22 +326,34 @@ func (s *Session) load() error {
 		s.live.n = int64(len(records))
 		s.live.options = pickOf(records)
 	})
-	if err := s.pay(); err != nil {
-		s.unload()
-		return err
-	}
 	return nil
 }
 
-// unload lets go of the log, unless a turn needs it.
+// unload lets go of the log, unless a turn needs it, and of the lock, unless
+// something is still to come.
 func (s *Session) unload() {
-	if s.turn != nil || s.log == nil {
+	if s.turn != nil {
 		return
 	}
-	if err := s.log.Close(); err != nil {
-		s.h.config.Log.Warn("a chat's log could not be closed", "chat", s.id, "error", err)
+	if s.log != nil {
+		if err := s.log.Close(); err != nil {
+			s.h.config.Log.Warn("a chat's log could not be closed", "chat", s.id, "error", err)
+		}
+		s.log, s.records = nil, nil
 	}
-	s.log, s.records = nil, nil
+	if len(s.commands) == 0 && len(s.owed) == 0 {
+		s.release()
+	}
+}
+
+func (s *Session) release() {
+	if s.lock == nil {
+		return
+	}
+	if err := s.lock.Release(); err != nil {
+		s.h.config.Log.Warn("a chat's lock could not be let go of", "chat", s.id, "error", err)
+	}
+	s.lock = nil
 }
 
 // add writes a record.

@@ -3,10 +3,8 @@ package deshi
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/afrase/deshi/internal/log"
@@ -43,7 +41,8 @@ func (s *Session) Running() []Command {
 
 // StopCommand ends a command, with all that it started, and returns when it
 // is gone. The model learns of it with its next request; no turn starts. That
-// the command has ended already is no error.
+// the command has ended already is no error. If another program works in the
+// chat, the error is a *BusyError.
 func (s *Session) StopCommand(ctx context.Context, call string) error {
 	var c *command
 	err := s.ask(ctx, func() error {
@@ -55,6 +54,9 @@ func (s *Session) StopCommand(ctx context.Context, call string) error {
 				c = other
 			}
 		}
+		if c == nil && s.lock == nil {
+			return busy(log.Probe(s.dir))
+		}
 		return nil
 	})
 	if err != nil || c == nil {
@@ -64,10 +66,7 @@ func (s *Session) StopCommand(ctx context.Context, call string) error {
 	s.work(func() { stuck <- s.stop(c) }, func(error) { stuck <- nil })
 	select {
 	case pids := <-stuck:
-		if len(pids) > 0 {
-			return fmt.Errorf("these processes could not be ended: %s", strings.Trim(fmt.Sprint(pids), "[]"))
-		}
-		return nil
+		return stuckError(pids)
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -294,6 +293,16 @@ func (s *Session) showRunning() {
 		}
 	}
 	s.live.set(func() { s.live.running = running })
+	if s.lock == nil {
+		return
+	}
+	first := ""
+	if len(running) > 0 {
+		first = brief(running[0].Command)
+	}
+	if err := s.lock.Tell(first); err != nil {
+		s.h.config.Log.Warn("a chat's lock could not be written", "chat", s.id, "error", err)
+	}
 }
 
 // logEnd writes the end of a command, which may come at any time. In a quiet
@@ -308,13 +317,11 @@ func (s *Session) logEnd(e log.Ended) {
 		}
 		return
 	}
+	s.owed = append(s.owed, e) // load writes it
 	if err := s.load(); err != nil {
-		s.owed = append(s.owed, e)
 		s.h.config.Log.Warn("the end of a command could not be written", "chat", s.id, "call", e.Call, "error", err)
 		return
 	}
 	defer s.unload()
-	if err := s.settle(e); err == nil {
-		s.wake()
-	}
+	s.wake()
 }

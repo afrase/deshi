@@ -1,8 +1,10 @@
 package deshi
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/afrase/deshi/internal/api"
@@ -15,6 +17,40 @@ var (
 	// ErrClosed means that Close was called.
 	ErrClosed = errors.New("it is closed")
 )
+
+// BusyError means that another program works in the chat, or has left a
+// command running in it. Nothing was changed.
+type BusyError struct {
+	Program string // its Config.Program; "" if it gave none
+	PID     int
+	Since   time.Time
+	Command string // the start of one that was left running; "" for none
+}
+
+func (e *BusyError) Error() string {
+	s := "the chat is in use by " + cmp.Or(e.Program, "another program")
+	if e.Command != "" {
+		s += ": this runs there: " + e.Command
+	}
+	return s
+}
+
+// busy gives the error of a lock its public type.
+func busy(err error) error {
+	if e, ok := errors.AsType[*log.BusyError](err); ok {
+		public := BusyError(e.Holder)
+		return &public
+	}
+	return err
+}
+
+// stuckError names processes that could not be ended.
+func stuckError(pids []int) error {
+	if len(pids) == 0 {
+		return nil
+	}
+	return fmt.Errorf("these processes could not be ended: %s", strings.Trim(fmt.Sprint(pids), "[]"))
+}
 
 // ErrorKind says what went wrong, in a word a program can act on.
 type ErrorKind string
@@ -36,8 +72,9 @@ const (
 	KindUnreachable = ErrorKind(api.Unreachable) // there was no connection
 	KindCertificate = ErrorKind(api.Certificate) // the server's certificate is bad
 
-	KindNotWritten ErrorKind = "not written" // the chat could not be written to the disk
-	KindInternal   ErrorKind = "internal"    // a fault in this program
+	KindNotWritten  ErrorKind = "not written" // the chat could not be written to the disk
+	KindInterrupted ErrorKind = "interrupted" // the program ended before the reply did
+	KindInternal    ErrorKind = "internal"    // a fault in this program
 )
 
 // Error is why a try or a turn failed.

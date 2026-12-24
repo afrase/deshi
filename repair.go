@@ -1,0 +1,196 @@
+package deshi
+
+import (
+	"path/filepath"
+	"slices"
+	"sync"
+
+	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/shell"
+)
+
+// books are what a program that crashed left open in a log.
+type books struct {
+	started []log.Command // whose end nobody saw
+	open    []log.Call    // without a result, all of one reply
+	reply   log.Reply     // the one they are of, or the last of the turn
+	behind  bool          // a command before them went to the background
+	last    bool          // nothing was asked of the model after reply
+	request int64         // the try that got no answer; 0 for none
+	turn    int           // that has no end; 0 for none
+}
+
+// openBooks reads them off the log. What a fork was copied from belongs to
+// another chat, and nothing is closed for that one.
+func openBooks(records []log.Record) *books {
+	b := &books{}
+	if len(records) == 0 {
+		return b
+	}
+	var copied int64
+	if s, ok := records[0].Body.(log.Session); ok && s.From != nil {
+		copied = s.From.At
+	}
+	for _, r := range records[min(copied, int64(len(records))):] {
+		b.read(r)
+	}
+	return b
+}
+
+func (b *books) read(r log.Record) {
+	switch body := r.Body.(type) {
+	case log.Turn:
+		b.turn, b.last = body.Turn, false
+	case log.End, log.Rewind: // a rewind is only made between turns
+		b.turn = 0
+	case log.Input:
+		b.last = false
+	case log.Request:
+		b.request, b.last = r.N, false
+	case log.Void, log.Compact:
+		b.request = 0
+	case log.Reply:
+		b.request, b.reply, b.last, b.behind = 0, body, true, false
+		b.open = body.Calls
+	case log.Command:
+		b.started = append(b.started, body)
+	case log.Result:
+		if len(b.open) > 0 {
+			b.open = b.open[1:]
+		}
+		b.behind = b.behind || body.How == log.HowRunning
+		if body.How != log.HowRunning && !body.Left {
+			b.over(body.Call)
+		}
+	case log.Ended:
+		if !body.Left {
+			b.over(body.Call)
+		}
+	default:
+	}
+}
+
+func (b *books) over(call string) {
+	b.started = slices.DeleteFunc(b.started, func(c log.Command) bool { return c.Call == call })
+}
+
+func (b *books) closed() bool {
+	return len(b.started)+len(b.open) == 0 && b.request == 0 && b.turn == 0
+}
+
+// end says how the turn ended. If the reply was the last word, only the
+// record of the end is missing.
+func (b *books) end() log.End {
+	end, over := endOf(b.reply)
+	if !b.last || !over {
+		end = log.End{How: log.EndInterrupted}
+	}
+	end.Turn = b.turn
+	return end
+}
+
+// closeBooks writes what a program that crashed could not write any more, and
+// stops what it left running. The caller has just taken the chat's lock, so
+// that program is gone. No command is ever run again.
+//
+// All of it is read off the log, so that a crash in here is no matter.
+func (s *Session) closeBooks() error {
+	b := openBooks(s.records)
+	if b.closed() {
+		return nil
+	}
+	stuck := s.h.stopLeftovers(s.dir, b.started)
+	bodies := s.results(b)
+	if b.request != 0 {
+		bodies = append(bodies, log.Void{
+			Request: b.request, Error: log.Error{Kind: string(KindInterrupted), Message: "the program ended before the reply did"},
+		})
+	}
+	for i, c := range b.started {
+		if len(b.open) > 0 && c.Call == firstRun(b.open) { // its result says it
+			continue
+		}
+		e := log.Ended{Call: c.Call, How: log.HowUnknown}
+		if len(stuck[i]) > 0 {
+			e.Reason = stuckError(stuck[i]).Error()
+		}
+		bodies = append(bodies, e)
+	}
+	if b.turn != 0 {
+		bodies = append(bodies, b.end())
+	}
+	for _, body := range bodies {
+		if err := s.add(body); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// firstRun is the call that was running, or about to.
+func firstRun(open []log.Call) string {
+	for _, c := range open {
+		if c.Bad == "" {
+			return c.Call
+		}
+	}
+	return ""
+}
+
+// results gives each open call the result it can still get.
+func (s *Session) results(b *books) []log.Body {
+	out := map[string]string{}
+	for _, c := range b.started {
+		out[c.Call] = c.Out
+	}
+	end, over := endOf(b.reply)
+	picked, _ := lastOptions(s.records)
+	var results []log.Body
+	for _, c := range b.open {
+		r := log.Result{Call: c.Call, How: log.HowNotRun}
+		switch {
+		case b.reply.Stop == log.StopLength:
+			r.Text = shell.NotRunCut
+		case over: // it was refused, or the window was full
+			r.Text = notRun(end.How)
+		case c.Bad != "":
+			r.Text = shell.NotRunArguments(c.Bad)
+		case b.behind:
+			r.Text = shell.NotRunBehind
+		case c.Call != firstRun(b.open):
+			r.Text = notRun(log.EndInterrupted)
+		default:
+			r.How, r.Text = log.HowUnknown, shell.CutOff
+			if file := out[c.Call]; file != "" {
+				r.Text = shell.Text(filepath.Join(s.dir, file), shown(file), shell.CutOff, share(picked.Window))
+			}
+		}
+		results = append(results, r)
+	}
+	return results
+}
+
+// stopLeftovers stops commands of a program that is gone, all at once, and
+// gives for each the processes that could not be ended. The caller holds the
+// lock of the chat in dir.
+func (h *Harness) stopLeftovers(dir string, commands []log.Command) [][]int {
+	stuck := make([][]int, len(commands))
+	var stops sync.WaitGroup
+	for i, c := range commands {
+		stops.Go(func() {
+			h.protect(filepath.Base(dir), func() {
+				var err error
+				// Every command of the chat has the mark, and none of them
+				// belongs to a program that lives.
+				if stuck[i], err = shell.StopLeftover(c.PID, c.Start, "DESHI_CHAT="+dir); err != nil {
+					h.config.Log.Warn("a command that a crash left running could not be looked for", "chat", filepath.Base(dir), "call", c.Call, "error", err)
+				}
+				if len(stuck[i]) > 0 {
+					h.config.Log.Warn("a command that a crash left running could not be ended", "chat", filepath.Base(dir), "call", c.Call, "processes", stuck[i])
+				}
+			})
+		})
+	}
+	stops.Wait()
+	return stuck
+}

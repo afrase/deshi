@@ -209,6 +209,24 @@ func (s *Session) replied(reply log.Reply, err error) {
 	}
 }
 
+// endOf gives the end of a turn that has r as its last reply, or false if
+// the turn goes on after it.
+func endOf(r log.Reply) (log.End, bool) {
+	switch {
+	case r.Cut:
+		return log.End{}, false
+	case r.Stop == log.StopRefusal:
+		return log.End{How: log.EndRefused}, true
+	case r.Stop == log.StopWindow:
+		full := &log.Error{Kind: string(KindTooBig), Message: "the chat has filled the model's window"}
+		return log.End{How: log.EndFailed, Error: full}, true
+	case r.Stop == log.StopLength:
+		return log.End{How: log.EndLength}, len(r.Calls) == 0
+	default:
+		return log.End{How: log.EndDone}, len(r.Calls) == 0
+	}
+}
+
 // next runs the next command of the reply. After the last one it sends the
 // results.
 func (s *Session) next() {

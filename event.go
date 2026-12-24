@@ -143,11 +143,11 @@ type CommandResult struct {
 // of what a command left behind.
 type CommandEnded struct {
 	Call   string        `json:"call"`
-	How    string        `json:"how"`            // ended, stopped or unknown
-	Exit   *int          `json:"exit,omitempty"` // nil if there is none
-	Took   time.Duration `json:"took_ns"`
+	How    string        `json:"how"`              // ended, stopped or unknown
+	Exit   *int          `json:"exit,omitempty"`   // nil if there is none
+	Took   time.Duration `json:"took_ns"`          // 0 if unknown
 	Left   bool          `json:"left,omitempty"`   // processes it started live on; their end is another event
-	Reason string        `json:"reason,omitempty"` // why it was stopped, if not by the user
+	Reason string        `json:"reason,omitempty"` // why it was stopped, if not by the user, or what is still wrong
 }
 
 // Shrunk says that old images and outputs were taken out of what the model

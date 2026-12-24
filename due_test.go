@@ -28,7 +28,7 @@ func TestDue(t *testing.T) {
 		"it has ended":         {[]log.Body{end}, note("exit 1 after 2 h 1 min."), true},
 		"the user stopped it":  {[]log.Body{log.Ended{Call: "c1", How: log.HowStopped, Took: 3000}}, note("stopped by the user after 3 s."), false},
 		"a limit stopped it":   {[]log.Body{log.Ended{Call: "c1", How: log.HowStopped, Reason: "the disk is full"}}, note("stopped after 0 s: the disk is full."), true},
-		"a crash cut it off":   {[]log.Body{log.Ended{Call: "c1", How: log.HowUnknown, Took: 60_000}}, note("cut off after 1 min."), true},
+		"a crash cut it off":   {[]log.Body{log.Ended{Call: "c1", How: log.HowUnknown}}, note("cut off when the program that ran it ended."), true},
 		"it was told":          {[]log.Body{end, told}, nil, false},
 		"it was told and cut":  {[]log.Body{end, told, log.Rewind{To: 5}}, note("exit 1 after 2 h 1 min."), true},
 		"its start was cut":    {[]log.Body{end, log.Rewind{To: 2}}, nil, false},

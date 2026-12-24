@@ -332,10 +332,11 @@ func endAndSay(c *chat, i int) {
 					t.Error(err)
 				}
 			}
+			c.commands = []*command{{}} // so the lock is held
 		})
 	}
 	var both sync.WaitGroup
-	both.Go(func() { c.do(func() { c.logEnd(log.Ended{Call: call, How: log.HowEnded}) }) })
+	both.Go(func() { c.do(func() { c.commands = nil; c.logEnd(log.Ended{Call: call, How: log.HowEnded}) }) })
 	both.Go(func() {
 		for {
 			err := c.Send(t.Context(), Prompt{Text: fmt.Sprintf("message %d.", i)})
