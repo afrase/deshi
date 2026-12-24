@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -182,7 +183,7 @@ func TestWhatStillRunsIsStopped(t *testing.T) {
 	s := newShop(
 		t,
 		fake.Reply{fake.Command{Command: "echo $$ > pid; exec sleep 600", Wait: 1}},
-		fake.Reply{fake.Command{Command: "until [ -s pid ]; do sleep 0.05; done"}}, // the first may be slow
+		fake.Reply{fake.Command{Command: "until [ -s pid ] || [ $SECONDS -gt 60 ]; do sleep 0.05; done"}}, // the first may be slow
 		fake.Reply{fake.Text("It runs.")},
 	)
 	s.connect()
@@ -392,5 +393,23 @@ func TestCodesForTheTerminal(t *testing.T) {
 	}
 	if !strings.Contains(screen, "loaves]0;oven 31mhot") || !strings.Contains(screen, "énd") || strings.ContainsAny(screen, "\x1b\x07\u009b") {
 		t.Errorf("the screen got %q", screen)
+	}
+}
+
+func TestAnInterruptEndsTheWaitForAKey(t *testing.T) {
+	s := newShop(t)
+	in, out, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()  //nolint:errcheck // nothing is written
+	defer out.Close() //nolint:errcheck // the same
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	t.Setenv("DESHI_HOME", s.home)
+	var said bytes.Buffer
+	code := run(ctx, []string{"connect", "add", "work", "--api", "messages", "--url", s.url}, streams{in: in, out: &said, err: &said})
+	if code != exitInterrupted {
+		t.Errorf("exit %d, %q", code, &said)
 	}
 }

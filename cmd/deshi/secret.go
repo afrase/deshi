@@ -16,7 +16,7 @@ func askSecret(ctx context.Context, std streams, question string) ([]byte, error
 	fd := int(std.in.Fd())
 	before, err := unix.IoctlGetTermios(fd, getTermios)
 	if err != nil { // it isn't a terminal
-		return readLine(std.in)
+		return readUntil(ctx, std.in)
 	}
 	silent := *before
 	silent.Lflag &^= unix.ECHO
@@ -29,14 +29,18 @@ func askSecret(ctx context.Context, std streams, question string) ([]byte, error
 		say(std.err, "")
 	}()
 	_, _ = io.WriteString(std.err, question) // not before it is silent
+	return readUntil(ctx, std.in)
+}
 
+// readUntil reads a line, but no longer than ctx lasts.
+func readUntil(ctx context.Context, f *os.File) ([]byte, error) {
 	type answer struct {
 		line []byte
 		err  error
 	}
 	read := make(chan answer, 1)
 	go func() {
-		line, err := readLine(std.in)
+		line, err := readLine(f)
 		read <- answer{line, err}
 	}()
 	select {
