@@ -36,12 +36,66 @@ type bakery struct {
 	server *fake.Server
 	folder string // of the chats
 	diary  *bytes.Buffer
+	time   *stopwatch
+}
+
+// stopwatch is a clock on which every wait is over at once, or when the test
+// says so.
+type stopwatch struct {
+	mu     sync.Mutex
+	waits  []time.Duration // that were asked for
+	stands bool
+	due    []func()
+	asleep bool // the computer sleeps in each try
+}
+
+func (w *stopwatch) clock() clock {
+	return clock{
+		after: func(d time.Duration, f func()) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.waits = append(w.waits, d)
+			if w.stands {
+				w.due = append(w.due, f)
+			} else {
+				go f()
+			}
+		},
+		slept: func(time.Time) bool {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			return w.asleep
+		},
+	}
+}
+
+// stop makes every wait last until run.
+func (w *stopwatch) stop() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.stands = true
+}
+
+// run ends all waits.
+func (w *stopwatch) run() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, f := range w.due {
+		go f()
+	}
+	w.due, w.stands = nil, false
+}
+
+func (w *stopwatch) asked() []time.Duration {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.waits)
 }
 
 // newBakery starts a server with a script. change may change the config.
 func newBakery(t *testing.T, change func(*Config), script ...fake.Step) *bakery {
 	t.Helper()
-	b := &bakery{t: t, server: fake.New(script...), folder: t.TempDir(), diary: &bytes.Buffer{}}
+	b := &bakery{t: t, server: fake.New(script...), folder: t.TempDir(), diary: &bytes.Buffer{}, time: &stopwatch{}}
 	b.server.SetModels(fake.Model{ID: "baker-1", Window: 200_000, Output: 8000, Adaptive: true, Efforts: []string{"low", "high"}}, fake.Model{ID: "gardener-1"})
 	web := httptest.NewServer(b.server)
 	t.Cleanup(web.Close)
@@ -53,6 +107,7 @@ func newBakery(t *testing.T, change func(*Config), script ...fake.Step) *bakery 
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.clock = b.time.clock()
 	b.Harness = h
 	t.Cleanup(func() {
 		// t.Context() is over by now, and Close must not return before the
@@ -215,6 +270,9 @@ func script(events []Event) string {
 			line += " " + strings.Join(append(b.Notes, b.Text), "|")
 		case RequestVoid:
 			line += " " + string(b.Error.Kind)
+			if !b.Again.IsZero() {
+				line += ", again"
+			}
 		case Reply:
 			line += " " + b.Stop + " " + b.Text
 		case CommandResult:

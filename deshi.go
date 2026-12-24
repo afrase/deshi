@@ -45,6 +45,7 @@ type Config struct {
 type Harness struct {
 	config      Config
 	connections *connect.Store
+	clock       clock
 
 	mu     sync.Mutex
 	open   map[string]*Session // by id
@@ -65,7 +66,7 @@ func New(c Config) (*Harness, error) {
 	if c.HTTP == nil {
 		c.HTTP = api.NewClient()
 	}
-	return &Harness{config: c, connections: connect.New(c.Home, keys.New()), open: map[string]*Session{}}, nil
+	return &Harness{config: c, connections: connect.New(c.Home, keys.New()), clock: realClock, open: map[string]*Session{}}, nil
 }
 
 // Info is what a list shows of a chat.

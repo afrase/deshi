@@ -138,12 +138,10 @@ func TestATurnEndsWithTheReplyThatEndsIt(t *testing.T) {
 		how  string
 		kind ErrorKind
 	}{
-		"length":        {fake.Reply{fake.Text("One"), fake.Command{Command: "touch ran"}, fake.Length}, "length", ""},
-		"window":        {fake.Reply{fake.Text("One"), fake.Command{Command: "touch ran"}, fake.Window}, "failed", KindTooBig},
-		"refusal":       {fake.Reply{fake.Text("No"), fake.Command{Command: "touch ran"}, fake.Refusal}, "refused", ""},
-		"nothing":       {fake.Reply{}, "done", ""},
-		"an error":      {fake.HTTPError{Status: 529, Body: "busy"}, "failed", KindOverloaded},
-		"a broken line": {fake.Reply{fake.Text("One"), fake.Break{}}, "failed", KindBroken},
+		"length":   {fake.Reply{fake.Text("One"), fake.Length}, "length", ""},
+		"window":   {fake.Reply{fake.Text("One"), fake.Command{Command: "touch ran"}, fake.Window}, "failed", KindTooBig},
+		"refusal":  {fake.Reply{fake.Text("No"), fake.Command{Command: "touch ran"}, fake.Refusal}, "refused", ""},
+		"an error": {fake.HTTPError{Status: 401, Body: "who?"}, "failed", KindKeyRefused},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil, c.step, fake.Reply{fake.Text("Here I am.")})

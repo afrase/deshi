@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/instructions"
@@ -22,8 +23,10 @@ type turn struct {
 	over    chan struct{} // closed at its end
 	cancel  func()        // ends a request that is under way
 
-	busy    bool       // a request or a command is under way and will report
+	busy    bool       // a request or a command is under way and will report; if not, the turn waits for its next try
 	request int64      // the record of the request that is under way; 0 before it is sent
+	began   time.Time  // when that was sent
+	tries   api.Retry  // that failed since the last reply
 	calls   []log.Call // of the last reply, those without a result
 	command *command   // the one that runs in front
 	end     *log.End   // set when the turn is to end as soon as it isn't busy
@@ -145,10 +148,12 @@ func (s *Session) exchange(ctx context.Context, t *turn, records []log.Record) (
 		if err = ctx.Err(); err != nil {
 			return
 		}
-		if err = s.add(log.Request{Bytes: int64(len(body)), For: log.ForTurn}); err == nil {
-			n = s.records[len(s.records)-1].N
-			t.request = n
+		if err = s.add(log.Request{Bytes: int64(len(body)), For: log.ForTurn}); err != nil {
+			s.halt(log.EndFailed, notWritten(err))
+			return
 		}
+		n = s.records[len(s.records)-1].N
+		t.request, t.began = n, time.Now()
 	})
 	if err != nil {
 		return log.Reply{}, err
@@ -179,13 +184,10 @@ func (s *Session) replied(reply log.Reply, err error) {
 		s.finish()
 		return
 	case err != nil:
-		failure := logged(err)
-		if err := s.add(log.Void{Request: t.request, Error: *failure, Usage: reply.Usage}); err != nil {
-			failure = notWritten(err)
-		}
-		s.halt(log.EndFailed, failure)
+		s.lost(reply.Usage, err)
 		return
 	}
+	t.tries = api.Retry{}
 	asked := s.log.Calls()
 	for i := range reply.Calls {
 		reply.Calls[i].Call = fmt.Sprintf("c%d", asked+i+1)
@@ -207,6 +209,27 @@ func (s *Session) replied(reply log.Reply, err error) {
 	default:
 		s.next()
 	}
+}
+
+// lost voids a try that got no reply. If there is to be another one, the
+// turn waits for it. That one is built from the log again, so it has the same
+// bytes, and no command can have run meanwhile.
+func (s *Session) lost(usage *log.Usage, err error) {
+	t := s.turn
+	failure := logged(err)
+	wait, again := t.tries.Next(err, s.h.clock.slept(t.began))
+	void := log.Void{Request: t.request, Error: *failure, Usage: usage}
+	if again {
+		void.Again = time.Now().Add(wait).UTC().Truncate(time.Millisecond)
+	}
+	if err := s.add(void); err != nil {
+		failure, again = notWritten(err), false
+	}
+	if !again {
+		s.halt(log.EndFailed, failure)
+		return
+	}
+	s.h.clock.after(wait, func() { s.report(t, s.send) })
 }
 
 // endOf gives the end of a turn that has r as its last reply, or false if

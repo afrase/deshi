@@ -192,7 +192,7 @@ func TestABackgroundCommandLeavesSomethingBehind(t *testing.T) {
 }
 
 func TestNoTurnStartsAfterAFailedOne(t *testing.T) {
-	b := newBakery(t, nil, fake.Reply{fake.Command{Command: server, Wait: 1}}, fake.HTTPError{Status: 500, Body: "oh"}, fake.Reply{fake.Text("Yes.")})
+	b := newBakery(t, nil, fake.Reply{fake.Command{Command: server, Wait: 1}}, fake.HTTPError{Status: 402, Body: "oh"}, fake.Reply{fake.Text("Yes.")})
 	c := b.create()
 	c.say("Start the server")
 	if end := c.ends(1); end.How != "failed" {
