@@ -32,7 +32,10 @@ type turn struct {
 	cuts    int        // how many replies in a row were cut inside a command
 	calls   []log.Call // of the last reply, those without a result
 	command *command   // the one that runs in front
+	steers  []*steer   // the messages that wait for the next step
 	end     *log.End   // set when the turn is to end as soon as it isn't busy
+
+	handOver func() // sends the command in front to the background
 
 	// These may be read when over and killed are closed.
 	unwritten *log.Error    // why the end is not in the log
@@ -114,11 +117,8 @@ func (s *Session) instructions(window int64) []log.File {
 //nolint:contextcheck // a request outlives the call that began the turn
 func (s *Session) send() {
 	t := s.turn
-	if n := due(s.records); n.told != nil {
-		if err := s.add(log.Input{Steered: true, Notes: n.notes, Told: n.told}); err != nil {
-			s.halt(log.EndFailed, notWritten(err))
-			return
-		}
+	if !s.take() {
+		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.busy, t.request, t.cancel = true, 0, cancel
@@ -223,6 +223,8 @@ func (s *Session) goOn(reply log.Reply) {
 	switch {
 	case t.end != nil:
 		s.finish()
+	case len(t.steers) > 0 && over && (end.How == log.EndDone || end.How == log.EndLength):
+		s.send()
 	case t.empty && !wasEmpty:
 		// Now and then a model says nothing after a command's result. Asked
 		// the same again it says nothing again. Twice means it has no more
@@ -380,6 +382,9 @@ func (s *Session) drop() {
 		return
 	}
 	s.turn = nil
+	for _, m := range t.steers {
+		m.taken <- false
+	}
 	close(t.over)
 }
 

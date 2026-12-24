@@ -2,7 +2,7 @@
 
 A small coding agent, as a Go library and a command. 弟子 (deshi) is Japanese for apprentice.
 
-**Early work.** It can run a prompt from the terminal and as a library, with Anthropic's Messages API. What isn't there yet: trying again after an error, repairing a chat after a crash, making a full chat shorter, going back, forking, a chat in the terminal, and the other two APIs. The file format and the Go API may still change.
+**Early work.** It can run a prompt from the terminal and as a library, with Anthropic's Messages API. What isn't there yet: making a full chat shorter, going back, forking, a chat in the terminal, and the other two APIs. The file format and the Go API may still change.
 
 What it is meant to be:
 
@@ -57,7 +57,11 @@ for event, err := range chat.Events(ctx, 0) {
 }
 ```
 
-`harness.Close` ends what runs. The package `fake` is a model server for tests.
+`chat.Steer` puts a message into the turn that runs, `chat.Stop` ends it, and `chat.Continue` goes on after one that failed or was cut off, without a new message. When the server is busy, a `deshi.RequestVoid` says when the next try starts.
+
+`harness.Close` ends what runs. After a crash, opening the chat again ends what was left running and writes down where the turn stopped. No command is ever run twice. Several programs may use the same folder of chats, but only one at a time works in a chat: the others get a `*deshi.BusyError`.
+
+The package `fake` is a model server for tests.
 
 ## License
 

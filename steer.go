@@ -1,0 +1,114 @@
+package deshi
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/afrase/deshi/internal/log"
+)
+
+// steerWait is how much longer a command may hold up a message. Then it goes
+// on in the background.
+const steerWait = 10 * time.Second
+
+// steer is a message that waits for the next step of the turn.
+type steer struct {
+	in    log.Input
+	taken chan bool // gets one answer
+}
+
+// Steer puts a message into the turn that runs. It returns when the message
+// is in the log (true) or the turn has ended without it (false): then Send
+// it. With an error the chat doesn't have the message either, also when ctx
+// was done first.
+//
+// The model gets it with the next request: after the commands of its last
+// reply, before the next try of a failed one, or in one more request if the
+// model was just done. No command is ended for it, but one that runs for ten
+// more seconds goes on in the background.
+func (s *Session) Steer(ctx context.Context, p Prompt) (taken bool, err error) {
+	var m *steer
+	err = s.ask(ctx, func() error {
+		if s.turn == nil {
+			return nil
+		}
+		in, err := p.input(s.dir)
+		if err != nil {
+			return err
+		}
+		in.Steered = true
+		m = &steer{in, make(chan bool, 1)}
+		s.turn.steers = append(s.turn.steers, m)
+		if s.turn.busy {
+			s.hurry()
+		} else {
+			s.take()
+		}
+		return nil
+	})
+	if err != nil || m == nil {
+		return false, err
+	}
+	select {
+	case taken = <-m.taken:
+		return taken, nil
+	case <-ctx.Done():
+	}
+	s.do(func() {
+		if t := s.turn; t != nil {
+			t.steers = slices.DeleteFunc(t.steers, func(other *steer) bool { return other == m })
+		}
+	})
+	// It may have been taken just before.
+	select {
+	case taken = <-m.taken:
+		if taken {
+			return true, nil
+		}
+	default:
+	}
+	return false, ctx.Err()
+}
+
+// take writes the messages that wait into the log, and what else the model
+// has to be told now. It says no if the turn has ended over it. No call may
+// be without its result.
+func (s *Session) take() bool {
+	t := s.turn
+	n := due(s.records)
+	put := func(in log.Input) bool {
+		in.Notes, in.Told = slices.Concat(n.notes, in.Notes), n.told
+		n = news{}
+		if err := s.add(in); err != nil {
+			s.halt(log.EndFailed, notWritten(err))
+			return false
+		}
+		return true
+	}
+	for len(t.steers) > 0 {
+		m := t.steers[0]
+		if !put(m.in) {
+			return false
+		}
+		t.steers = t.steers[1:]
+		m.taken <- true
+	}
+	return n.told == nil || put(log.Input{Steered: true})
+}
+
+// hurry gives the command in front a last few seconds.
+func (s *Session) hurry() {
+	t := s.turn
+	if len(t.calls) == 0 {
+		return
+	}
+	call := t.calls[0].Call
+	s.h.clock.after(steerWait, func() {
+		s.report(t, func() {
+			if len(t.steers) > 0 && len(t.calls) > 0 && t.calls[0].Call == call {
+				t.handOver()
+			}
+		})
+	})
+}

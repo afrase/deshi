@@ -100,9 +100,14 @@ func (s *Session) stop(c *command) []int {
 func (s *Session) launch(call log.Call) {
 	t := s.turn
 	ctx, cancel := context.WithCancel(context.Background())
-	t.busy, t.command, t.cancel = true, nil, cancel
+	inFront, handOver := context.WithCancel(context.Background())
+	t.busy, t.command, t.cancel, t.handOver = true, nil, cancel, handOver
+	if len(t.steers) > 0 {
+		s.hurry()
+	}
 	s.work(func() {
 		defer cancel()
+		defer handOver()
 		out := filepath.Join("out", call.Call+".txt")
 		env := append(slices.Clone(s.h.config.Env(s.id)), "DESHI_CHAT="+s.dir, "DESHI_CALL="+call.Call)
 		if ctx.Err() != nil {
@@ -124,7 +129,7 @@ func (s *Session) launch(call log.Call) {
 		if call.Wait > 0 {
 			wait = time.Duration(call.Wait) * time.Second
 		}
-		r := c.Wait(context.Background(), wait)
+		r := c.Wait(inFront, wait)
 		ending := false
 		s.report(t, func() { ending = t.end != nil })
 		if ending { // it is being stopped, so it doesn't go to the background
