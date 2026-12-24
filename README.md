@@ -2,7 +2,7 @@
 
 A small coding agent, as a Go library and a command. 弟子 (deshi) is Japanese for apprentice.
 
-**Early work: nothing here is ready to use yet.**
+**Early work.** It can run a prompt from the terminal and as a library, with Anthropic's Messages API. What isn't there yet: trying again after an error, repairing a chat after a crash, making a full chat shorter, going back, forking, a chat in the terminal, and the other two APIs. The file format and the Go API may still change.
 
 What it is meant to be:
 
@@ -12,6 +12,52 @@ What it is meant to be:
 - **Made to be embedded.** The library never touches the program's working folder, environment, signals or default logger.
 
 macOS and Linux.
+
+## Try it
+
+It needs Go 1.26 or newer, bash, and a key of your own.
+
+```sh
+go install github.com/afrase/deshi/cmd/deshi@latest
+```
+
+or, in a copy of this repository, `go build ./cmd/deshi`.
+
+Add a connection. It asks for the key without showing it, keeps it in the system's key store (the keychain on macOS, the Secret Service on Linux), and asks the server for its models:
+
+```sh
+deshi connect add work --api messages
+```
+
+`--url` names another address than Anthropic's own. `--key-env VARIABLE` takes the key from a variable each time instead of storing it.
+
+Then run a prompt in the current folder:
+
+```sh
+deshi -p "The login test fails, fix it" --model work/MODEL
+```
+
+A call without `--model` lists the models. The chat's id goes to stderr: `--resume ID` goes on in that chat. `--json` prints every event, one to a line. `deshi --help` has the rest.
+
+**The model's commands run as you, without asking.** They can do what you can do. Use it in a folder you can restore.
+
+Chats and connections are in `~/.deshi`, or in the folder that `DESHI_HOME` names. A chat's log holds all that was said and printed, secrets included.
+
+## As a library
+
+```go
+harness, err := deshi.New(deshi.Config{Home: "/absolute/folder", Program: "bakery"})
+// ...
+chat, err := harness.Create(ctx, "/src/bakery", deshi.Options{Connection: "work", Model: "MODEL"})
+// ...
+err = chat.Send(ctx, deshi.Prompt{Text: "The login test fails, fix it"})
+// ...
+for event, err := range chat.Events(ctx, 0) {
+	// deshi.Text, deshi.Reply, deshi.CommandResult, deshi.TurnEnded, ...
+}
+```
+
+`harness.Close` ends what runs. The package `fake` is a model server for tests.
 
 ## License
 
