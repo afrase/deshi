@@ -75,6 +75,30 @@ func Build(records []log.Record) (Request, error) {
 	if session.First != nil {
 		req.CacheKey = session.First.ID
 	}
+	var err error
+	if req.Messages, err = messages(records); err != nil {
+		return Request{}, err
+	}
+	if len(req.Messages) == 0 || req.Messages[len(req.Messages)-1].Reply != nil {
+		return Request{}, errors.New("the last word is not the user's")
+	}
+	return req, nil
+}
+
+// Answered says whether the last word is the model's, so that a request
+// needs another one after it. An error means there is nothing to go on from.
+func Answered(records []log.Record) (bool, error) {
+	all, err := messages(records)
+	if err != nil {
+		return false, err
+	}
+	if len(all) == 0 {
+		return false, errors.New("nothing has been said in the chat yet")
+	}
+	return all[len(all)-1].Reply != nil, nil
+}
+
+func messages(records []log.Record) ([]Message, error) {
 	path := Path(records)
 	for i, r := range slices.Backward(path) {
 		if _, ok := r.Body.(log.Compact); ok {
@@ -96,17 +120,10 @@ func Build(records []log.Record) (Request, error) {
 	}
 	for _, r := range path {
 		if err := b.add(r); err != nil {
-			return Request{}, fmt.Errorf("record %d: %w", r.N, err)
+			return nil, fmt.Errorf("record %d: %w", r.N, err)
 		}
 	}
-	if err := b.answered(); err != nil {
-		return Request{}, err
-	}
-	if len(b.messages) == 0 || b.messages[len(b.messages)-1].Reply != nil {
-		return Request{}, errors.New("the last word is not the user's")
-	}
-	req.Messages = b.messages
-	return req, nil
+	return b.messages, b.answered()
 }
 
 // Path gives the records that count now, oldest first: from the last one

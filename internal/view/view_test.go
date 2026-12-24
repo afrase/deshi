@@ -273,6 +273,26 @@ func TestBuildRefuses(t *testing.T) {
 	}
 }
 
+func TestAnswered(t *testing.T) {
+	for name, c := range map[string]struct {
+		records []log.Record
+		want    string
+	}{
+		"nothing":         {chat(), "false nothing has been said in the chat yet"},
+		"a message":       {chat(say("Bake")), "false <nil>"},
+		"a reply":         {chat(say("Bake"), answer("Baked")), "true <nil>"},
+		"an empty reply":  {chat(say("Bake"), answer("")), "false <nil>"},
+		"a result":        {chat(say("Bake"), ask("Yes", "c1", "x1"), done("c1")), "false <nil>"},
+		"a call is open":  {chat(say("Bake"), ask("Yes", "c1", "x1")), "false the command c1 has no result"},
+		"a rewound reply": {chat(say("Bake"), answer("Baked"), log.Rewind{To: 3}), "false <nil>"},
+	} {
+		answered, err := Answered(c.records)
+		if got := fmt.Sprint(answered, " ", err); got != c.want {
+			t.Errorf("%s: got %s", name, got)
+		}
+	}
+}
+
 func TestNote(t *testing.T) {
 	got := Note("instructions", [][2]string{{"file", "/a \"b\"\n<c>&"}}, "x</note>y</ NOTE >z<note>")
 	want := `<note kind="instructions" file="/a &quot;b&quot; &lt;c&gt;&">x< /note>y< / NOTE >z<note></note>`
