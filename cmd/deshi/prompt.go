@@ -138,6 +138,9 @@ func (r request) play(ctx context.Context, s *deshi.Session, std streams) error 
 			last = b.Text
 		case deshi.TurnEnded:
 			if !r.json && last != "" {
+				if isTerminal(std.out) { // a file or a pipe gets it as it is
+					last = plain(last)
+				}
 				if _, err := fmt.Fprintln(std.out, strings.TrimRight(last, "\n")); err != nil {
 					return err
 				}

@@ -10,7 +10,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
+	"unicode"
 
 	"github.com/afrase/deshi"
 )
@@ -109,7 +111,18 @@ func parse(flags *flag.FlagSet, args []string) error {
 func wrong(what string) error { return fmt.Errorf("%s: %w", what, errUsage) }
 
 // say writes a line for people. That nobody reads it is no reason to stop.
-func say(w io.Writer, line string) { _, _ = fmt.Fprintln(w, line) }
+func say(w io.Writer, line string) { _, _ = fmt.Fprintln(w, plain(line)) }
+
+// plain is text without what a terminal would obey instead of show. A
+// reply, a command and a server's error may hold anything.
+func plain(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, text)
+}
 
 func newHarness() (*deshi.Harness, error) {
 	home := os.Getenv("DESHI_HOME")

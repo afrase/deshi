@@ -363,3 +363,34 @@ func TestHeadersStayWithTheirServer(t *testing.T) {
 		}
 	}
 }
+
+// A terminal is shown no codes that it would obey. A pipe gets the reply as
+// it is.
+func TestCodesForTheTerminal(t *testing.T) {
+	const reply = "Two\tloaves\x1b]0;oven\x07 \u009b31mhot\r\nénd"
+	s := newShop(t, fake.Reply{fake.Text(reply)}, fake.Reply{fake.Text(reply)})
+	s.connect()
+	if out, errs, code := s.run("-p", "Bake", "--model", "work/baker-1"); out != reply+"\n" || code != 0 {
+		t.Errorf("a pipe got %q, %q, exit %d", out, errs, code)
+	}
+	keyboard, terminal := openTerminal(t)
+	cmd := s.deshi("-p", "Bake", "--model", "work/baker-1")
+	cmd.Stdout = terminal
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := terminal.WriteString("over\n"); err != nil {
+		t.Fatal(err)
+	}
+	screen := ""
+	for piece := make([]byte, 1024); !strings.Contains(screen, "over"); {
+		n, err := keyboard.Read(piece)
+		if err != nil {
+			t.Fatal(err)
+		}
+		screen += string(piece[:n])
+	}
+	if !strings.Contains(screen, "loaves]0;oven 31mhot") || !strings.Contains(screen, "énd") || strings.ContainsAny(screen, "\x1b\x07\u009b") {
+		t.Errorf("the screen got %q", screen)
+	}
+}
