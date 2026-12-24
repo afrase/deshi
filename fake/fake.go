@@ -36,13 +36,17 @@ type HTTPError struct {
 func (Reply) step()     {}
 func (HTTPError) step() {}
 
-// Part is a piece of a Reply: Thinking, Text, Command, Arguments, Stop,
-// Break, StreamError or Silence.
+// Part is a piece of a Reply: Thinking, Redacted, Text, Command, Arguments,
+// Stop, Break, StreamError or Silence.
 type Part interface{ part() }
 
 // Thinking is a block of thinking. The server signs it for the request it
 // answers and, like a real one, shows its text only if that was asked for.
 type Thinking string
+
+// Redacted is a block of thinking that is hidden from the client. It comes
+// whole and has to go back like any other.
+type Redacted struct{}
 
 // Text is a block of text.
 type Text string
@@ -81,6 +85,7 @@ type StreamError struct{ Type, Message string }
 type Silence <-chan struct{}
 
 func (Thinking) part()    {}
+func (Redacted) part()    {}
 func (Text) part()        {}
 func (Command) part()     {}
 func (Arguments) part()   {}

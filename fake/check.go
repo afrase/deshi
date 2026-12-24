@@ -171,7 +171,7 @@ func (c *conversation) message(i int, m messagesMessage) error {
 		if err := c.block(at, m.Role, b); err != nil {
 			return err
 		}
-		if b.Type != "thinking" {
+		if b.Type != "thinking" && b.Type != "redacted_thinking" {
 			c.prefix.add(m.Role, raw)
 		}
 	}
@@ -184,7 +184,7 @@ func (c *conversation) message(i int, m messagesMessage) error {
 func (c *conversation) block(at, role string, b messagesBlock) error {
 	allowed := []string{"text", "image", "tool_result"}
 	if role == "assistant" {
-		allowed = []string{"text", "tool_use", "thinking"}
+		allowed = []string{"text", "tool_use", "thinking", "redacted_thinking"}
 	}
 	if !slices.Contains(allowed, b.Type) {
 		return invalid("%s: a %q block can't be in a message of the role %q", at, b.Type, role)
@@ -198,6 +198,10 @@ func (c *conversation) block(at, role string, b messagesBlock) error {
 		return c.image(at, b)
 	case "thinking":
 		if what := c.prefix.verify(b.Thinking, b.Signature); what != "" {
+			return invalid("%s: %s", at, what)
+		}
+	case "redacted_thinking":
+		if what := c.prefix.verify("", b.Data); what != "" {
 			return invalid("%s: %s", at, what)
 		}
 	case "tool_use":

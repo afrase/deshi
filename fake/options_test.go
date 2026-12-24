@@ -47,6 +47,24 @@ func TestStrictOptions(t *testing.T) {
 	}
 }
 
+func TestRedactedThinkingGoesBack(t *testing.T) {
+	s := New(Reply{Thinking("Rye?"), Redacted{}, Text("Yes")})
+	url := serve(t, s)
+	blocks := content(t, post(t, url, request(hello)).body)
+	if !strings.Contains(blocks, `"type":"redacted_thinking"`) {
+		t.Fatalf("got %s", blocks)
+	}
+	back := func(blocks string) string { return hello + `,{"role":"assistant","content":` + blocks + "}," + hello }
+	s.Add(Reply{Text("Hi")})
+	if got := post(t, url, request(back(blocks))); got.code != http.StatusOK {
+		t.Errorf("sent back: %+v", got)
+	}
+	changed := strings.Replace(blocks, `"data":"fake.`, `"data":"fake.0`, 1)
+	if got := post(t, url, request(back(changed))); !strings.Contains(got.body, "bound to a different conversation") {
+		t.Errorf("sent back changed: %+v", got)
+	}
+}
+
 func TestModelListNeedsItsHeaders(t *testing.T) {
 	s := New()
 	s.SetModels(Model{ID: "baker-1"})

@@ -125,6 +125,9 @@ func (m *messagesStream) play(parts Reply, number, tokens int) {
 			m.text(string(p))
 		case Thinking:
 			m.thinking(string(p))
+		case Redacted:
+			m.endBlock() // it is a part of what is signed
+			m.begin(object{"type": "redacted_thinking", "data": m.talk.prefix.sign("")}, func() {})
 		case Command:
 			input := object{"command": p.Command}
 			if p.Wait > 0 {
