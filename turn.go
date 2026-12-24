@@ -33,6 +33,11 @@ type turn struct {
 	calls   []log.Call // of the last reply, those without a result
 	command *command   // the one that runs in front
 	end     *log.End   // set when the turn is to end as soon as it isn't busy
+
+	// These may be read when over and killed are closed.
+	unwritten *log.Error    // why the end is not in the log
+	killed    chan struct{} // closed when the command in front was stopped; nil if none was
+	stuck     []int         // its processes that could not be ended
 }
 
 // start begins a turn with a message, or with none if in is empty and there
@@ -347,7 +352,7 @@ func (s *Session) halt(how string, err *log.Error) {
 	case !t.busy:
 		s.finish()
 	case t.command != nil:
-		s.kill(t.command)
+		s.kill()
 	default:
 		t.cancel()
 	}
@@ -360,8 +365,8 @@ func (s *Session) finish() {
 		s.answer(log.Result{Call: t.calls[0].Call, How: log.HowNotRun, Text: notRun(t.end.How)})
 	}
 	if err := s.settle(*t.end); err != nil {
-		e := TurnEnded{Turn: t.number, How: log.EndFailed, Error: errorOf(notWritten(err))}
-		s.live.pass(e)
+		t.unwritten = notWritten(err)
+		s.live.pass(TurnEnded{Turn: t.number, How: log.EndFailed, Error: errorOf(t.unwritten)})
 	}
 	s.drop()
 	s.wake()
@@ -370,10 +375,12 @@ func (s *Session) finish() {
 
 // drop forgets the turn, whatever its state.
 func (s *Session) drop() {
-	if t := s.turn; t != nil {
-		s.turn = nil
-		close(t.over)
+	t := s.turn
+	if t == nil {
+		return
 	}
+	s.turn = nil
+	close(t.over)
 }
 
 // notRun is what a call gets when the turn ended before its command began.

@@ -372,6 +372,14 @@ func (s *Session) unload() {
 	}
 }
 
+// free gives a *BusyError if another program works in the chat.
+func (s *Session) free() error {
+	if s.lock != nil {
+		return nil
+	}
+	return busy(log.Probe(s.dir))
+}
+
 func (s *Session) release() {
 	if s.lock == nil {
 		return

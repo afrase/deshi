@@ -54,8 +54,8 @@ func (s *Session) StopCommand(ctx context.Context, call string) error {
 				c = other
 			}
 		}
-		if c == nil && s.lock == nil {
-			return busy(log.Probe(s.dir))
+		if c == nil {
+			return s.free()
 		}
 		return nil
 	})
@@ -94,11 +94,6 @@ func (s *Session) stop(c *command) []int {
 	return stuck
 }
 
-// kill is stop for the session's own goroutine.
-func (s *Session) kill(c *command) {
-	s.work(func() { c.Stop() }, func(error) {})
-}
-
 // launch starts a command and waits for it, all in a goroutine of its own.
 //
 //nolint:contextcheck // a command outlives the call that began the turn
@@ -130,6 +125,12 @@ func (s *Session) launch(call log.Call) {
 			wait = time.Duration(call.Wait) * time.Second
 		}
 		r := c.Wait(context.Background(), wait)
+		ending := false
+		s.report(t, func() { ending = t.end != nil })
+		if ending { // it is being stopped, so it doesn't go to the background
+			<-c.Done()
+			r = c.Wait(context.Background(), 0)
+		}
 		s.report(t, func() { r.Reason = cmp.Or(r.Reason, whyStopped(r, t.end)) })
 		text := shell.Text(filepath.Join(s.dir, out), shown(out), c.LastLine(r), share(t.options.Window))
 		s.report(t, func() { s.ran(c, resultOf(c, r, text)) })
@@ -191,7 +192,7 @@ func (s *Session) started(c *command) {
 		return
 	}
 	if t.end != nil {
-		s.kill(c)
+		s.kill()
 	}
 }
 

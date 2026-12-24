@@ -336,7 +336,6 @@ func TestAChatIsFreeWhenItIsQuiet(t *testing.T) {
 	b.must(err)
 	s, err := other.Open(t.Context(), c.id)
 	b.must(err)
-	defer s.Close(t.Context()) //nolint:errcheck // it has nothing to end
 	inUse := func(err error) bool {
 		_, ok := errors.AsType[*BusyError](err)
 		return ok
@@ -347,9 +346,10 @@ func TestAChatIsFreeWhenItIsQuiet(t *testing.T) {
 	if err := other.Delete(t.Context(), c.id); !inUse(err) {
 		t.Errorf("a delete: %v", err)
 	}
+	if err := s.Stop(t.Context()); !inUse(err) {
+		t.Errorf("Stop: %v", err)
+	}
 	b.must(c.StopCommand(t.Context(), "c1"))
-	s, err = other.Open(t.Context(), c.id)
-	b.must(err)
 	b.must(s.Send(t.Context(), Prompt{Text: "Hello?"}))
 	b.must(other.Close(t.Context()))
 }

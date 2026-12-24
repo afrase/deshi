@@ -227,6 +227,9 @@ func (h *Harness) Delete(ctx context.Context, id string) error {
 	s := h.open[id]
 	h.mu.Unlock()
 	if s != nil {
+		if err := s.ask(ctx, s.free); err != nil && !errors.Is(err, ErrClosed) {
+			return err
+		}
 		if err := s.Close(ctx); err != nil {
 			return err
 		}
