@@ -57,7 +57,7 @@ func (s *Session) Compact(ctx context.Context, hint string, plain bool) error {
 
 // compactNow starts the turn. The log has to be loaded.
 func (s *Session) compactNow(hint string, plain bool) error {
-	if !slices.ContainsFunc(view.Path(s.records), isMessage) {
+	if _, given := givenFiles(s.records); !given {
 		return errors.New("nothing has been said in the chat yet")
 	}
 	var conn Connection

@@ -59,10 +59,14 @@ func (s *Session) start(cause string, in log.Input) error {
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(view.Path(s.records), isMessage) {
+	n := due(s.records, false)
+	files, given := givenFiles(s.records)
+	if moved := n.told != nil && n.told.Folder != ""; !given || moved {
 		in.Files = s.instructions(share(options.Window))
+		if given && sameTexts(in.Files, files) { // another copy of the project, most of the time
+			in.Files = nil
+		}
 	}
-	n := due(s.records)
 	in.Notes, in.Told = slices.Concat(n.notes, in.Notes), n.told
 	if err := s.begin(log.Turn{Cause: cause}, conn, options); err != nil {
 		return err
@@ -104,15 +108,26 @@ func (s *Session) model() (Connection, log.Options, error) {
 	return conn, now, s.add(now)
 }
 
-// isMessage says whether a record is one that the model is given. The first of
-// them has the instruction files, and so has each compaction.
-func isMessage(r log.Record) bool {
-	switch r.Body.(type) {
-	case log.Input, log.Compact:
-		return true
-	default:
-		return false
+// givenFiles gives the instruction files that the model has, and whether it has
+// had any message at all. The first one brings them, and so does a compaction.
+func givenFiles(records []log.Record) (files []log.File, given bool) {
+	for _, r := range view.Path(records) {
+		switch b := r.Body.(type) {
+		case log.Input:
+			if len(b.Files) > 0 {
+				files = b.Files
+			}
+			given = true
+		case log.Compact:
+			files, given = b.Files, true
+		default:
+		}
 	}
+	return files, given
+}
+
+func sameTexts(a, b []log.File) bool {
+	return slices.EqualFunc(a, b, func(a, b log.File) bool { return a.Text == b.Text })
 }
 
 func (s *Session) instructions(limit int) []log.File {
@@ -477,7 +492,7 @@ func notRun(end string) string {
 // wake starts a turn if a command has ended and nobody else will tell the
 // model. The log has to be loaded.
 func (s *Session) wake() {
-	if s.turn != nil || s.closing || len(s.owed) > 0 || !due(s.records).wakes || !mayWake(s.records) {
+	if s.turn != nil || s.closing || len(s.owed) > 0 || !due(s.records, false).wakes || !mayWake(s.records) {
 		return
 	}
 	if err := s.start(causeEnded, log.Input{}); err != nil {

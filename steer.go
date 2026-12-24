@@ -83,7 +83,7 @@ func (s *Session) take() bool {
 	if t.summary != nil {
 		return true
 	}
-	n := due(s.records)
+	n := due(s.records, false)
 	put := func(in log.Input) bool {
 		in.Notes, in.Told = slices.Concat(n.notes, in.Notes), n.told
 		n = news{}

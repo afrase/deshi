@@ -205,7 +205,7 @@ func TestCompactPlain(t *testing.T) {
 	}
 	// The end of the command is told after it, and once.
 	b.must(c.StopCommand(t.Context(), "c1"))
-	if n := due(readLog(t, c.dir)); len(n.notes) != 1 || !strings.Contains(n.notes[0], "stopped by the user") {
+	if n := due(readLog(t, c.dir), false); len(n.notes) != 1 || !strings.Contains(n.notes[0], "stopped by the user") {
 		t.Errorf("then these are due: %q", n.notes)
 	}
 	c.closeAndCompare()

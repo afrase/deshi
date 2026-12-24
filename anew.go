@@ -73,30 +73,30 @@ func (s *Session) anew(how, text string) log.Compact {
 	all := room(s.records, s.turn.options.Window)
 	third := all / 3
 	earlier, now := said(s.records)
-	notes, told := s.commandsNow()
-	c := log.Compact{Told: told, Files: s.instructions(third)}
+	news := due(s.records, true)
+	c := log.Compact{Told: news.told, Files: s.instructions(third)}
 	used := 0
 	for _, f := range c.Files {
 		used += len(f.Text)
 	}
 
-	commands := fitting(notes, third/2)
-	left := min(third, maxSummary) - len(commands) - len(whereText) - len(view.Note("summary", nil, ""))
+	state := fitting(news.notes, third/2)
+	left := min(third, maxSummary) - len(state) - len(whereText) - len(view.Note("summary", nil, ""))
 	if how == log.CompactPlain {
 		text = plainText + listed(earlier, left-len(plainText))
 	} else if part := shell.Cut(text, chatFile, left); part != text {
 		c.Whole, text = text, part // the file has it then, as the cut says
 	}
-	c.Text = joined("\n", view.Note("summary", nil, text+whereText), commands)
-	used += len(c.Text)
+	c.Text = view.Note("summary", nil, text+whereText)
+	used += len(c.Text) + len(state)
 
 	images := 0
 	if how == log.CompactModel {
 		images = max(0, all-used-third) / (view.ImageTokens * 3)
 	}
-	var mine string
-	mine, c.Images = again(now, third, images)
-	c.Text = joined("\n", c.Text, mine)
+	var before, mine string
+	before, mine, c.Images = again(now, news.notes, third, images)
+	c.Text = joined("\n", c.Text, before, state, mine) // the notes in the order they are true
 	return c
 }
 
@@ -118,25 +118,6 @@ func said(records []log.Record) (earlier, now []log.Input) {
 		}
 	}
 	return earlier, now
-}
-
-// commandsNow tells of the commands that run, and of the ends that the model
-// hasn't been told yet.
-func (s *Session) commandsNow() ([]string, *log.Told) {
-	n := due(s.records)
-	told := n.told
-	for _, c := range s.commands {
-		if c.ended {
-			continue
-		}
-		if told == nil {
-			told = &log.Told{}
-		}
-		told.Running = append(told.Running, c.call.Call)
-		n.notes = append(n.notes, view.Note("still running", nil, fmt.Sprintf("%s: %s, process %d, output %q",
-			c.call.Call, brief(c.call.Command), c.PID, view.Shown(c.out))))
-	}
-	return n.notes, told
 }
 
 // fitting gives the newest notes that fit. A note is there whole or not at
@@ -178,8 +159,9 @@ func listed(messages []log.Input, limit int) string {
 }
 
 // again gives what was said in the turn that goes on, word for word if it
-// fits, and its newest images. Other images are named.
-func again(now []log.Input, limit, images int) (string, []log.Image) {
+// fits, and its newest images. Other images are named. The notes are apart, and
+// without those in known, which are said anyway.
+func again(now []log.Input, known []string, limit, images int) (told, text string, sent []log.Image) {
 	var notes, texts []string
 	var all []log.Image
 	for _, in := range now {
@@ -188,7 +170,11 @@ func again(now []log.Input, limit, images int) (string, []log.Image) {
 	named := max(0, len(all)-images)
 	seen := 0
 	for _, in := range now {
-		notes = append(notes, in.Notes...)
+		for _, note := range in.Notes {
+			if !slices.Contains(known, note) {
+				notes = append(notes, note)
+			}
+		}
 		var lines []string
 		for _, i := range in.Images {
 			if seen++; seen <= named {
@@ -197,9 +183,8 @@ func again(now []log.Input, limit, images int) (string, []log.Image) {
 		}
 		texts = append(texts, joined("\n", append(lines, in.Text)...))
 	}
-	told := fitting(notes, limit/2)
-	text := joined("\n\n", texts...)
-	return joined("\n", told, shell.Cut(text, chatFile, limit-len(told))), all[named:]
+	told = fitting(notes, limit/2)
+	return told, shell.Cut(joined("\n\n", texts...), chatFile, limit-len(told)), all[named:]
 }
 
 // filled is how much of its room a compaction took.
