@@ -17,12 +17,13 @@ import (
 type problem struct {
 	status        int
 	kind, message string
+	code          string // of the error's details; "" for none
 }
 
 func (p *problem) Error() string { return fmt.Sprintf("%d %s: %s", p.status, p.kind, p.message) }
 
 func invalid(format string, args ...any) error {
-	return &problem{http.StatusBadRequest, "invalid_request_error", fmt.Sprintf(format, args...)}
+	return &problem{status: http.StatusBadRequest, kind: "invalid_request_error", message: fmt.Sprintf(format, args...)}
 }
 
 // messagesBody has the fields that may be sent. All others are refused,
@@ -93,7 +94,7 @@ type conversation struct {
 
 func checkMessagesHeader(header http.Header) error {
 	if header.Get("X-Api-Key") == "" && header.Get("Authorization") == "" {
-		return &problem{http.StatusUnauthorized, "authentication_error", "x-api-key header is required"}
+		return &problem{http.StatusUnauthorized, "authentication_error", "x-api-key header is required", ""}
 	}
 	if header.Get("Anthropic-Version") == "" {
 		return invalid("anthropic-version: header is required")

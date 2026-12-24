@@ -384,6 +384,7 @@ func TestLimits(t *testing.T) {
 		{Limits{Bytes: 8000}, http.StatusRequestEntityTooLarge, "request_too_large"},
 		{Limits{Tokens: 50}, http.StatusBadRequest, "prompt is too long: "},
 		{Limits{Images: 1}, http.StatusBadRequest, "too many images: 2"},
+		{Limits{Tokens: 50, Code: "context_length_exceeded"}, http.StatusBadRequest, `"details":{"error_code":"context_length_exceeded"}`},
 		{Limits{Bytes: 9000, Tokens: 200, Images: 2}, http.StatusOK, "Fits"},
 	} {
 		s := New(Reply{Text("Fits")})

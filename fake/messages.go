@@ -20,8 +20,8 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, number int, bo
 	// the request.
 	if limits.Bytes > 0 && len(body) > limits.Bytes {
 		writeProblem(w, &problem{
-			http.StatusRequestEntityTooLarge, "request_too_large",
-			"Request exceeds the maximum allowed number of bytes.",
+			status: http.StatusRequestEntityTooLarge, kind: "request_too_large",
+			message: "Request exceeds the maximum allowed number of bytes.",
 		})
 		return
 	}
@@ -32,12 +32,8 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, number int, bo
 		return
 	}
 	tokens := (len(body) - c.imageBytes) / 4
-	if limits.Tokens > 0 && tokens > limits.Tokens {
-		writeProblem(w, invalid("prompt is too long: %d tokens > %d maximum", tokens, limits.Tokens))
-		return
-	}
-	if limits.Images > 0 && c.images > limits.Images {
-		writeProblem(w, invalid("messages: too many images: %d > %d maximum", c.images, limits.Images))
+	if err := limits.check(c, tokens); err != nil {
+		writeProblem(w, err)
 		return
 	}
 	step, ok := s.next()
@@ -61,15 +57,29 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, number int, bo
 	}
 }
 
+func (l Limits) check(c *conversation, tokens int) error {
+	p := problem{status: http.StatusBadRequest, kind: "invalid_request_error", code: l.Code}
+	switch {
+	case l.Tokens > 0 && tokens > l.Tokens:
+		p.message = fmt.Sprintf("prompt is too long: %d tokens > %d maximum", tokens, l.Tokens)
+	case l.Images > 0 && c.images > l.Images:
+		p.message = fmt.Sprintf("messages: too many images: %d > %d maximum", c.images, l.Images)
+	default:
+		return nil
+	}
+	return &p
+}
+
 func writeProblem(w http.ResponseWriter, err error) {
 	p, ok := errors.AsType[*problem](err)
 	if !ok {
-		p = &problem{http.StatusInternalServerError, "api_error", err.Error()}
+		p = &problem{http.StatusInternalServerError, "api_error", err.Error(), ""}
 	}
-	writeJSON(w, p.status, object{
-		"type": "error", "error": object{"type": p.kind, "message": p.message},
-		"request_id": w.Header().Get("Request-Id"),
-	})
+	inner := object{"type": p.kind, "message": p.message}
+	if p.code != "" {
+		inner["details"] = object{"error_code": p.code}
+	}
+	writeJSON(w, p.status, object{"type": "error", "error": inner, "request_id": w.Header().Get("Request-Id")})
 }
 
 func writeJSON(w http.ResponseWriter, status int, body object) {
@@ -251,7 +261,7 @@ func (s *Server) listMessagesModels(w http.ResponseWriter, r *http.Request, numb
 		return
 	}
 	if models == nil {
-		writeProblem(w, &problem{http.StatusNotFound, "not_found_error", "Not found"})
+		writeProblem(w, &problem{http.StatusNotFound, "not_found_error", "Not found", ""})
 		return
 	}
 	page, more := pageOf(models, r.URL.Query())

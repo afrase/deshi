@@ -100,6 +100,7 @@ type Limits struct {
 	Bytes  int
 	Tokens int // 4 bytes of the request to a token, without its images' data
 	Images int
+	Code   string // that the refusal has, as "context_length_exceeded"; "" for none, as from a real server
 }
 
 // Model is an entry of the server's model list.
