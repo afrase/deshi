@@ -50,9 +50,9 @@ func Acquire(dir, program string) (*Lock, error) {
 		return nil, err
 	}
 	l := &Lock{f: f, holder: Holder{Program: program, PID: os.Getpid(), Since: time.Now().UTC().Truncate(time.Millisecond)}}
-	if err := l.write(); err != nil {
-		return nil, errors.Join(err, l.Release())
-	}
+	// The lock counts without a name in the file. On a full disk there is
+	// none, and a chat can still be deleted.
+	_ = l.write()
 	return l, nil
 }
 
@@ -117,7 +117,7 @@ func (l *Lock) write() error {
 	}
 	line = append(line, '\n')
 	if _, err := l.f.WriteAt(line, 0); err != nil {
-		return err
+		return errors.Join(err, l.f.Truncate(0)) // what is there may name another program
 	}
 	return l.f.Truncate(int64(len(line)))
 }
