@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/afrase/deshi"
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/keys"
 )
@@ -326,5 +327,39 @@ func TestAKeyIsTyped(t *testing.T) {
 	}
 	if strings.Contains(screen, secret) {
 		t.Errorf("the screen shows %q", screen)
+	}
+}
+
+func TestHeadersStayWithTheirServer(t *testing.T) {
+	s := newShop(t)
+	s.connect()
+	h, err := deshi.New(deshi.Config{Home: s.home, Program: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers := func() int {
+		t.Helper()
+		all, err := h.Connections()
+		if err != nil || len(all) != 1 {
+			t.Fatalf("%+v, %v", all, err)
+		}
+		return len(all[0].Headers)
+	}
+	all, err := h.Connections()
+	if err != nil {
+		t.Fatal(err)
+	}
+	all[0].Headers = map[string]string{"X-Baker": "flour"}
+	if err := h.SaveConnection(all[0]); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		url  string
+		left int
+	}{{s.url + "/", 1}, {newShop(t).url, 0}} {
+		_, errs, code := s.run("connect", "add", "work", "--api", "messages", "--url", test.url, "--key-env", "OVEN_KEY")
+		if n := headers(); n != test.left || code != 0 || strings.Contains(errs, "are removed") != (test.left == 0) {
+			t.Errorf("%s: %d headers, %q, exit %d", test.url, n, errs, code)
+		}
 	}
 }
