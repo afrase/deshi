@@ -2,7 +2,7 @@
 
 A small coding agent, as a Go library and a command. 弟子 (deshi) is Japanese for apprentice.
 
-**Early work.** It can run a prompt from the terminal and as a library, with Anthropic's Messages API. What isn't there yet: going back, forking, a chat in the terminal, and the other two APIs. The file format and the Go API may still change.
+**Early work.** It can run a prompt from the terminal and as a library, with Anthropic's Messages API. What isn't there yet: a chat in the terminal, with going back and forking there, and the other two APIs. The file format and the Go API may still change.
 
 What it is meant to be:
 
@@ -60,6 +60,8 @@ for event, err := range chat.Events(ctx, 0) {
 `chat.Steer` puts a message into the turn that runs, `chat.Stop` ends it, and `chat.Continue` goes on after one that failed or was cut off, without a new message. When the server is busy, a `deshi.RequestVoid` says when the next try starts.
 
 A chat that gets too full is made shorter by itself: the model writes a summary and goes on from that. Of a request that the server refuses, half of the old images and outputs are taken out before it is tried again. `chat.Compact` asks for a summary at any time, with a hint of what to keep. Called with `plain` it asks nobody and sends nothing, so it gets a chat going again whatever the server refuses. The log keeps everything.
+
+`chat.Rewind` goes back to an earlier event: to before a message, whose text and images it returns, or to after a step with all its commands. Called with the `deshi.Rewound` event it undoes that. Files are not changed back and commands go on running, and the model is told so. After a `deshi.Rewound`, read `chat.History` again: it has the chat as it stands, while `chat.Events` has all that ever happened. `chat.Fork` makes a second chat from the same points, in another folder if you like, also while a turn runs. `chat.Ask` puts one question on top of the chat and leaves no trace in it.
 
 `harness.Close` ends what runs. After a crash, opening the chat again ends what was left running and writes down where the turn stopped. No command is ever run twice. Several programs may use the same folder of chats, but only one at a time works in a chat: the others get a `*deshi.BusyError`.
 
