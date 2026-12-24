@@ -74,6 +74,7 @@ type Turn struct {
 	Turn    int    `json:"turn"`
 	Cause   string `json:"cause,omitempty"` // "" is the user
 	Program string `json:"program,omitempty"`
+	Hint    string `json:"hint,omitempty"` // what a summary should keep, if the turn asks for one
 }
 
 // Input is what the user and the harness say to the model.
@@ -266,6 +267,7 @@ type Compact struct {
 	How     string  `json:"how"`
 	Told    *Told   `json:"told,omitempty"`
 	Text    string  `json:"text"`
+	Whole   string  `json:"whole,omitempty"` // the summary, if it was too long for Text
 	Files   []File  `json:"files,omitempty"`
 	Images  []Image `json:"images,omitempty"`
 	Before  int64   `json:"before,omitempty"` // tokens

@@ -57,8 +57,9 @@ type OptionsChanged struct {
 // TurnStarted begins a turn. All up to its TurnEnded belongs to it.
 type TurnStarted struct {
 	Turn    int    `json:"turn"`
-	Cause   string `json:"cause,omitempty"`   // "" is the user
+	Cause   string `json:"cause,omitempty"`   // "" is the user, and "compact" a call of Compact
 	Program string `json:"program,omitempty"` // that runs the turn
+	Hint    string `json:"hint,omitempty"`    // that Compact was called with
 }
 
 // Input is a message to the model.
@@ -82,13 +83,13 @@ type RequestStarted struct {
 	For   string `json:"for"` // "turn", or "compact" for a summary
 }
 
-// RequestVoid says that a try got no reply, and that what was shown of it
+// RequestVoid says that a try got no reply, or no summary if it was for one, and that what was shown of it
 // is void.
 type RequestVoid struct {
 	Request int64     `json:"request"`
 	Error   Error     `json:"error"`
 	Usage   *Usage    `json:"usage,omitempty"` // nil if the server didn't say
-	Again   time.Time `json:"again,omitzero"`  // when the next try starts; zero for none
+	Again   time.Time `json:"again,omitzero"`  // when it goes on, with another try or a shorter chat; zero if it doesn't
 }
 
 // Usage counts tokens. Input is without what was read from the cache or
