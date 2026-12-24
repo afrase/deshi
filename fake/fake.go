@@ -1,0 +1,215 @@
+// Package fake is a model server for tests. It plays a script and checks
+// each request as strictly as a real server would, or more. It speaks
+// Anthropic Messages.
+//
+//	s := fake.New(
+//		fake.Reply{fake.Thinking("Look first."), fake.Command{Command: "make test"}},
+//		fake.HTTPError{Status: 529, Body: `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`},
+//		fake.Reply{fake.Text("All tests pass.")},
+//	)
+//	web := httptest.NewServer(s)
+package fake
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// Step answers one request: a Reply or an HTTPError.
+type Step interface{ step() }
+
+// Reply streams its parts in order. Without a Stop among them it ends the
+// way a real one would: with tool_use if it has a command, else as done.
+type Reply []Part
+
+// HTTPError answers without a stream.
+type HTTPError struct {
+	Status int
+	Header http.Header
+	Body   string
+}
+
+func (Reply) step()     {}
+func (HTTPError) step() {}
+
+// Part is a piece of a Reply: Thinking, Text, Command, Arguments, Stop,
+// Break, StreamError or Silence.
+type Part interface{ part() }
+
+// Thinking is a block of thinking. The server signs it for the request it
+// answers and, like a real one, shows its text only if that was asked for.
+type Thinking string
+
+// Text is a block of text.
+type Text string
+
+// Command calls the request's tool.
+type Command struct {
+	Command string
+	Wait    int // seconds; 0: left out
+}
+
+// Arguments calls the request's tool with this text as its arguments, to
+// send what is cut or no JSON at all.
+type Arguments string
+
+// Stop is the reason the reply gives for its end, in no API's own words.
+type Stop string
+
+// The reasons for a Stop.
+const (
+	End     Stop = "end"
+	ToolUse Stop = "tool_use"
+	Length  Stop = "length"
+	Window  Stop = "window"
+	Refusal Stop = "refusal"
+)
+
+// Break drops the connection inside the block before it.
+type Break struct{}
+
+// StreamError sends an error inside the block before it and ends the
+// stream.
+type StreamError struct{ Type, Message string }
+
+// Silence sends nothing until the test closes the channel or the client
+// goes away. The block before it is still open meanwhile.
+type Silence <-chan struct{}
+
+func (Thinking) part()    {}
+func (Text) part()        {}
+func (Command) part()     {}
+func (Arguments) part()   {}
+func (Stop) part()        {}
+func (Break) part()       {}
+func (StreamError) part() {}
+func (Silence) part()     {}
+
+// Limits are what the server takes in one request. 0 is no limit. A
+// request over one is refused and takes no step of the script.
+type Limits struct {
+	Bytes  int
+	Tokens int // 4 bytes of the request to a token, without its images' data
+	Images int
+}
+
+// Model is an entry of the server's model list.
+type Model struct {
+	ID, Name       string
+	Window, Output int64 // 0: not said
+	Adaptive       bool
+	Efforts        []string
+}
+
+// Request is what the server got.
+type Request struct {
+	Path   string
+	Header http.Header
+	Body   []byte
+}
+
+// Server is an http.Handler that plays a script. Its methods may be called
+// at any time.
+type Server struct {
+	mu         sync.Mutex
+	steps      []Step
+	models     []Model
+	limits     Limits
+	requests   []Request
+	violations []string
+	calls      int
+}
+
+// New makes a server that answers one request with each step.
+func New(steps ...Step) *Server { return &Server{steps: steps} }
+
+// Add puts steps at the end of the script.
+func (s *Server) Add(steps ...Step) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.steps = append(s.steps, steps...)
+}
+
+// SetModels sets the model list. Without one the server has none and
+// answers 404.
+func (s *Server) SetModels(models ...Model) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.models = models
+}
+
+// SetLimits sets the size of request the server takes from now on.
+func (s *Server) SetLimits(l Limits) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.limits = l
+}
+
+// Requests gives all requests so far, those that were refused too.
+func (s *Server) Requests() []Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.requests)
+}
+
+// Violations says what was wrong with the requests so far. A request that
+// breaks a rule gets the answer of a real server and takes no step of the
+// script. A test checks at its end that there were none.
+func (s *Server) Violations() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.violations)
+}
+
+// ServeHTTP answers a request.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return // the client went away
+	}
+	s.mu.Lock()
+	s.requests = append(s.requests, Request{r.URL.Path, r.Header.Clone(), body})
+	number := len(s.requests)
+	s.mu.Unlock()
+	w.Header().Set("Request-Id", fmt.Sprintf("req_%d", number))
+
+	switch {
+	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/v1/models"):
+		s.listMessagesModels(w, r)
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/v1/messages"):
+		s.messages(w, r, number, body)
+	default:
+		s.violation(number, r.Method+" "+r.URL.Path+": no such address")
+		http.NotFound(w, r)
+	}
+}
+
+func (s *Server) violation(request int, what string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.violations = append(s.violations, fmt.Sprintf("request %d: %s", request, what))
+}
+
+// next takes the next step of the script.
+func (s *Server) next() (Step, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.steps) == 0 {
+		return nil, false
+	}
+	step := s.steps[0]
+	s.steps = s.steps[1:]
+	return step, true
+}
+
+// callID gives each call an id of its own.
+func (s *Server) callID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls++
+	return fmt.Sprintf("toolu_%02d", s.calls)
+}
