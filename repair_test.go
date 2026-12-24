@@ -14,6 +14,7 @@ import (
 
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/shell"
 	"github.com/afrase/deshi/internal/view"
 )
 
@@ -112,6 +113,21 @@ func TestTheBooksAreClosed(t *testing.T) {
 				t.Errorf("left open: %+v", again)
 			}
 		})
+	}
+}
+
+// What can't be ended is named, or nobody would know that it still runs.
+func TestAResultNamesWhatStillRuns(t *testing.T) {
+	calls := []log.Call{{Call: "c2", Command: "bake"}}
+	b := &books{
+		reply:   log.Reply{Stop: log.StopToolUse, Calls: calls},
+		open:    calls,
+		started: []log.Command{{Call: "c1"}, {Call: "c2"}},
+	}
+	results := (&Session{}).results(b, [][]int{{7}, {8, 9}})
+	want := shell.CutOff + "\n[these processes could not be ended: 8 9]"
+	if r, ok := results[0].(log.Result); !ok || len(results) != 1 || r.Text != want {
+		t.Errorf("got %+v", results)
 	}
 }
 

@@ -102,7 +102,7 @@ func (s *Session) closeBooks() error {
 		return nil
 	}
 	stuck := s.h.stopLeftovers(s.dir, b.started)
-	bodies := s.results(b)
+	bodies := s.results(b, stuck)
 	if b.request != 0 {
 		bodies = append(bodies, log.Void{
 			Request: b.request, Error: log.Error{Kind: string(KindInterrupted), Message: "the program ended before the reply did"},
@@ -139,12 +139,9 @@ func firstRun(open []log.Call) string {
 	return ""
 }
 
-// results gives each open call the result it can still get.
-func (s *Session) results(b *books) []log.Body {
-	out := map[string]string{}
-	for _, c := range b.started {
-		out[c.Call] = c.Out
-	}
+// results gives each open call the result it can still get. stuck are the
+// processes of each started command that could not be ended.
+func (s *Session) results(b *books, stuck [][]int) []log.Body {
 	end, over := endOf(b.reply)
 	picked, _ := lastOptions(s.records)
 	var results []log.Body
@@ -163,8 +160,15 @@ func (s *Session) results(b *books) []log.Body {
 			r.Text = notRun(log.EndInterrupted)
 		default:
 			r.How, r.Text = log.HowUnknown, shell.CutOff
-			if file := out[c.Call]; file != "" {
-				r.Text = shell.Text(filepath.Join(s.dir, file), shown(file), shell.CutOff, share(picked.Window))
+			i := slices.IndexFunc(b.started, func(started log.Command) bool { return started.Call == c.Call })
+			if i < 0 {
+				break
+			}
+			if err := stuckError(stuck[i]); err != nil {
+				r.Text += "\n[" + err.Error() + "]"
+			}
+			if file := b.started[i].Out; file != "" {
+				r.Text = shell.Text(filepath.Join(s.dir, file), shown(file), r.Text, share(picked.Window))
 			}
 		}
 		results = append(results, r)
