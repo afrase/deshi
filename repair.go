@@ -7,6 +7,7 @@ import (
 
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/shell"
+	"github.com/afrase/deshi/internal/view"
 )
 
 // books are what a program that crashed left open in a log.
@@ -48,8 +49,13 @@ func (b *books) read(r log.Record) {
 		b.last = false
 	case log.Request:
 		b.request, b.last = r.N, false
-	case log.Void, log.Compact:
+	case log.Void:
 		b.request = 0
+	case log.Compact:
+		b.request = 0
+		if body.By == log.CompactByUser { // that was all the turn was for
+			b.reply, b.last = log.Reply{Stop: log.StopEnd}, true
+		}
 	case log.Reply:
 		b.request, b.reply, b.last, b.behind, b.unknown = 0, body, true, false, false
 		b.open = body.Calls
@@ -148,9 +154,9 @@ func (s *Session) results(b *books, stuck [][]int) []log.Body {
 	for _, c := range b.open {
 		r := log.Result{Call: c.Call, How: log.HowNotRun}
 		switch {
-		case b.reply.Stop == log.StopLength:
+		case b.reply.Stop == log.StopLength || b.reply.Stop == log.StopWindow:
 			r.Text = shell.NotRunCut
-		case over: // it was refused, or the window was full
+		case over: // it was refused
 			r.Text = notRun(end.How)
 		case c.Bad != "":
 			r.Text = shell.NotRunArguments(c.Bad)
@@ -168,7 +174,7 @@ func (s *Session) results(b *books, stuck [][]int) []log.Body {
 				r.Text += "\n[" + err.Error() + "]"
 			}
 			if file := b.started[i].Out; file != "" {
-				r.Text = shell.Text(filepath.Join(s.dir, file), shown(file), r.Text, share(picked.Window))
+				r.Text = shell.Text(filepath.Join(s.dir, file), view.Shown(file), r.Text, share(picked.Window))
 			}
 		}
 		results = append(results, r)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/shell"
+	"github.com/afrase/deshi/internal/view"
 )
 
 // Command is a command that was left running, or whose processes were.
@@ -116,7 +117,7 @@ func (s *Session) launch(call log.Call) {
 		}
 		started, err := shell.Start(shell.Spec{
 			Command: call.Command, Dir: s.first.Folder, Env: env,
-			Output: filepath.Join(s.dir, out), Shown: shown(out),
+			Output: filepath.Join(s.dir, out), Shown: view.Shown(out),
 			Live: func(p shell.Piece) { s.live.pass(Output{Call: call.Call, Offset: p.Offset, Data: p.Data}) },
 		})
 		if err != nil {
@@ -137,7 +138,7 @@ func (s *Session) launch(call log.Call) {
 			r = c.Wait(context.Background(), 0)
 		}
 		s.report(t, func() { r.Reason = cmp.Or(r.Reason, whyStopped(r, t.end)) })
-		text := shell.Text(filepath.Join(s.dir, out), shown(out), c.LastLine(r), share(t.options.Window))
+		text := shell.Text(filepath.Join(s.dir, out), view.Shown(out), c.LastLine(r), share(t.options.Window))
 		s.report(t, func() { s.ran(c, resultOf(c, r, text)) })
 	}, func(err error) {
 		if s.turn == t {

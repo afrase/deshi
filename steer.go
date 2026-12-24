@@ -26,7 +26,8 @@ type steer struct {
 // The model gets it with the next request: after the commands of its last
 // reply, before the next try of a failed one, or in one more request if the
 // model was just done. No command is ended for it, but one that runs for ten
-// more seconds goes on in the background.
+// more seconds goes on in the background. A turn that only makes the chat
+// shorter takes no message.
 func (s *Session) Steer(ctx context.Context, p Prompt) (taken bool, err error) {
 	var m *steer
 	err = s.ask(ctx, func() error {
@@ -74,8 +75,14 @@ func (s *Session) Steer(ctx context.Context, p Prompt) (taken bool, err error) {
 // take writes the messages that wait into the log, and what else the model
 // has to be told now. It says no if the turn has ended over it. No call may
 // be without its result.
+//
+// While the model is asked for a summary the messages go on waiting: they
+// belong after it.
 func (s *Session) take() bool {
 	t := s.turn
+	if t.summary != nil {
+		return true
+	}
 	n := due(s.records)
 	put := func(in log.Input) bool {
 		in.Notes, in.Told = slices.Concat(n.notes, in.Notes), n.told

@@ -26,6 +26,8 @@ type turn struct {
 
 	busy    bool       // a request or a command is under way and will report; if not, the turn waits for its next try
 	request int64      // the record of the request that is under way; 0 before it is sent
+	bytes   int64      // its size
+	tokens  int64      // the same, estimated
 	began   time.Time  // when that was sent
 	tries   api.Retry  // that failed since the last reply
 	empty   bool       // the last reply was empty
@@ -34,6 +36,12 @@ type turn struct {
 	command *command   // the one that runs in front
 	steers  []*steer   // the messages that wait for the next step
 	end     *log.End   // set when the turn is to end as soon as it isn't busy
+
+	summary     *summary    // set while the model is asked for one
+	trial       *log.Shrink // what the request leaves out; logged if the server takes it
+	full        bool        // the server has said that the chat is too big
+	compactions int         // that the harness began by itself
+	halvings    int         // that were tried
 
 	handOver func() // sends the command in front to the background
 
@@ -51,22 +59,14 @@ func (s *Session) start(cause string, in log.Input) error {
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(view.Path(s.records), hasInstructions) {
-		in.Files = s.instructions(options.Window)
+	if !slices.ContainsFunc(view.Path(s.records), isMessage) {
+		in.Files = s.instructions(share(options.Window))
 	}
 	n := due(s.records)
 	in.Notes, in.Told = slices.Concat(n.notes, in.Notes), n.told
-
-	number := 1
-	for _, r := range s.records {
-		if t, ok := r.Body.(log.Turn); ok {
-			number = t.Turn + 1
-		}
-	}
-	if err := s.add(log.Turn{Turn: number, Cause: cause, Program: s.h.config.Program}); err != nil {
+	if err := s.begin(log.Turn{Cause: cause}, conn, options); err != nil {
 		return err
 	}
-	s.turn = &turn{number: number, conn: conn, options: options, over: make(chan struct{})}
 	if len(in.Notes)+len(in.Images) > 0 || in.Text != "" {
 		if err := s.add(in); err != nil {
 			s.halt(log.EndFailed, notWritten(err))
@@ -74,6 +74,21 @@ func (s *Session) start(cause string, in log.Input) error {
 		}
 	}
 	s.send()
+	return nil
+}
+
+// begin writes the start of a turn, to which it gives a number.
+func (s *Session) begin(b log.Turn, conn Connection, options log.Options) error {
+	b.Turn, b.Program = 1, s.h.config.Program
+	for _, r := range s.records {
+		if t, ok := r.Body.(log.Turn); ok {
+			b.Turn = t.Turn + 1
+		}
+	}
+	if err := s.add(b); err != nil {
+		return err
+	}
+	s.turn = &turn{number: b.Turn, conn: conn, options: options, over: make(chan struct{})}
 	return nil
 }
 
@@ -89,9 +104,9 @@ func (s *Session) model() (Connection, log.Options, error) {
 	return conn, now, s.add(now)
 }
 
-// hasInstructions says whether a record gave the model the instruction files,
-// or was the place to do it.
-func hasInstructions(r log.Record) bool {
+// isMessage says whether a record is one that the model is given. The first of
+// them has the instruction files, and so has each compaction.
+func isMessage(r log.Record) bool {
 	switch r.Body.(type) {
 	case log.Input, log.Compact:
 		return true
@@ -100,8 +115,8 @@ func hasInstructions(r log.Record) bool {
 	}
 }
 
-func (s *Session) instructions(window int64) []log.File {
-	found, err := instructions.Read(s.first.Folder, share(window))
+func (s *Session) instructions(limit int) []log.File {
+	found, err := instructions.Read(s.first.Folder, limit)
 	if err != nil {
 		s.h.config.Log.Warn("not all instruction files were read", "chat", s.id, "error", err)
 	}
@@ -112,7 +127,8 @@ func (s *Session) instructions(window int64) []log.File {
 	return files
 }
 
-// send asks the model to go on with the chat as it is in the log.
+// send asks the model to go on with the chat as it is in the log, or for a
+// summary if the chat is about to become too long.
 //
 //nolint:contextcheck // a request outlives the call that began the turn
 func (s *Session) send() {
@@ -120,12 +136,39 @@ func (s *Session) send() {
 	if !s.take() {
 		return
 	}
+	if t.summary == nil && t.trial == nil &&
+		(t.full || isFull(view.Tokens(s.records), t.options.Window)) && s.mayCompact(s.records, false) {
+		t.compactions++
+		t.summary = &summary{by: log.CompactByHarness}
+	}
+	records, why, noCalls := s.records, log.ForTurn, false
+	ahead := func(b log.Body) { // not in the log
+		records = append(slices.Clip(records), log.Record{N: int64(len(records)) + 1, Body: b})
+	}
+	if t.trial != nil {
+		ahead(*t.trial)
+	}
+	if t.summary != nil {
+		why, noCalls = log.ForCompact, t.summary.noCalls
+		ahead(log.Input{Notes: []string{view.Note("compact", nil, joined(" ", compactText, t.summary.hint))}})
+	}
+	chat, err := view.Build(records)
+	if err != nil {
+		s.halt(log.EndFailed, logged(fmt.Errorf("the chat makes no request: %w", err)))
+		return
+	}
+	t.tokens = view.Tokens(records)
+	request := api.Request{
+		Chat: chat, Model: t.options.Model, Effort: t.options.Effort,
+		Output: t.options.Output, Adaptive: t.options.Adaptive, NoCalls: noCalls,
+		Image: func(i log.Image) ([]byte, error) { return os.ReadFile(filepath.Join(s.dir, i.File)) },
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	t.busy, t.request, t.cancel = true, 0, cancel
-	records := s.records // more may be added behind them, no more
 	s.work(func() {
 		defer cancel()
-		reply, err := s.exchange(ctx, t, records)
+		reply, err := s.exchange(ctx, t, request, why)
 		s.report(t, func() { s.replied(reply, err) })
 	}, func(err error) {
 		if s.turn == t {
@@ -137,20 +180,12 @@ func (s *Session) send() {
 // exchange builds a request, logs it, sends it and reads the reply. It has a
 // goroutine of its own, since the key store, the server and the host's
 // environment may all take their time.
-func (s *Session) exchange(ctx context.Context, t *turn, records []log.Record) (log.Reply, error) {
+func (s *Session) exchange(ctx context.Context, t *turn, request api.Request, why string) (log.Reply, error) {
 	adapter, err := s.h.adapter(ctx, t.conn, s.h.config.Env(s.id))
 	if err != nil {
 		return log.Reply{}, err
 	}
-	chat, err := view.Build(records)
-	if err != nil {
-		return log.Reply{}, fmt.Errorf("the chat makes no request: %w", err)
-	}
-	body, err := adapter.Build(api.Request{
-		Chat: chat, Model: t.options.Model, Effort: t.options.Effort,
-		Output: t.options.Output, Adaptive: t.options.Adaptive,
-		Image: func(i log.Image) ([]byte, error) { return os.ReadFile(filepath.Join(s.dir, i.File)) },
-	})
+	body, err := adapter.Build(request)
 	if err != nil {
 		return log.Reply{}, err
 	}
@@ -159,12 +194,12 @@ func (s *Session) exchange(ctx context.Context, t *turn, records []log.Record) (
 		if err = ctx.Err(); err != nil {
 			return
 		}
-		if err = s.add(log.Request{Bytes: int64(len(body)), For: log.ForTurn}); err != nil {
+		if err = s.add(log.Request{Bytes: int64(len(body)), For: why}); err != nil {
 			s.halt(log.EndFailed, notWritten(err))
 			return
 		}
 		n = s.records[len(s.records)-1].N
-		t.request, t.began = n, time.Now()
+		t.request, t.bytes, t.began = n, int64(len(body)), time.Now()
 	})
 	if err != nil {
 		return log.Reply{}, err
@@ -189,16 +224,23 @@ func (s *Session) replied(reply log.Reply, err error) {
 	case t.request == 0: // nothing was sent
 		s.halt(log.EndFailed, logged(err))
 		return
-	case err != nil && t.end != nil: // it was called off
-		reply.Cut = true
-		_ = s.add(reply) // if it can't be written, nor can the end, which says so
-		s.finish()
+	case err != nil && t.end != nil:
+		s.cut(reply)
 		return
 	case err != nil:
 		s.lost(reply.Usage, err)
 		return
 	}
 	t.tries = api.Retry{}
+	if t.summary != nil {
+		s.summed(reply)
+		return
+	}
+	t.full = reply.Stop == log.StopWindow
+	if err := s.keepTrial(); err != nil {
+		s.halt(log.EndFailed, notWritten(err))
+		return
+	}
 	asked := s.log.Calls()
 	for i := range reply.Calls {
 		reply.Calls[i].Call = fmt.Sprintf("c%d", asked+i+1)
@@ -211,19 +253,37 @@ func (s *Session) replied(reply log.Reply, err error) {
 	s.goOn(reply)
 }
 
+// cut keeps what came of a request that was called off, and ends the turn. If
+// that can't be written, nor can the end, which says so.
+func (s *Session) cut(reply log.Reply) {
+	if s.turn.summary != nil { // half a summary is none
+		_ = s.add(log.Void{Request: reply.Request, Usage: reply.Usage, Error: log.Error{
+			Kind: string(KindInterrupted), Message: "the turn ended before the summary did",
+		}})
+	} else {
+		if reply.Text != "" { // so the server took it
+			_ = s.keepTrial()
+		}
+		reply.Cut = true
+		_ = s.add(reply)
+	}
+	s.finish()
+}
+
 // goOn does what comes after a reply.
 func (s *Session) goOn(reply log.Reply) {
 	t := s.turn
 	end, over := endOf(reply)
 	wasEmpty := t.empty
 	t.empty = over && end.How == log.EndDone && strings.TrimSpace(reply.Text) == ""
-	if reply.Stop != log.StopLength {
+	tooLong := reply.Stop == log.StopLength || reply.Stop == log.StopWindow
+	if !tooLong {
 		t.cuts = 0
 	}
 	switch {
 	case t.end != nil:
 		s.finish()
-	case len(t.steers) > 0 && over && (end.How == log.EndDone || end.How == log.EndLength):
+	case len(t.steers) > 0 && over && end.How != log.EndRefused:
 		s.send()
 	case t.empty && !wasEmpty:
 		// Now and then a model says nothing after a command's result. Asked
@@ -232,7 +292,7 @@ func (s *Session) goOn(reply log.Reply) {
 		s.prod(view.Note("continue", nil, continueText))
 	case over:
 		s.halt(end.How, end.Error)
-	case reply.Stop == log.StopLength:
+	case tooLong:
 		s.wasCut(reply.Half)
 	default:
 		s.next()
@@ -275,11 +335,18 @@ func (s *Session) prod(note string) {
 
 // lost voids a try that got no reply. If there is to be another one, the
 // turn waits for it. That one is built from the log again, so it has the same
-// bytes, and no command can have run meanwhile.
+// bytes, and no command can have run meanwhile. What the server refused is only
+// sent again if something can be taken out of it.
 func (s *Session) lost(usage *log.Usage, err error) {
 	t := s.turn
 	failure := logged(err)
-	wait, again := t.tries.Next(err, s.h.clock.slept(t.began))
+	easier := s.remedy(failure)
+	wait, again := time.Duration(0), true
+	if easier != nil {
+		t.tries = api.Retry{}
+	} else {
+		wait, again = t.tries.Next(err, s.h.clock.slept(t.began))
+	}
 	void := log.Void{Request: t.request, Error: *failure, Usage: usage}
 	if again {
 		void.Again = time.Now().Add(wait).UTC().Truncate(time.Millisecond)
@@ -287,11 +354,14 @@ func (s *Session) lost(usage *log.Usage, err error) {
 	if err := s.add(void); err != nil {
 		failure, again = notWritten(err), false
 	}
-	if !again {
+	switch {
+	case !again:
 		s.halt(log.EndFailed, failure)
-		return
+	case easier != nil:
+		easier()
+	default:
+		s.h.clock.after(wait, func() { s.report(t, s.send) })
 	}
-	s.h.clock.after(wait, func() { s.report(t, s.send) })
 }
 
 // endOf gives the end of a turn that has r as its last reply, or false if
@@ -304,7 +374,7 @@ func endOf(r log.Reply) (log.End, bool) {
 		return log.End{How: log.EndRefused}, true
 	case r.Stop == log.StopWindow:
 		full := &log.Error{Kind: string(KindTooBig), Message: "the chat has filled the model's window"}
-		return log.End{How: log.EndFailed, Error: full}, true
+		return log.End{How: log.EndFailed, Error: full}, len(r.Calls) == 0 && !r.Half
 	case r.Stop == log.StopLength:
 		return log.End{How: log.EndLength}, len(r.Calls) == 0 && !r.Half
 	default:

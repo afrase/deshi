@@ -140,7 +140,7 @@ func TestATurnEndsWithTheReplyThatEndsIt(t *testing.T) {
 		kind ErrorKind
 	}{
 		"length":   {fake.Reply{fake.Text("One"), fake.Length}, "length", ""},
-		"window":   {fake.Reply{fake.Text("One"), fake.Command{Command: "touch ran"}, fake.Window}, "failed", KindTooBig},
+		"window":   {fake.Reply{fake.Text("One"), fake.Window}, "failed", KindTooBig},
 		"refusal":  {fake.Reply{fake.Text("No"), fake.Command{Command: "touch ran"}, fake.Refusal}, "refused", ""},
 		"an error": {fake.HTTPError{Status: 401, Body: "who?"}, "failed", KindKeyRefused},
 	} {

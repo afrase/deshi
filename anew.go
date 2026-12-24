@@ -1,0 +1,212 @@
+package deshi
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/shell"
+	"github.com/afrase/deshi/internal/view"
+)
+
+const (
+	maxSummary = 32 << 10
+	// leastRoom is what a compaction may always fill, in bytes: the share of a
+	// window of 8,000 tokens.
+	leastRoom = 6_000
+
+	plainText = "This chat was cut down without a summary. Look up what was done in the file named below before you go on."
+	whereText = ` The full chat so far is in "$DESHI_CHAT/log.jsonl". A line with "k":"rewind" there means the user took back ` +
+		`the lines after number "to". Do not act on those.`
+)
+
+var chatFile = view.Shown("log.jsonl")
+
+// room is how many bytes a compaction may fill: a share of the window. If the
+// server refuses requests, the window may be smaller than anybody said. Then it
+// is a quarter of the smallest one that was refused. And if there was no reply
+// since, it is a quarter of the largest one that was taken before, so that a
+// second compaction, after a first one that was still too much, gets the least.
+//
+// All of it is read off the log, so it holds after a restart too.
+func room(records []log.Record, window int64) int {
+	const most = math.MaxInt64
+	var size, taken int64
+	least, refused := int64(most), false
+	for _, r := range records {
+		switch b := r.Body.(type) {
+		case log.Options:
+			least, taken, refused = most, 0, false
+		case log.Compact:
+			taken, refused = 0, false
+		case log.Request:
+			size = b.Bytes
+		case log.Reply:
+			if b.Cut {
+				continue
+			}
+			taken, refused = max(taken, size), false
+			if size >= least { // so the size was not the reason
+				least = most
+			}
+		case log.Void:
+			if kind := ErrorKind(b.Error.Kind); kind == KindTooBig || kind == KindRefused {
+				least, refused = min(least, size), true
+			}
+		default:
+		}
+	}
+	if refused {
+		least = min(least, taken)
+	}
+	return int(min(int64(share(window)), max(least/4, leastRoom)))
+}
+
+// anew makes the message that the model goes on from: a summary or what
+// stands for one, what it has to know of its commands, the instruction files
+// as they are now, and what was said in this turn. All together it fills no
+// more than its room, and the three texts a third of that each.
+func (s *Session) anew(how, text string) log.Compact {
+	all := room(s.records, s.turn.options.Window)
+	third := all / 3
+	earlier, now := said(s.records)
+	notes, told := s.commandsNow()
+	c := log.Compact{Told: told, Files: s.instructions(third)}
+	used := 0
+	for _, f := range c.Files {
+		used += len(f.Text)
+	}
+
+	commands := fitting(notes, third/2)
+	left := min(third, maxSummary) - len(commands) - len(whereText) - len(view.Note("summary", nil, ""))
+	if how == log.CompactPlain {
+		text = plainText + listed(earlier, left-len(plainText))
+	} else if part := shell.Cut(text, chatFile, left); part != text {
+		c.Whole, text = text, part // the file has it then, as the cut says
+	}
+	c.Text = joined("\n", view.Note("summary", nil, text+whereText), commands)
+	used += len(c.Text)
+
+	images := 0
+	if how == log.CompactModel {
+		images = max(0, all-used-third) / (view.ImageTokens * 3)
+	}
+	var mine string
+	mine, c.Images = again(now, third, images)
+	c.Text = joined("\n", c.Text, mine)
+	return c
+}
+
+// joined leaves out what is empty.
+func joined(between string, texts ...string) string {
+	return strings.Join(slices.DeleteFunc(texts, func(s string) bool { return s == "" }), between)
+}
+
+// said gives what the user and the harness said on the path: before the last
+// turn, and in it.
+func said(records []log.Record) (earlier, now []log.Input) {
+	for _, r := range view.Path(records) {
+		switch b := r.Body.(type) {
+		case log.Turn:
+			earlier, now = append(earlier, now...), nil
+		case log.Input:
+			now = append(now, b)
+		default:
+		}
+	}
+	return earlier, now
+}
+
+// commandsNow tells of the commands that run, and of the ends that the model
+// hasn't been told yet.
+func (s *Session) commandsNow() ([]string, *log.Told) {
+	n := due(s.records)
+	told := n.told
+	for _, c := range s.commands {
+		if c.ended {
+			continue
+		}
+		if told == nil {
+			told = &log.Told{}
+		}
+		told.Running = append(told.Running, c.call.Call)
+		n.notes = append(n.notes, view.Note("still running", nil, fmt.Sprintf("%s: %s, process %d, output %q",
+			c.call.Call, brief(c.call.Command), c.PID, view.Shown(c.out))))
+	}
+	return n.notes, told
+}
+
+// fitting gives the newest notes that fit. A note is there whole or not at
+// all, since half of one has no end.
+func fitting(notes []string, limit int) string {
+	first := len(notes)
+	for first > 0 && len(notes[first-1]) < limit {
+		first--
+		limit -= len(notes[first]) + 1
+	}
+	missing := ""
+	if first > 0 {
+		missing = view.Note("notes", nil, fmt.Sprintf("%d more are in %q.", first, chatFile))
+	}
+	return joined("\n", missing, strings.Join(notes[first:], "\n"))
+}
+
+// listed gives the newest messages that fit, the oldest first, and only a
+// part of a long one.
+func listed(messages []log.Input, limit int) string {
+	const heading = " What the user wrote last, the oldest first:"
+	limit -= len(heading)
+	var list []string
+	for _, in := range slices.Backward(messages) {
+		if strings.TrimSpace(in.Text) == "" {
+			continue
+		}
+		item := "\n- " + shell.Cut(strings.TrimSpace(in.Text), chatFile, min(2000, limit-len("\n- \n")))
+		if limit -= len(item); limit < 0 {
+			break
+		}
+		list = append(list, item)
+	}
+	if len(list) == 0 {
+		return ""
+	}
+	slices.Reverse(list)
+	return heading + strings.Join(list, "") + "\n"
+}
+
+// again gives what was said in the turn that goes on, word for word if it
+// fits, and its newest images. Other images are named.
+func again(now []log.Input, limit, images int) (string, []log.Image) {
+	var notes, texts []string
+	var all []log.Image
+	for _, in := range now {
+		all = append(all, in.Images...)
+	}
+	named := max(0, len(all)-images)
+	seen := 0
+	for _, in := range now {
+		notes = append(notes, in.Notes...)
+		var lines []string
+		for _, i := range in.Images {
+			if seen++; seen <= named {
+				lines = append(lines, "[image: "+strconv.Quote(view.Shown(i.File))+"]")
+			}
+		}
+		texts = append(texts, joined("\n", append(lines, in.Text)...))
+	}
+	told := fitting(notes, limit/2)
+	text := joined("\n\n", texts...)
+	return joined("\n", told, shell.Cut(text, chatFile, limit-len(told))), all[named:]
+}
+
+// filled is how much of its room a compaction took.
+func filled(c log.Compact) int {
+	n := len(c.Text)
+	for _, f := range c.Files {
+		n += len(f.Text)
+	}
+	return n
+}

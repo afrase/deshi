@@ -1,0 +1,248 @@
+package deshi
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/view"
+)
+
+const (
+	// causeCompact is the cause of a turn that only makes the chat shorter.
+	causeCompact = "compact"
+
+	// What the harness may do by itself in one turn.
+	maxCompactions = 2
+	maxHalvings    = 2
+)
+
+const compactText = "This chat is about to be cut down. Write the summary you will go on from. Do not run a command. " +
+	"Say: what the user wants, in their own words where it matters; what was decided and why; what is done; what is not; " +
+	"which files and commands matter; what you were doing just now."
+
+// summary is what the model is asked for instead of the next step.
+type summary struct {
+	by      string // log.CompactByUser or log.CompactByHarness
+	hint    string
+	noCalls bool // it wrote none when it was asked before, so now it may not run a command
+}
+
+// Compact makes the chat shorter: from then on the model gets one message
+// with a summary instead of all that was said. It is a turn of its own, with
+// the cause "compact", and returns when that has begun. Nothing is deleted.
+//
+// The model writes the summary, and hint says what it should keep. With plain
+// it isn't asked: a list of the user's messages stands for the summary then.
+// That sends nothing and needs neither a model nor a connection, so it is the
+// way out of a chat that a server refuses for whatever reason.
+//
+// The errors are those of Send.
+func (s *Session) Compact(ctx context.Context, hint string, plain bool) error {
+	return s.ask(ctx, func() error {
+		if s.turn != nil {
+			return ErrRunning
+		}
+		if err := s.load(); err != nil {
+			return err
+		}
+		defer s.unload()
+		return s.compactNow(hint, plain)
+	})
+}
+
+// compactNow starts the turn. The log has to be loaded.
+func (s *Session) compactNow(hint string, plain bool) error {
+	if !slices.ContainsFunc(view.Path(s.records), isMessage) {
+		return errors.New("nothing has been said in the chat yet")
+	}
+	var conn Connection
+	options, _ := lastOptions(s.records)
+	if !plain {
+		var err error
+		if conn, options, err = s.model(); err != nil {
+			return err
+		}
+	}
+	if err := s.begin(log.Turn{Cause: causeCompact, Hint: hint}, conn, options); err != nil {
+		return err
+	}
+	s.turn.summary = &summary{by: log.CompactByUser, hint: hint}
+	if plain {
+		s.compacted(log.CompactPlain, log.Reply{})
+	} else {
+		s.send()
+	}
+	return nil
+}
+
+// cutShort gives the hint of the last turn if it was to make the chat shorter
+// and didn't.
+func cutShort(records []log.Record) (hint string, ok bool) {
+	for _, r := range slices.Backward(view.Path(records)) {
+		switch b := r.Body.(type) {
+		case log.Compact:
+			return "", false
+		case log.Turn:
+			return b.Hint, b.Cause == causeCompact
+		default:
+		}
+	}
+	return "", false
+}
+
+// isFull says whether so much was said that the model has too little room
+// left: 15 percent of its window or 16,000 tokens, if that is more, but never
+// more than a quarter. Of a window that isn't known nobody can say it.
+func isFull(tokens, window int64) bool {
+	room := min(max(window*15/100, 16_000), window/4)
+	return window > 0 && tokens > window-room
+}
+
+// mayCompact says whether the harness may make the chat shorter by itself,
+// and whether that would help. If nothing was said since the last time, only
+// a plain one can still make it shorter.
+func (s *Session) mayCompact(records []log.Record, plain bool) bool {
+	t := s.turn
+	if t.compactions == maxCompactions {
+		return false
+	}
+	last, bare := lastCompact(records)
+	return !bare || plain && (len(last.Images) > 0 || filled(last) > room(records, t.options.Window))
+}
+
+// lastCompact gives the last compaction if nothing was said after it.
+func lastCompact(records []log.Record) (log.Compact, bool) {
+	for _, r := range slices.Backward(view.Path(records)) {
+		switch b := r.Body.(type) {
+		case log.Compact:
+			return b, true
+		case log.Input, log.Reply, log.Result:
+			return log.Compact{}, false
+		default:
+		}
+	}
+	return log.Compact{}, false
+}
+
+// remedy gives what may help after the server refused a request for what is
+// in it, or nil. Before anything is lost it tries half of the images and
+// outputs. If it is clear that the size was the reason, the chat is then made
+// shorter without the model. If not, as with a 400 that may be about money,
+// the chat stays as it is and the user decides.
+//
+// It sets the kind of the failure if more is known than the server said.
+func (s *Session) remedy(failure *log.Error) func() {
+	t := s.turn
+	switch window := t.options.Window; ErrorKind(failure.Kind) {
+	case KindTooBig:
+		t.full = true
+	case KindRefused:
+		if window > 0 && t.tokens > window {
+			failure.Kind, t.full = string(KindTooBig), true
+		}
+	default:
+		return nil
+	}
+	tried := t.trial != nil
+	t.trial = nil // refused, so nothing has changed
+	if !tried && t.halvings < maxHalvings {
+		if drop, ok := view.Halve(s.records); ok {
+			t.halvings++
+			t.trial = &log.Shrink{Why: why(failure), Drop: drop, Before: t.bytes}
+			return s.send
+		}
+	}
+	refused := append(slices.Clip(s.records), log.Record{N: int64(len(s.records)) + 1, Body: log.Void{Error: *failure}})
+	if !t.full || t.summary == nil && !s.mayCompact(refused, true) {
+		return nil
+	}
+	if t.summary == nil { // else it was counted when the model was asked
+		t.compactions++
+	}
+	return func() { s.compacted(log.CompactPlain, log.Reply{}) }
+}
+
+// summed takes in the reply to the request for a summary. Any text in it is
+// one, but for the words of a model that refused.
+func (s *Session) summed(reply log.Reply) {
+	t := s.turn
+	if strings.TrimSpace(reply.Text) != "" && reply.Stop != log.StopRefusal {
+		if err := s.keepTrial(); err != nil {
+			s.halt(log.EndFailed, notWritten(err))
+			return
+		}
+		s.compacted(log.CompactModel, reply)
+		return
+	}
+	again := !t.summary.noCalls && t.end == nil
+	void := log.Void{
+		Request: reply.Request, Usage: reply.Usage,
+		Error: log.Error{Kind: string(KindNoSummary), Message: "the model was asked for a summary and wrote none"},
+	}
+	if again {
+		void.Again = time.Now().UTC().Truncate(time.Millisecond)
+	}
+	if err := s.add(void); err != nil {
+		s.halt(log.EndFailed, notWritten(err))
+		return
+	}
+	switch {
+	case t.end != nil:
+		s.finish()
+	case again:
+		t.summary.noCalls = true
+		s.send()
+	default:
+		s.compacted(log.CompactPlain, log.Reply{})
+	}
+}
+
+// keepTrial logs the shrink that was tried, if one was, now that the server
+// took it.
+func (s *Session) keepTrial() error {
+	t := s.turn
+	if t.trial == nil {
+		return nil
+	}
+	shrink := *t.trial
+	shrink.After = t.bytes
+	t.trial = nil
+	return s.add(shrink)
+}
+
+// compacted writes the message that the model goes on from, and goes on. how
+// is log.CompactModel, with the reply that has the summary, or
+// log.CompactPlain.
+func (s *Session) compacted(how string, reply log.Reply) {
+	t := s.turn
+	c := s.anew(how, strings.TrimSpace(reply.Text))
+	c.By, c.How, c.Request, c.Usage = log.CompactByHarness, how, reply.Request, reply.Usage
+	if t.summary != nil {
+		c.By = t.summary.by
+	}
+	c.Before = view.Tokens(s.records)
+	c.After = view.Tokens(append(slices.Clip(s.records), log.Record{N: int64(len(s.records)) + 1, Body: c}))
+	if err := s.add(c); err != nil {
+		s.halt(log.EndFailed, notWritten(err))
+		return
+	}
+	t.summary, t.trial, t.full = nil, nil, false
+	if c.By == log.CompactByUser || t.end != nil {
+		s.halt(log.EndDone, nil)
+		return
+	}
+	s.send()
+}
+
+// why gives the reason of a shrink in the server's shortest words.
+func why(failure *log.Error) string {
+	if failure.Status != 0 {
+		return strconv.Itoa(failure.Status)
+	}
+	return failure.Kind
+}

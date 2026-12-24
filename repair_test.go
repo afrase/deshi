@@ -60,6 +60,7 @@ func TestTheBooksAreClosed(t *testing.T) {
 		"it was too long":      {[]log.Body{asks(log.StopLength)}, "end length"},
 		"a call was too long":  {[]log.Body{asks(log.StopLength, bake)}, "result c1 not run [not run: the reply was cut at its length limit]" + closing},
 		"the window was full":  {[]log.Body{asks(log.StopWindow)}, "end failed too big: the chat has filled the model's window"},
+		"with a call":          {[]log.Body{asks(log.StopWindow, bake)}, "result c1 not run [not run: the reply was cut at its length limit]" + closing},
 		"it was stopped":       {[]log.Body{log.Reply{Cut: true, Text: "Ye"}}, "end interrupted"},
 		"a command ran": {
 			[]log.Body{asks(log.StopToolUse, bake, slice), runs},
@@ -170,12 +171,18 @@ func TestCutAnywhere(t *testing.T) {
 		fake.Reply{fake.Command{Command: server, Wait: 1}, fake.Command{Command: "echo never"}},
 		fake.Reply{fake.Thinking("Yes"), fake.Text("It runs.")},
 		fake.Reply{fake.Text("It ended.")},
+		fake.HTTPError{Status: 413, Body: "too large"}, fake.Reply{fake.Thinking("Hm"), fake.Text("Smaller.")},
+		fake.Reply{fake.Text("The user starts servers.")},
 	)
 	c := b.create()
 	c.say("Start the server")
 	c.ends(1)
 	b.touch("stop")
 	c.ends(2)
+	c.say("And now?")
+	c.ends(3)
+	c.compact("", false)
+	c.ends(4)
 	c.closeAndCompare()
 	path := filepath.Join(c.dir, "log.jsonl")
 	whole, err := os.ReadFile(path)

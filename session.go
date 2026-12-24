@@ -132,8 +132,8 @@ func (s *Session) Send(ctx context.Context, p Prompt) error {
 
 // Continue starts a turn without a new message, after one that failed, was
 // stopped or was cut off. The model gets the chat as it is, and only if it
-// had the last word a note that it should go on. The errors are those of
-// Send.
+// had the last word a note that it should go on. If that turn was to make the
+// chat shorter, it is begun again. The errors are those of Send.
 func (s *Session) Continue(ctx context.Context) error {
 	return s.ask(ctx, func() error {
 		if s.turn != nil {
@@ -143,6 +143,9 @@ func (s *Session) Continue(ctx context.Context) error {
 			return err
 		}
 		defer s.unload()
+		if hint, ok := cutShort(s.records); ok {
+			return s.compactNow(hint, false)
+		}
 		answered, err := view.Answered(s.records)
 		if err != nil {
 			return err

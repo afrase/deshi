@@ -73,7 +73,8 @@ const (
 	KindCertificate = ErrorKind(api.Certificate) // the server's certificate is bad
 
 	KindNotWritten  ErrorKind = "not written" // the chat could not be written to the disk
-	KindInterrupted ErrorKind = "interrupted" // the program ended before the reply did
+	KindInterrupted ErrorKind = "interrupted" // the program or the turn ended before the reply did
+	KindNoSummary   ErrorKind = "no summary"  // the model was asked for one and wrote none
 	KindInternal    ErrorKind = "internal"    // a fault in this program
 )
 

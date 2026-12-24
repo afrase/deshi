@@ -343,6 +343,9 @@ func (p *player) shrink() string {
 		default:
 		}
 	}
+	if p.chance(50) {
+		drop, _ = view.Halve(p.records)
+	}
 	body := log.Shrink{Why: "413", Drop: drop, Before: 2, After: 1}
 	request := p.add(log.Request{Bytes: 1, For: log.ForTurn}).N
 	trial := append(slices.Clip(p.records), log.Record{N: request + 1, Body: body})

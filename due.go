@@ -92,12 +92,8 @@ func endedNote(c log.Command, e log.Ended) string {
 		left = " It left processes running."
 	}
 	return view.Note("command ended", [][2]string{{"call", e.Call}}, fmt.Sprintf(`%s, process %d: %s%s%s.%s Output: %q`,
-		brief(c.Command), c.PID, how, after, reason, left, shown(c.Out)))
+		brief(c.Command), c.PID, how, after, reason, left, view.Shown(c.Out)))
 }
-
-// shown is a file of the chat as the model is told of it. Each command has
-// the variable, and it stays right in a copy of the chat.
-func shown(file string) string { return "$DESHI_CHAT/" + file }
 
 // brief is the start of a command, in one line.
 func brief(command string) string {
@@ -130,12 +126,17 @@ const maxOwnTurns = 20
 
 // mayWake says whether the harness may start a turn: the last one ended as
 // done, nothing was rewound since, and it didn't start too many in a row.
+//
+// A turn that only made the chat shorter doesn't count: after a Stop the chat
+// is as quiet as before.
 func mayWake(records []log.Record) bool {
 	done, own := false, 0
+	compacting := false
 	for _, r := range view.Path(records) {
 		switch b := r.Body.(type) {
 		case log.Turn:
-			done = false
+			compacting = b.Cause == causeCompact
+			done = done && compacting
 			switch b.Cause {
 			case "":
 				own = 0
@@ -149,7 +150,7 @@ func mayWake(records []log.Record) bool {
 		case log.Rewind:
 			done = false
 		case log.End:
-			done = b.How == log.EndDone
+			done = b.How == log.EndDone && (done || !compacting)
 		default:
 		}
 	}
