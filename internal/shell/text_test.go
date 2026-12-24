@@ -193,3 +193,20 @@ func TestCutAnything(t *testing.T) {
 		}
 	}
 }
+
+func TestCut(t *testing.T) {
+	long := strings.Repeat("x", 3000)
+	if got := Cut(long+"\ny", shown, 3002); got != long+"\ny" {
+		t.Errorf("what fits was cut to %q", got)
+	}
+	for _, limit := range []int{-10, 0, 50, 200, 2000} {
+		text := "first\n" + long + "\n" + long + "\nlast"
+		got := Cut(text, shown, limit)
+		if len(got) > max(limit, 120) || !strings.Contains(got, "bytes left out. All of it is in \""+shown+"\"") {
+			t.Errorf("at %d it was cut to %q", limit, got)
+		}
+		if limit >= 200 && (!strings.HasPrefix(got, "first\n") || !strings.HasSuffix(got, "last")) {
+			t.Errorf("at %d its ends are gone: %q", limit, got)
+		}
+	}
+}

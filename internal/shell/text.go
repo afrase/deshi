@@ -125,19 +125,29 @@ type cutter struct {
 	line  int // the most bytes of one line
 }
 
-// cutFile gives at most limit bytes of the file: all of it, or half from its
-// start and half from its end.
+// Cut gives a text as it is or, if it has more than limit bytes, its start and
+// its end with a line between them that says that all of it is in shown.
+func Cut(text, shown string, limit int) string {
+	return cutter{shown: shown, line: limit}.middle([]byte(text), nil, int64(len(text)), limit)
+}
+
+// cutFile is Cut for a file. It cuts long lines in any case.
 func cutFile(path, shown string, limit int) (string, error) {
 	head, tail, size, err := readEnds(path)
 	if err != nil {
 		return "", err
 	}
+	return cutter{shown: shown, line: maxLine}.middle(head, tail, size, limit), nil
+}
+
+// middle cuts what has size bytes. head is all of it, or tail is its end.
+func (c cutter) middle(head, tail []byte, size int64, limit int) string {
 	whole := int64(len(head)) == size
 
-	cut := cutter{shown: shown, line: maxLine}
+	cut := c
 	if whole {
 		if text, used := cut.fromStart(head, limit, true); used == len(head) {
-			return text, nil
+			return text
 		}
 	}
 
@@ -149,7 +159,7 @@ func cutFile(path, shown string, limit int) (string, error) {
 	}
 	rest, usedRest := cut.fromEnd(tail, half, whole)
 
-	return first + cut.mark(size-int64(usedFirst)-int64(usedRest)) + "\n" + rest, nil
+	return first + cut.mark(size-int64(usedFirst)-int64(usedRest)) + "\n" + rest
 }
 
 // readEnds reads a small file whole into head, and of a large one the two
