@@ -2,6 +2,7 @@ package view
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -84,6 +85,9 @@ func replyWords(r Reply) []string {
 	}
 	for _, c := range r.Calls {
 		word := c.ID + ":" + c.Command
+		if c.Wait > 0 {
+			word += fmt.Sprintf("(wait %d)", c.Wait)
+		}
 		if c.Bad {
 			word += "(bad)"
 		}
@@ -100,6 +104,10 @@ func TestBuild(t *testing.T) {
 	refused := ask("No", "c1", "x1")
 	refused.Stop = log.StopRefusal
 	cut := log.Reply{By: by(baker), Cut: true, Text: "Half a"}
+	elsewhere, otherAPI := baker, baker
+	elsewhere.URL, otherAPI.API = "http://shed.example", "chat"
+	waits := ask("Yes", "c1", "x1")
+	waits.Calls[0].Wait = 5
 	bad := ask("Try", "c1", "x1")
 	bad.Calls[0] = log.Call{Call: "c1", ID: "x1", Bad: `{"comm`}
 
@@ -139,6 +147,18 @@ func TestBuild(t *testing.T) {
 		"another model gets the plain version, with our ids": {
 			[]log.Body{say("Bake"), ask("Yes", "c1", "x/1!"), done("c1"), answer("Baked"), gardener, say("Plant")},
 			"user: [Bake]\nmodel: [Yes] c1:do c1\nuser: c1=c1 done\nmodel: [Baked]\nuser: [Plant]",
+		},
+		"so does the same model at another address": {
+			[]log.Body{say("Bake"), answer("Baked"), elsewhere, say("Slice")},
+			"user: [Bake]\nmodel: [Baked]\nuser: [Slice]",
+		},
+		"and by another API": {
+			[]log.Body{say("Bake"), answer("Baked"), otherAPI, say("Slice")},
+			"user: [Bake]\nmodel: [Baked]\nuser: [Slice]",
+		},
+		"a call keeps its wait": {
+			[]log.Body{say("Bake"), waits, done("c1"), gardener},
+			"user: [Bake]\nmodel: [Yes] c1:do c1(wait 5)\nuser: c1=c1 done",
 		},
 		"and the first one its own again": {
 			[]log.Body{
