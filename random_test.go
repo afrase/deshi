@@ -129,7 +129,9 @@ func (p *player) act() {
 		p.compact()
 	case n < 93:
 		p.pick()
-	case n < 97 && len(p.running) > 0:
+	case n < 95:
+		p.fork()
+	case n < 98 && len(p.running) > 0:
 		p.add(log.Ended{Call: p.running[0], How: log.HowEnded, Exit: new(1)})
 		p.running = p.running[1:]
 	default:
@@ -376,8 +378,8 @@ func (p *player) upcoming(records []log.Record) []string {
 		log.Record{N: n + 1, Body: p.options}, log.Record{N: n + 2, Body: log.Input{Text: "And now?"}})))
 }
 
-// rewind goes back to any point of the path where no command waits.
-func (p *player) rewind() {
+// point gives any place on the path where no command waits.
+func (p *player) point() int {
 	var points []int
 	open := 0
 	for i, r := range p.path {
@@ -392,11 +394,41 @@ func (p *player) rewind() {
 			points = append(points, i)
 		}
 	}
-	i := points[p.rng.IntN(len(points))]
+	return points[p.rng.IntN(len(points))]
+}
+
+func (p *player) rewind() {
+	i := p.point()
 	to := p.path[i].N
 	p.goBack(log.Rewind{To: to}, p.path[:i+1])
 	if got, want := p.upcoming(p.records), p.upcoming(p.records[:to]); !slices.Equal(got, want) {
 		p.t.Fatalf("after a rewind to %d\ngot  %q\nwant %q", to, got, want)
+	}
+}
+
+// fork copies the chat up to any point. What was asked there next is asked in
+// the copy with the same bytes.
+func (p *player) fork() {
+	p.t.Helper()
+	to := p.path[p.point()].N
+	first, _ := p.records[0].Body.(log.Session)
+	first.From, first.First = &log.From{ID: first.ID, At: to}, &log.First{ID: first.ID, Folder: first.Folder}
+	dir, err := log.Fork(p.t.Context(), p.log.Dir(), to, first, p.options)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	l, records, err := log.Open(dir)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if err := l.Close(); err != nil {
+		p.t.Fatal(err)
+	}
+	if got, want := p.upcoming(records), p.upcoming(p.records[:to]); !slices.Equal(got, want) {
+		p.t.Fatalf("in a fork at %d\ngot  %q\nwant %q", to, got, want)
+	}
+	if b := openBooks(records); !b.closed() {
+		p.t.Fatalf("in a fork at %d these are open: %+v", to, b)
 	}
 }
 

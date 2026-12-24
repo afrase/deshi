@@ -78,6 +78,7 @@ const (
 	KindNotWritten  ErrorKind = "not written" // the chat could not be written to the disk
 	KindInterrupted ErrorKind = "interrupted" // the program or the turn ended before the reply did
 	KindNoSummary   ErrorKind = "no summary"  // the model was asked for one and wrote none
+	KindNoAnswer    ErrorKind = "no answer"   // the model was asked a question and gave no answer
 	KindInternal    ErrorKind = "internal"    // a fault in this program
 )
 
