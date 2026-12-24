@@ -125,7 +125,8 @@ func Open(dir string) (*Log, []Record, error) {
 	l := &Log{dir: dir, f: f, lines: lines}
 	switch {
 	case len(records) > 0 && versionOf(records[0]) > Version:
-		// This comes first: a newer format may well look broken from here.
+		// This comes first: a newer format may well look broken from here,
+		// also in the rest of its first line.
 		l.readOnly = fmt.Errorf("a newer version wrote it (format %d, this one knows %d)", versionOf(records[0]), Version)
 	case isBroken:
 		l.readOnly = broken

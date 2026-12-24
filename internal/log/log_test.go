@@ -197,6 +197,27 @@ func TestNewerVersionIsOnlyRead(t *testing.T) {
 	}
 }
 
+// The first line of a later format may not fit at all. What fits is enough
+// to say so and to list the chat.
+func TestNewerVersionWithAnotherFirstLine(t *testing.T) {
+	root := t.TempDir()
+	dir, records := newChat(t, root)
+	_, rest, _ := bytes.Cut(readFile(t, dir), []byte("\n"))
+	first := `{"n":1,"t":"2026-12-24T12:00:00Z","k":"session","tool":[],"system":[{"text":"You garden."}],"v":2,"id":"a","folder":"/src/garden"}`
+	writeFile(t, dir, append([]byte(first+"\n"), rest...))
+	l, read := open(t, dir)
+	if err := l.ReadOnly(); err == nil || !strings.Contains(err.Error(), "newer version") {
+		t.Errorf("the reason is %v", err)
+	}
+	if len(read) != 10 || !reflect.DeepEqual(read[1:], records[1:]) {
+		t.Errorf("read %+v", read)
+	}
+	infos, err := List(root, "/src/garden")
+	if err != nil || len(infos) != 1 || infos[0].ID != "a" {
+		t.Errorf("listed as %+v, %v", infos, err)
+	}
+}
+
 func TestUnknownKindIsKept(t *testing.T) {
 	dir, _ := newChat(t, t.TempDir())
 	data := append(readFile(t, dir), `{"n":11,"t":"2026-12-24T12:00:00Z","k":"weather","rain":true}`+"\n"...)

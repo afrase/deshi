@@ -32,6 +32,8 @@ var bodies = map[string]func([]byte) (Body, error){
 	End{}.kind():     decodeBody[End],
 }
 
+// decodeBody gives the fields that fit also beside an error about one that
+// doesn't.
 func decodeBody[T Body](line []byte) (Body, error) {
 	var b T
 	err := json.Unmarshal(line, &b)
@@ -80,7 +82,10 @@ func decode(line []byte, n int64) (Record, error) {
 	r := Record{N: h.N, Time: h.Time, Body: Unknown{h.Kind}}
 	if decode, ok := bodies[h.Kind]; ok {
 		body, err := decode(line)
-		if err != nil {
+		// The first line of a newer format may have fields of other types.
+		// The rest of it still says which chat this is, and its version why
+		// it can only be read.
+		if s, ok := body.(Session); err != nil && (!ok || s.V <= Version) {
 			return Record{}, err
 		}
 		r.Body = body
