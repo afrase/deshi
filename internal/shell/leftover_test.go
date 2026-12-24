@@ -35,7 +35,7 @@ func TestLeftover(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := leftover(tt.all, 100, began, func(pid int) bool { return pid == tt.marked }); len(got) != tt.want {
+			if got := leftover(tt.all, 100, began, func(p process) bool { return p.pid == tt.marked }); len(got) != tt.want {
 				t.Errorf("found %+v, want %d", got, tt.want)
 			}
 		})
@@ -67,7 +67,6 @@ func TestCrashHelper(t *testing.T) {
 }
 
 func TestStopLeftover(t *testing.T) {
-	setVar(t, &grace, 500*time.Millisecond)
 	// Not a sleep: macOS doesn't tell the environment of its own programs.
 	serve := serveEnv + "=1 '" + os.Args[0] + "' -test.run='^TestCrashHelper$' &"
 	for name, command := range map[string]string{
