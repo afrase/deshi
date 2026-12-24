@@ -116,9 +116,15 @@ func TestStopGivesUpWithItsContext(t *testing.T) {
 	c := b.create()
 	c.say("Start it")
 	c.wait("output", func(events []Event) bool { return count[Output](events, nil) > 0 })
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	if err := c.Stop(ctx); !errors.Is(err, context.DeadlineExceeded) {
+	answer := make(chan error, 1)
+	go func() { answer <- c.Stop(ctx) }()
+	for begun := false; !begun; { // the command goes on for two more seconds
+		c.do(func() { begun = c.turn == nil || c.turn.end != nil })
+	}
+	cancel()
+	if err := <-answer; !errors.Is(err, context.Canceled) {
 		t.Errorf("got %v", err)
 	}
 	if end := c.ends(1); end.How != "stopped" {
