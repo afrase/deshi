@@ -157,7 +157,7 @@ type Reply struct {
 	Request  int64  `json:"request"`
 	By       By     `json:"by"`
 	Stop     string `json:"stop,omitempty"`
-	Cut      bool   `json:"cut,omitempty"` // the user stopped it
+	Cut      bool   `json:"cut,omitempty"` // it was stopped
 	Text     string `json:"text"`
 	Thinking string `json:"thinking,omitempty"` // for people; what goes back is in Raw
 	Calls    []Call `json:"calls,omitempty"`
@@ -218,12 +218,15 @@ type Result struct {
 	Text  string `json:"text"`
 }
 
-// Ended is the later end of a command, or of what it left behind.
+// Ended is the later end of a command, or of what it left behind. A command
+// with Left gets a second one when that is gone too.
 type Ended struct {
-	Call string `json:"call"`
-	How  string `json:"how"`
-	Exit *int   `json:"exit,omitempty"`
-	Took int64  `json:"ms,omitempty"`
+	Call   string `json:"call"`
+	How    string `json:"how"`
+	Exit   *int   `json:"exit,omitempty"`
+	Took   int64  `json:"ms,omitempty"`
+	Left   bool   `json:"left,omitempty"`   // it left processes behind
+	Reason string `json:"reason,omitempty"` // why it was stopped, if not by the user
 }
 
 // Shrink takes old images and outputs out of what the model is sent, and

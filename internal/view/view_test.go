@@ -308,6 +308,7 @@ func TestHistory(t *testing.T) {
 		"with what a command left behind":  {from(left("c1"), log.Rewind{To: 2}), []int64{1, 2, 7, 5, 6}},
 		"and its later end":                {from(running("c1"), log.Rewind{To: 2}, end("c1")), []int64{1, 2, 7, 5, 6, 8}},
 		"not with one that had ended":      {from(running("c1"), end("c1"), log.Rewind{To: 2}), []int64{1, 2, 8}},
+		"but with what that one left":      {from(running("c1"), log.Ended{Call: "c1", Left: true}, log.Rewind{To: 2}), []int64{1, 2, 8, 5, 6, 7}},
 		"nor with an end without a start":  {from(done("c1"), log.Rewind{To: 2}, end("c1")), []int64{1, 2, 7}},
 		"with an end that was cut":         {from(running("c1"), say("On"), end("c1"), log.Rewind{To: 6}), []int64{1, 2, 3, 4, 5, 6, 8, 9}},
 		"with the pick that was cut":       {from(done("c1"), gardener, baker, log.Rewind{To: 2}), []int64{1, 2, 8, 9}},

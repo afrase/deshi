@@ -44,17 +44,28 @@ func History(records []log.Record) []log.Record {
 			extra = append(extra, *c.end)
 		}
 	}
+	started := map[string]bool{}
 	all := slices.Concat(path, extra)
 	slices.SortFunc(all, func(a, b log.Record) int { return cmp.Compare(a.N, b.N) })
 
 	var history []log.Record
 	for _, r := range all {
-		if e, ok := r.Body.(log.Ended); ok && !shown[e.Call] {
-			continue // its command was cut
+		switch b := r.Body.(type) {
+		case log.Command:
+			started[b.Call] = true
+		case log.Ended:
+			if !started[b.Call] {
+				continue // its command was cut, or comes below
+			}
+		default:
 		}
 		history = append(history, r)
 		for _, c := range revived[r.N] {
+			started[c.call] = true
 			history = append(history, *c.start, *c.result)
+			if c.end != nil && c.end.N < r.N {
+				history = append(history, *c.end)
+			}
 		}
 	}
 	return history
@@ -71,8 +82,12 @@ type command struct {
 // outlived says whether the command, started before the rewind n, still
 // ran then, itself or what it left behind.
 func (c *command) outlived(n int64) bool {
-	if c.foreign || c.result == nil || c.start.N > n || c.end != nil && c.end.N < n {
+	if c.foreign || c.result == nil || c.start.N > n {
 		return false
+	}
+	if c.end != nil && c.end.N < n {
+		e, ok := c.end.Body.(log.Ended)
+		return ok && e.Left
 	}
 	r, ok := c.result.Body.(log.Result)
 	return ok && (r.How == log.HowRunning || r.Left)
