@@ -1,0 +1,102 @@
+// Package keys keeps keys where the system keeps the user's passwords: in
+// the keychain on macOS, and in the Secret Service (gnome-keyring,
+// KeePassXC) on Linux. Any program that runs as the user can read them
+// there.
+//
+// No key is ever in an error or in an argument of a program.
+package keys
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+var (
+	// ErrNotFound means that the store has no such key.
+	ErrNotFound = errors.New("no key is stored")
+	// ErrLocked means that the store wants the user's password first.
+	ErrLocked = errors.New(lockedText)
+)
+
+// limit is the longest that one call may take.
+var limit = longest
+
+// Store is the system's store. It remembers the keys it has read, so the
+// system is asked for each one once. It may be used by many at a time.
+type Store struct {
+	service string            // what the items are kept under
+	turn    chan struct{}     // holds a token while a call runs
+	known   map[string][]byte // by account
+}
+
+// New gives the store with this program's keys.
+func New() *Store { return open("deshi") }
+
+func open(service string) *Store {
+	return &Store{service: service, turn: make(chan struct{}, 1), known: map[string][]byte{}}
+}
+
+// Get reads the key of an account, or gives ErrNotFound.
+func (s *Store) Get(ctx context.Context, account string) (key []byte, err error) {
+	err = s.call(ctx, func(ctx context.Context) error {
+		if s.known[account] == nil {
+			read, err := get(ctx, s.service, account)
+			if err != nil {
+				return err
+			}
+			s.known[account] = read
+		}
+		key = bytes.Clone(s.known[account])
+		return nil
+	})
+	return key, err
+}
+
+// Set keeps a key for an account, in place of the one before.
+func (s *Store) Set(ctx context.Context, account string, key []byte) error {
+	return s.call(ctx, func(ctx context.Context) error {
+		delete(s.known, account)
+		if err := set(ctx, s.service, account, key); err != nil {
+			return err
+		}
+		s.known[account] = bytes.Clone(key)
+		return nil
+	})
+}
+
+// Delete removes the key of an account. That there is none is no error.
+func (s *Store) Delete(ctx context.Context, account string) error {
+	return s.call(ctx, func(ctx context.Context) error {
+		delete(s.known, account)
+		if err := remove(ctx, s.service, account); !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		return nil
+	})
+}
+
+// call does one thing at a time with the system's store, so that ten chats
+// don't make it ask for the same password ten times.
+func (s *Store) call(ctx context.Context, do func(context.Context) error) error {
+	select {
+	case s.turn <- struct{}{}:
+		defer func() { <-s.turn }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	within, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	err := do(within)
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case within.Err() != nil:
+		return fmt.Errorf("the %s gave no answer in %s", storeName, limit.Round(time.Second))
+	}
+	return err
+}
