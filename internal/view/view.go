@@ -99,31 +99,50 @@ func Answered(records []log.Record) (bool, error) {
 }
 
 func messages(records []log.Record) ([]Message, error) {
+	b, err := build(records)
+	return b.messages, err
+}
+
+// build goes through what the model is sent. Beside an error the builder has
+// all up to there.
+func build(records []log.Record) (*builder, error) {
+	path := sent(records)
+	b := &builder{by: pickedBy(records), open: map[string]string{}, skipped: map[string]bool{}}
+	b.dropped, b.shrunk = drops(path)
+	for _, r := range path {
+		if err := b.add(r); err != nil {
+			return b, fmt.Errorf("record %d: %w", r.N, err)
+		}
+	}
+	err := b.answered()
+	return b, err
+}
+
+// sent gives the part of the path that the model is sent: from the last
+// compaction on.
+func sent(records []log.Record) []log.Record {
 	path := Path(records)
 	for i, r := range slices.Backward(path) {
 		if _, ok := r.Body.(log.Compact); ok {
-			path = path[i:]
-			break
+			return path[i:]
 		}
 	}
-	b := builder{dropped: map[place]string{}, open: map[string]string{}, skipped: map[string]bool{}}
-	if _, o, ok := picked(records); ok {
-		b.by = log.By{o.API, o.URL, o.Model}
-	}
+	return path
+}
+
+// drops gives what was taken out, with what stands there instead, and the
+// place of the last shrink, 0 for none.
+func drops(path []log.Record) (dropped map[place]string, last int64) {
+	dropped = map[place]string{}
 	for _, r := range path {
 		if s, ok := r.Body.(log.Shrink); ok {
-			b.shrunk = r.N
+			last = r.N
 			for _, d := range s.Drop {
-				b.dropped[placeOf(d)] = d.Text
+				dropped[placeOf(d)] = d.Text
 			}
 		}
 	}
-	for _, r := range path {
-		if err := b.add(r); err != nil {
-			return nil, fmt.Errorf("record %d: %w", r.N, err)
-		}
-	}
-	return b.messages, b.answered()
+	return dropped, last
 }
 
 // Path gives the records that count now, oldest first: from the last one
@@ -162,6 +181,12 @@ func picked(records []log.Record) (log.Record, log.Options, bool) {
 	return log.Record{}, log.Options{}, false
 }
 
+// pickedBy names who will answer the next request.
+func pickedBy(records []log.Record) log.By {
+	_, o, _ := picked(records)
+	return log.By{o.API, o.URL, o.Model}
+}
+
 // place is something a shrink can drop: image i of the record n, or its
 // text if i is -1.
 type place struct {
@@ -183,6 +208,7 @@ type builder struct {
 	messages []Message
 	open     map[string]string // our id of each call without a result: the id it is sent with
 	skipped  map[string]bool   // calls of replies that are left out
+	size     size
 }
 
 func (b *builder) add(r log.Record) error {
@@ -234,6 +260,7 @@ func (b *builder) say(parts ...Part) {
 	if len(parts) > 0 {
 		m := b.user()
 		m.Parts = append(m.Parts, parts...)
+		b.size.parts(parts)
 	}
 }
 
@@ -267,6 +294,9 @@ func (b *builder) reply(n int64, r log.Reply) error {
 		out.Calls = append(out.Calls, Call{ID: id, Command: c.Command, Wait: c.Wait, Bad: c.Bad != ""})
 	}
 	b.messages = append(b.messages, Message{Reply: out})
+	if out.Raw == nil || out.NoReasoning || !b.size.counted(r.Usage) {
+		b.size.reply(*out)
+	}
 	return nil
 }
 
@@ -285,6 +315,7 @@ func (b *builder) result(n int64, r log.Result) error {
 	}
 	m := b.user()
 	m.Results = append(m.Results, Result{ID: id, Text: text})
+	b.size.bytes += int64(len(text))
 	return nil
 }
 
