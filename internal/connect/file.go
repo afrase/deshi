@@ -57,11 +57,6 @@ type entryFields struct {
 	Limits    map[string]json.RawMessage `json:"limits,omitempty"`
 }
 
-type limitsFields struct {
-	Window int64 `json:"window,omitempty"`
-	Output int64 `json:"output,omitempty"`
-}
-
 func (f *file) find(name string) (int, error) {
 	i := slices.IndexFunc(f.entries, func(e entry) bool { return e.Name == name })
 	if i < 0 {
@@ -80,14 +75,14 @@ func (e *entry) connection() (Connection, error) {
 		c.Silence, err = time.ParseDuration(e.Silence)
 	}
 	for id, raw := range e.Limits {
-		var l limitsFields
+		var l Limits
 		if err == nil {
 			err = json.Unmarshal(raw, &l)
 		}
 		if c.Limits == nil {
 			c.Limits = map[string]Limits{}
 		}
-		c.Limits[id] = Limits(l)
+		c.Limits[id] = l
 	}
 	if err == nil {
 		err = c.check()
@@ -111,7 +106,7 @@ func (e *entry) set(c Connection) error {
 		fields.Silence = c.Silence.String()
 	}
 	for id, l := range c.Limits {
-		raw, err := merge(e.Limits[id], limitsFields(l))
+		raw, err := merge(e.Limits[id], l)
 		if err != nil {
 			return err
 		}

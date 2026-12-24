@@ -39,7 +39,10 @@ type Connection struct {
 }
 
 // Limits are what is known of a model's size, in tokens. 0 is unknown.
-type Limits struct{ Window, Output int64 }
+type Limits struct {
+	Window int64 `json:"window,omitempty"`
+	Output int64 `json:"output,omitempty"`
+}
 
 // Model is a model that a connection has.
 type Model struct {
