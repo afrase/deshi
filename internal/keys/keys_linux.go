@@ -50,7 +50,7 @@ type keyring struct {
 	session    dbus.ObjectPath
 }
 
-func get(ctx context.Context, service, account string) ([]byte, error) {
+func systemGet(ctx context.Context, service, account string) ([]byte, error) {
 	k, err := connect(ctx)
 	if err != nil {
 		return nil, err
@@ -68,7 +68,7 @@ func get(ctx context.Context, service, account string) ([]byte, error) {
 	return s.Value, err
 }
 
-func set(ctx context.Context, service, account string, key []byte) error {
+func systemSet(ctx context.Context, service, account string, key []byte) error {
 	k, err := connect(ctx)
 	if err != nil {
 		return err
@@ -87,7 +87,7 @@ func set(ctx context.Context, service, account string, key []byte) error {
 	return k.ask(ctx, prompt)
 }
 
-func remove(ctx context.Context, service, account string) error {
+func systemRemove(ctx context.Context, service, account string) error {
 	k, err := connect(ctx)
 	if err != nil {
 		return err

@@ -24,6 +24,13 @@ var (
 // limit is the longest that one call may take.
 var limit = longest
 
+// The system's store, each call once. Changed by InMemory only.
+var (
+	get    = systemGet
+	set    = systemSet
+	remove = systemRemove
+)
+
 // Store is the system's store. It remembers the keys it has read, so the
 // system is asked for each one once. It may be used by many at a time.
 type Store struct {

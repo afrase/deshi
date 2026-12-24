@@ -38,7 +38,7 @@ const encoded = "base64:"
 // would run the rest of a longer one as another command.
 const maxLine = 4095
 
-func get(ctx context.Context, service, account string) ([]byte, error) {
+func systemGet(ctx context.Context, service, account string) ([]byte, error) {
 	if err := usable(ctx); err != nil {
 		return nil, err
 	}
@@ -58,8 +58,8 @@ func find(ctx context.Context, service, account string) ([]byte, error) {
 	return key, nil
 }
 
-// set reads the key back, because the tool can fail and still exit 0.
-func set(ctx context.Context, service, account string, key []byte) error {
+// systemSet reads the key back, because the tool can fail and still exit 0.
+func systemSet(ctx context.Context, service, account string, key []byte) error {
 	if err := usable(ctx); err != nil {
 		return err
 	}
@@ -81,8 +81,8 @@ func set(ctx context.Context, service, account string, key []byte) error {
 	return nil
 }
 
-// remove works on a locked keychain too.
-func remove(ctx context.Context, service, account string) error {
+// systemRemove works on a locked keychain too.
+func systemRemove(ctx context.Context, service, account string) error {
 	_, err := security(ctx, nil, "delete-generic-password", "-s", service, "-a", account)
 	return err
 }
