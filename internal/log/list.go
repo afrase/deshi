@@ -13,7 +13,7 @@ import (
 // Info is what a list of chats shows.
 type Info struct {
 	ID, Folder       string
-	Title            string // the start of the first message
+	Title            string // the start of the first message, as far as readInfo looks
 	Created, Updated time.Time
 	From             string // the chat it was forked from
 }
@@ -47,7 +47,9 @@ func List(root, folder string) ([]Info, error) {
 	return infos, nil
 }
 
-// readInfo reads only as far as the first message.
+// readInfo reads only as far as the first whole reply. So a first message
+// that was stopped and taken back gives the title to the next one, but one
+// that is taken back later keeps it.
 func readInfo(path string) (Info, bool) {
 	f, err := os.Open(path) //nolint:gosec // a chat in the folder that was given
 	if err != nil {
@@ -71,16 +73,27 @@ func readInfo(path string) (Info, bool) {
 	if s.From != nil {
 		info.From = s.From.ID
 	}
-	for info.Title == "" {
+	titles := []string{"", ""} // after each record; the place 0 is none
+	for {
 		r, err := lines.next()
 		if err != nil {
-			break // what is known so far is enough for a list
+			return info, true // what is known so far is enough for a list
 		}
-		if in, ok := r.Body.(Input); ok {
-			info.Title = title(in.Text)
+		switch b := r.Body.(type) {
+		case Input:
+			if info.Title == "" {
+				info.Title = title(b.Text)
+			}
+		case Rewind:
+			info.Title = titles[b.To]
+		case Reply:
+			if info.Title != "" && !b.Cut {
+				return info, true
+			}
+		default:
 		}
+		titles = append(titles, info.Title)
 	}
-	return info, true
 }
 
 func title(text string) string {
