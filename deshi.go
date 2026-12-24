@@ -52,7 +52,12 @@ type Harness struct {
 	closed bool
 }
 
-// New makes a harness. It touches nothing yet.
+// halfDoneAge is how old the half of a fork is when nobody can be at work on
+// it any more.
+const halfDoneAge = 24 * time.Hour
+
+// New makes a harness. Of the home folder it touches only what a crash left
+// there long ago.
 func New(c Config) (*Harness, error) {
 	if !filepath.IsAbs(c.Home) {
 		return nil, fmt.Errorf("the home folder %q is not an absolute path", c.Home)
@@ -66,7 +71,11 @@ func New(c Config) (*Harness, error) {
 	if c.HTTP == nil {
 		c.HTTP = api.NewClient()
 	}
-	return &Harness{config: c, connections: connect.New(c.Home, keys.New()), clock: realClock, open: map[string]*Session{}}, nil
+	h := &Harness{config: c, connections: connect.New(c.Home, keys.New()), clock: realClock, open: map[string]*Session{}}
+	if err := log.RemoveHalfDone(h.sessions(), halfDoneAge); err != nil {
+		c.Log.Warn("what a crash left of a fork could not be removed", "error", err)
+	}
+	return h, nil
 }
 
 // Info is what a list shows of a chat.
@@ -85,15 +94,9 @@ func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Sessio
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	folder = filepath.Clean(folder)
-	info, err := os.Stat(folder)
-	switch {
-	case !filepath.IsAbs(folder):
-		return nil, fmt.Errorf("the folder %q is not an absolute path", folder)
-	case err != nil:
+	folder, err := checkFolder(folder)
+	if err != nil {
 		return nil, err
-	case !info.IsDir():
-		return nil, fmt.Errorf("%s is not a folder", folder)
 	}
 	var picked log.Options
 	if o != (Options{}) {
@@ -123,6 +126,21 @@ func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Sessio
 	return h.begin(l.Dir(), records), nil
 }
 
+// checkFolder gives the shortest form of a folder that commands can run in.
+func checkFolder(folder string) (string, error) {
+	folder = filepath.Clean(folder)
+	info, err := os.Stat(folder)
+	switch {
+	case !filepath.IsAbs(folder):
+		return "", fmt.Errorf("the folder %q is not an absolute path", folder)
+	case err != nil:
+		return "", err
+	case !info.IsDir():
+		return "", fmt.Errorf("%s is not a folder", folder)
+	}
+	return folder, nil
+}
+
 var idForm = regexp.MustCompile(`^\d{8}-\d{6}-[a-z0-9]{4}$`)
 
 // dir is the folder of the chat with that id. Nothing else gets a path, since
@@ -144,7 +162,14 @@ func (h *Harness) dir(id string) (string, error) {
 // If the program that worked in it last has crashed, Open ends what that one
 // left running and writes the end of its turn. It starts nothing.
 func (h *Harness) Open(ctx context.Context, id string) (*Session, error) {
-	s, records, err := h.reopen(ctx, id)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	dir, err := h.dir(id)
+	if err != nil {
+		return nil, err
+	}
+	s, records, err := h.reopen(dir)
 	if err != nil || openBooks(records).closed() {
 		return s, err
 	}
@@ -160,18 +185,13 @@ func (h *Harness) Open(ctx context.Context, id string) (*Session, error) {
 	return s, nil
 }
 
-func (h *Harness) reopen(ctx context.Context, id string) (*Session, []log.Record, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
+// reopen runs a session of the chat in dir as it is.
+func (h *Harness) reopen(dir string) (*Session, []log.Record, error) {
+	id := filepath.Base(dir)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
 		return nil, nil, ErrClosed
-	}
-	dir, err := h.dir(id)
-	if err != nil {
-		return nil, nil, err
 	}
 	if h.open[id] != nil {
 		return nil, nil, fmt.Errorf("the chat %s is open already", id)

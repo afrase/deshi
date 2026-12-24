@@ -183,7 +183,24 @@ func TestCutAnywhere(t *testing.T) {
 	c.ends(3)
 	c.compact("", false)
 	c.ends(4)
-	c.closeAndCompare()
+	c.rewind(find(t, c.history(), says("And now?")))
+	b.server.Add(fake.Reply{fake.Command{Command: "echo oat"}}, fake.Reply{fake.Thinking("So"), fake.Text("Oat.")})
+	c.asks("And here?")
+	fork := c.fork(0, t.TempDir())
+	b.server.Add(fake.Reply{fake.Command{Command: "echo bun"}}, fake.Reply{fake.Thinking("So"), fake.Text("Bun.")})
+	fork.asks("And there?")
+	c.sameWhenReadBack()
+	fork.sameWhenReadBack()
+	b.cutAnywhere(c, 2) // a chat without a model takes no message
+	copied := find(t, fork.events(), func(OptionsChanged) bool { return true }) - 1
+	b.cutAnywhere(fork, copied) // before that there is no fork
+}
+
+// cutAnywhere ends the log of a closed chat in and after each line after the
+// first few, and goes on from there each time.
+func (b *bakery) cutAnywhere(c *chat, first int64) {
+	t := b.t
+	t.Helper()
 	path := filepath.Join(c.dir, "log.jsonl")
 	whole, err := os.ReadFile(path)
 	b.must(err)
@@ -197,7 +214,7 @@ func TestCutAnywhere(t *testing.T) {
 		sizes = append(sizes, at+len(line)-1) // all but its end
 		at += len(line)
 	}
-	for i, size := range sizes[3:] { // a chat without a model takes no message
+	for i, size := range sizes[2*first-1:] {
 		b.must(os.WriteFile(path, whole[:size], 0o600))
 		b.server.Add(fake.Reply{fake.Thinking("Again"), fake.Text("Here.")})
 		s, err := b.Open(t.Context(), c.id)

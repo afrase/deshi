@@ -3,6 +3,7 @@ package deshi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"iter"
 	"sync"
@@ -180,11 +181,24 @@ func (s *Session) History(ctx context.Context) iter.Seq2[Event, error] {
 }
 
 func (s *Session) stands(ctx context.Context) ([]Event, error) {
+	s.live.mu.Lock()
+	n := s.live.n
+	s.live.mu.Unlock()
+	records, err := s.recorded(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return history(records[:min(n, int64(len(records)))]), nil
+}
+
+// recorded reads the log as it is now, also while somebody adds to it. It is
+// for those who only read, outside of the session's goroutine.
+func (s *Session) recorded(ctx context.Context) ([]log.Record, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	s.live.mu.Lock()
-	n, closed := s.live.n, s.live.closed
+	closed := s.live.closed
 	s.live.mu.Unlock()
 	if closed {
 		return nil, ErrClosed
@@ -193,5 +207,8 @@ func (s *Session) stands(ctx context.Context) ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	return history(records[:min(n, int64(len(records)))]), l.Close()
+	if len(records) == 0 {
+		return nil, errors.Join(fmt.Errorf("the chat can't be read: %w", l.ReadOnly()), l.Close())
+	}
+	return records, l.Close()
 }

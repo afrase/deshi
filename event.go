@@ -43,7 +43,7 @@ type Started struct {
 	ID     string `json:"id"`
 	Folder string `json:"folder"`
 	From   string `json:"from,omitempty"` // the chat it was forked from; "" for none
-	At     int64  `json:"at,omitempty"`   // the last event that was copied from there
+	At     int64  `json:"at,omitempty"`   // the last event that was copied from there; a turn or a command that is open there is over here
 }
 
 // OptionsChanged gives the model that is asked from here on.
