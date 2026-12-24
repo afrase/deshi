@@ -1,0 +1,192 @@
+package shell
+
+import (
+	"errors"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+)
+
+// written is a command as it would be with this output.
+func written(t *testing.T, output string) *Command {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "c6.txt")
+	if err := os.WriteFile(path, []byte(output), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return &Command{PID: 4242, spec: Spec{Output: path, Shown: "$DESHI_CHAT/out/c6.txt"}}
+}
+
+func TestLastLine(t *testing.T) {
+	s := time.Second
+	tests := []struct {
+		r    Result
+		want string
+	}{
+		{Result{How: Ended, Took: 3200 * time.Millisecond, Bytes: 5}, "[exit 0, 3.2 s]"},
+		{Result{How: Ended, Took: 100 * time.Millisecond}, "[no output, exit 0, 0.1 s]"},
+		{Result{How: Ended, Took: 12 * s, Exit: 137, Signal: 9}, "[ended by signal 9, exit 137, 12.0 s]"},
+		{
+			Result{How: Running, Took: 120 * s, Groups: []int{4242}},
+			`[still running after 120 s, process 4242. Output goes to "$DESHI_CHAT/out/c6.txt". You get a note when it ends. To stop it: kill -- -4242]`,
+		},
+		{
+			Result{How: Ended, Took: 100 * time.Millisecond, Bytes: 5, Groups: []int{4242}},
+			"[exit 0, 0.1 s. It left processes running. To stop them: kill -- -4242]",
+		},
+		{
+			Result{How: Ended, Took: 100 * time.Millisecond, Bytes: 5, Groups: []int{4242, 4250}},
+			"[exit 0, 0.1 s. It left processes running. To stop them: kill -- -4242 -4250]",
+		},
+		{Result{How: Stopped, Took: 41 * s}, "[stopped by the user after 41 s]"},
+		{Result{How: Stopped, Took: 41 * s, Stuck: []int{4260}}, "[stopped, but process 4260 could not be ended]"},
+		{Result{How: Stopped, Took: 41 * s, Stuck: []int{4260, 4261}}, "[stopped, but processes 4260, 4261 could not be ended]"},
+		{Result{How: Stopped, Took: 41 * s, Reason: "the disk is full"}, "[stopped after 41 s: the disk is full]"},
+		{
+			Result{How: Stopped, Took: 41 * s, Reason: "the disk is full", Stuck: []int{4260}},
+			"[stopped after 41 s: the disk is full, but process 4260 could not be ended]",
+		},
+	}
+	for _, tt := range tests {
+		if got := written(t, "").Text(tt.r, MaxText); got != tt.want {
+			t.Errorf("got  %s\nwant %s", got, tt.want)
+		}
+	}
+
+	if got, want := NotStarted(errors.New("the folder /src/shop is gone")), "[could not start: the folder /src/shop is gone]"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if got, want := NotRunArguments(`{"command": "cat > a.t`), `[not run: the arguments were not valid JSON: {"command": "cat > a.t]`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if got := NotRunArguments("a\nb" + strings.Repeat("é", 500)); len(got) > 300 || strings.Contains(got, "\n") || !utf8.ValidString(got) {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestShortOutput(t *testing.T) {
+	r := Result{How: Ended, Took: time.Second, Bytes: 1}
+	for out, want := range map[string]string{
+		"rye\n": "rye\n[exit 0, 1.0 s]",
+		"rye":   "rye\n[exit 0, 1.0 s]",
+		"\n":    "\n[exit 0, 1.0 s]",
+	} {
+		if got := written(t, out).Text(r, MaxText); got != want {
+			t.Errorf("%q gave %q", out, got)
+		}
+	}
+
+	c := written(t, "")
+	if err := os.Remove(c.spec.Output); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := c.Text(r, MaxText), "[its output can't be read: no such file or directory]\n[exit 0, 1.0 s]"; got != want {
+		t.Errorf("without its file: %q", got)
+	}
+}
+
+var markRE = regexp.MustCompile(`\[\.\.\. ([0-9,]+) bytes left out\. All of it is in "\$DESHI_CHAT/out/c6\.txt" \.\.\.\]`)
+
+// leftOut adds up what the marks in text say.
+func leftOut(t *testing.T, text string) (total, marks int) {
+	t.Helper()
+	for _, m := range markRE.FindAllStringSubmatch(text, -1) {
+		n, err := strconv.Atoi(strings.ReplaceAll(m[1], ",", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += n
+		marks++
+	}
+	return total, marks
+}
+
+func TestCutLines(t *testing.T) {
+	var all strings.Builder
+	for i := range 200_000 {
+		all.WriteString("loaf " + strconv.Itoa(i) + "\n")
+	}
+	for _, output := range []string{all.String(), all.String()[:100_000]} {
+		got, err := cutFile(written(t, output).spec.Output, "$DESHI_CHAT/out/c6.txt", MaxText)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := markRE.FindStringIndex(got)
+		if at == nil {
+			t.Fatal("no mark")
+		}
+		head, tail := got[:at[0]], got[at[1]+1:]
+		// Whole lines, from both ends, and about half from each.
+		if !strings.HasPrefix(output, head) || !strings.HasSuffix(head, "\n") ||
+			!strings.HasSuffix(output, "\n"+tail) || !strings.HasPrefix(tail, "loaf ") && output[len(output)-1] == '\n' {
+			t.Errorf("head ends %q, tail begins %q", head[len(head)-20:], tail[:20])
+		}
+		if len(head) < MaxText/2-200 || len(tail) < MaxText/2-200 || len(got) > MaxText {
+			t.Errorf("head %d, tail %d, together %d", len(head), len(tail), len(got))
+		}
+		if n, _ := leftOut(t, got); n != len(output)-len(head)-len(tail) {
+			t.Errorf("says %d left out of %d", n, len(output))
+		}
+	}
+}
+
+func TestLongLine(t *testing.T) {
+	for _, size := range []int{2001, 50_000, 10 << 20} {
+		line := "START" + strings.Repeat("x", size-8) + "END"
+		for _, output := range []string{line, line + "\n", "one\n" + line + "\nthree\n"} {
+			got, err := cutFile(written(t, output).spec.Output, "$DESHI_CHAT/out/c6.txt", MaxText)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got, "START") || !strings.Contains(got, "END") || len(got) > 2*maxLine+200 {
+				t.Errorf("%d: %d bytes: %.100s", size, len(got), got)
+			}
+			if n, marks := leftOut(t, got); marks != 1 || n < size-maxLine || n >= size {
+				t.Errorf("%d: %d marks say %d left out", size, marks, n)
+			}
+		}
+	}
+}
+
+// Whatever a command writes, the text is within its limit, readable, and
+// keeps both ends.
+func TestCutAnything(t *testing.T) {
+	seed := rand.Uint64() //nolint:gosec // sample data
+	t.Logf("seed %d", seed)
+	random := rand.New(rand.NewPCG(seed, 0)) //nolint:gosec // sample data
+	parts := []string{"\x00", "\xff", "é", "\xe2\x82", "\xe6\xbc\xa2", "\n", "\n\n", "flour ", strings.Repeat("y", 700), strings.Repeat("\x00", 900)}
+	for range 100 {
+		var b strings.Builder
+		size := random.IntN(3 * readSpan)
+		if random.IntN(2) == 0 {
+			size = random.IntN(6000)
+		}
+		weight := 1 + random.IntN(len(parts))
+		for b.Len() < size {
+			b.WriteString(parts[random.IntN(weight)])
+		}
+		limit := 700 + random.IntN(MaxText)
+		r := Result{How: Ended, Took: time.Second, Bytes: int64(b.Len())}
+		got := written(t, b.String()).Text(r, limit)
+		if len(got) > min(limit, MaxText) {
+			t.Fatalf("%d bytes with a limit of %d", len(got), limit)
+		}
+		if !utf8.ValidString(got) || strings.ContainsRune(got, 0) {
+			t.Fatalf("not readable: %q", got)
+		}
+		if n, _ := leftOut(t, got); n > b.Len() {
+			t.Fatalf("says %d left out of %d", n, b.Len())
+		}
+		for line := range strings.Lines(got) {
+			if len(line) > maxLine+1 {
+				t.Fatalf("a line of %d bytes", len(line))
+			}
+		}
+	}
+}
