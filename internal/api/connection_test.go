@@ -13,12 +13,12 @@ func TestHeaders(t *testing.T) {
 	var got http.Header
 	c := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header
-		_, _ = w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`{"loaves":2}`))
 	}))
 	c.Env = []string{"OVEN_KEY=old", "OVEN_KEY=warm1", "TEAM=rye", "OVEN_KEY_2=x"}
 	c.Headers = map[string]string{"Authorization": "Bearer ${OVEN_KEY}", "x-api-key": "", "X-Team": "${TEAM}-$TEAM"}
 	base := http.Header{"X-Api-Key": {"k"}, "X-Version": {"2"}}
-	if err := c.Get(t.Context(), "/bake", nil, base, &struct{}{}); err != nil {
+	if err := c.Get(t.Context(), "/bake", nil, base, "loaves", &struct{}{}); err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{

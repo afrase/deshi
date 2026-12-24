@@ -186,8 +186,9 @@ func (x *exchange) close() {
 	}
 }
 
-// Get asks for a JSON document and puts it into v.
-func (c *Connection) Get(ctx context.Context, path string, query url.Values, header http.Header, v any) error {
+// Get asks for a JSON object and puts it into v. One without the field
+// needs is an error: a gateway may send its errors with status 200.
+func (c *Connection) Get(ctx context.Context, path string, query url.Values, header http.Header, needs string, v any) error {
 	x, err := c.send(ctx, http.MethodGet, path, query, header, nil)
 	if err != nil {
 		return err
@@ -197,7 +198,8 @@ func (c *Connection) Get(ctx context.Context, path string, query url.Values, hea
 	if err != nil {
 		return x.lost(err, Broken)
 	}
-	if json.Unmarshal(body, v) != nil {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil || fields[needs] == nil || string(fields[needs]) == "null" || json.Unmarshal(body, v) != nil {
 		return c.failure(x.resp.StatusCode, x.resp.Header, body)
 	}
 	return nil

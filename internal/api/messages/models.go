@@ -33,7 +33,7 @@ func (a *Adapter) Models(ctx context.Context) ([]api.Model, error) {
 			HasMore bool   `json:"has_more"`
 			LastID  string `json:"last_id"`
 		}
-		if err := a.conn.Get(ctx, "/v1/models", query, a.header(), &page); err != nil {
+		if err := a.conn.Get(ctx, "/v1/models", query, a.header(), "data", &page); err != nil {
 			return nil, err
 		}
 		for _, m := range page.Data {

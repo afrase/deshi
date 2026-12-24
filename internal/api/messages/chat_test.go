@@ -195,9 +195,14 @@ func TestModelsOfFewWords(t *testing.T) {
 			t.Errorf("got  %s, %v\nwant %s", got, err, want)
 		}
 	}
-	a := connectTo(t, `<title>Sign in</title>`)
-	_, err := a.Models(t.Context())
-	if e, ok := errors.AsType[*api.Error](err); !ok || e.Kind != api.Broken || e.Message != "Sign in" {
-		t.Errorf("got %v", err)
+	for page, want := range map[string]string{
+		`<title>Sign in</title>`: "Sign in",
+		`{"type":"error","error":{"type":"api_error","message":"The oven is cold"}}`: "The oven is cold",
+		`{"data":null}`: `{"data":null}`,
+	} {
+		_, err := connectTo(t, page).Models(t.Context())
+		if e, ok := errors.AsType[*api.Error](err); !ok || e.Message != want {
+			t.Errorf("%s gave %v", page, err)
+		}
 	}
 }

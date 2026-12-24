@@ -134,7 +134,7 @@ func TestSilence(t *testing.T) {
 		})
 		c.Silence = time.Minute
 		begin := time.Now()
-		if err := c.Get(t.Context(), "/bake", nil, http.Header{}, nil); err == nil || time.Since(begin) != time.Minute {
+		if err := c.Get(t.Context(), "/bake", nil, http.Header{}, "", nil); err == nil || time.Since(begin) != time.Minute {
 			t.Errorf("a limit of its own: %v after %s", err, time.Since(begin))
 		}
 	})
