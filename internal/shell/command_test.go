@@ -113,7 +113,7 @@ func TestLeftBehind(t *testing.T) {
 // what it wrote is in the output.
 func TestShortHelper(t *testing.T) {
 	setVar(t, &settle, 2*time.Second)
-	c, _ := start(t, "(sleep 0.02; echo late) & echo first")
+	c, _ := start(t, "echo first; (sleep 0.02; echo late) &")
 	r, out := c.wait(t)
 	if len(r.Groups) > 0 || out != "first\nlate\n" {
 		t.Errorf("result %+v, output %q", r, out)

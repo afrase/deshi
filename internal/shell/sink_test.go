@@ -135,7 +135,7 @@ func TestFullDisk(t *testing.T) {
 		waitClosed(t, c.Gone())
 		return r, out
 	}
-	if r, _ := run("c1.txt", "while :; do head -c 100000 /dev/zero 2>/dev/null; done"); r.How != Stopped || r.Reason != "the disk is full" {
+	if r, _ := run("c1.txt", "cat /dev/zero"); r.How != Stopped || r.Reason != "the disk is full" {
 		t.Errorf("filling the disk: %+v", r)
 	}
 	// The disk is still nearly full. What writes nothing isn't disturbed, so the
