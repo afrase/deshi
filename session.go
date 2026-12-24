@@ -1,0 +1,339 @@
+package deshi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"runtime/debug"
+	"slices"
+	"sync"
+
+	"github.com/afrase/deshi/internal/log"
+)
+
+// Session is an open chat. It may be used by many at a time.
+//
+// One goroutine owns all of it that isn't said to be fixed or to be live.
+// Requests and commands have goroutines of their own, which hand it functions
+// to run.
+type Session struct {
+	h     *Harness      // fixed, as are the next five
+	id    string        // of the chat
+	dir   string        // its folder
+	first log.Session   // the first line of its log
+	inbox chan func()   // what the goroutine is to do
+	over  chan struct{} // closed when it does nothing any more
+	live  live
+	shut  sync.Once // guards the start of closing
+
+	// The log is open, and its records are in memory, only while there is
+	// something to do. A quiet chat holds neither.
+	log      *log.Log
+	records  []log.Record
+	owed     []log.Body // records that could not be written yet
+	turn     *turn      // nil in a quiet chat
+	commands []*command // left running, or what they left behind
+	closing  bool
+	quit     bool
+}
+
+func newSession(h *Harness, dir string, records []log.Record) *Session {
+	s := &Session{h: h, id: filepath.Base(dir), dir: dir, inbox: make(chan func()), over: make(chan struct{})}
+	s.first, _ = records[0].Body.(log.Session) // it is always the first
+	s.live.readers = map[*reader]bool{}
+	s.live.n = int64(len(records))
+	s.live.options = pickOf(records)
+	return s
+}
+
+// lastOptions gives what was picked last, also in a part that was rewound.
+func lastOptions(records []log.Record) (log.Options, bool) {
+	for _, r := range slices.Backward(records) {
+		if o, ok := r.Body.(log.Options); ok {
+			return o, true
+		}
+	}
+	return log.Options{}, false
+}
+
+func pickOf(records []log.Record) Options {
+	o, _ := lastOptions(records)
+	return Options{Connection: o.Connection, Model: o.Model, Effort: o.Effort}
+}
+
+// Info gives what a list shows of the chat.
+func (s *Session) Info() Info {
+	info, ok := log.ReadInfo(s.dir)
+	if !ok { // the file is gone
+		return Info{ID: s.id, Folder: s.first.Folder}
+	}
+	return Info(info)
+}
+
+// Options gives the picked model.
+func (s *Session) Options() Options {
+	s.live.mu.Lock()
+	defer s.live.mu.Unlock()
+	return s.live.options
+}
+
+// SetOptions picks the model that is asked from the next message on. While a
+// turn runs it is ErrRunning.
+func (s *Session) SetOptions(ctx context.Context, o Options) error {
+	return s.ask(ctx, func() error {
+		if s.turn != nil {
+			return ErrRunning
+		}
+		_, picked, err := s.h.resolve(o)
+		if err != nil {
+			return err
+		}
+		if err := s.load(); err != nil {
+			return err
+		}
+		defer s.unload()
+		if last, ok := lastOptions(s.records); ok && reflect.DeepEqual(last, picked) {
+			return nil
+		}
+		return s.add(picked)
+	})
+}
+
+// Send starts a turn. It returns once the message is in the log, or with an
+// error if the chat did not take it: ErrRunning while a turn runs.
+func (s *Session) Send(ctx context.Context, p Prompt) error {
+	return s.ask(ctx, func() error {
+		if s.turn != nil {
+			return ErrRunning
+		}
+		if err := s.load(); err != nil {
+			return err
+		}
+		defer s.unload()
+		in, err := p.input(s.dir)
+		if err != nil {
+			return err
+		}
+		return s.start(p.Cause, in)
+	})
+}
+
+// Close ends the turn that runs and every command of the chat, and returns
+// when that is in the log. If ctx is done first it goes on by itself.
+func (s *Session) Close(ctx context.Context) error {
+	s.shut.Do(func() {
+		s.work(s.close, func(error) { s.quit = true })
+	})
+	select {
+	case <-s.over:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// close has a goroutine of its own.
+func (s *Session) close() {
+	var turnOver chan struct{}
+	s.do(func() {
+		s.closing = true
+		if s.turn != nil {
+			turnOver = s.turn.over
+			s.halt(log.EndInterrupted, nil)
+		}
+	})
+	if turnOver != nil {
+		<-turnOver
+	}
+	var left []*command
+	s.do(func() { left = slices.Clone(s.commands) })
+	var stops sync.WaitGroup
+	for _, c := range left {
+		stops.Go(func() { s.protect(func() { s.stop(c) }) })
+	}
+	stops.Wait()
+	s.do(func() {
+		s.quit = true
+		if len(s.owed) > 0 { // the last chance
+			if err := s.load(); err != nil {
+				s.h.config.Log.Error("the end of a chat could not be written", "chat", s.id, "error", err)
+			}
+			s.unload()
+		}
+	})
+}
+
+// run is the session's goroutine.
+func (s *Session) run() {
+	defer func() {
+		s.live.set(func() { s.live.closed = true })
+		s.h.forget(s.id)
+		close(s.over)
+	}()
+	for !s.quit {
+		f := <-s.inbox
+		if !s.protect(f) {
+			s.failed()
+		}
+	}
+}
+
+// failed ends the turn after a panic in the session's goroutine. If even that
+// panics, the turn is given up as it is.
+func (s *Session) failed() {
+	if s.protect(func() { s.halt(log.EndFailed, logged(errFault)) }) {
+		return
+	}
+	s.protect(func() {
+		if s.turn != nil {
+			s.live.pass(TurnEnded{Turn: s.turn.number, How: log.EndFailed, Error: errorOf(logged(errFault))})
+			s.drop()
+		}
+	})
+}
+
+// protect runs f and says whether it came to its end without a panic.
+func (s *Session) protect(f func()) (ok bool) {
+	defer func() {
+		p := recover()
+		if p == nil {
+			return
+		}
+		ok = false
+		// The words of any other value may be made of a prompt or a key.
+		what := fmt.Sprintf("a panic of the type %T", p)
+		if e, isRuntime := p.(runtime.Error); isRuntime {
+			what = e.Error()
+		}
+		defer func() { _ = recover() }() // the logger is the host's
+		s.h.config.Log.Error("a fault in a chat", "chat", s.id, "fault", what, "stack", string(debug.Stack()))
+	}()
+	f()
+	return true
+}
+
+// work runs f in a goroutine of its own. If f panics, the session's goroutine
+// runs broke.
+func (s *Session) work(f func(), broke func(error)) {
+	go func() {
+		if !s.protect(f) {
+			s.do(func() { broke(errFault) })
+		}
+	}()
+}
+
+// report is do for what a goroutine of the turn t has to say. If t is over
+// by then, nobody wants to know.
+func (s *Session) report(t *turn, f func()) {
+	s.do(func() {
+		if s.turn == t {
+			f()
+		}
+	})
+}
+
+// do has f run by the session's goroutine and waits for it. If the session is
+// over, f isn't run.
+//
+//nolint:contextcheck // what a chat has to be told outlives the call that began it
+func (s *Session) do(f func()) { _ = s.hand(context.Background(), f) }
+
+func (s *Session) hand(ctx context.Context, f func()) error {
+	done := make(chan struct{})
+	select {
+	case s.inbox <- func() { defer close(done); f() }:
+		<-done
+		return nil
+	case <-s.over:
+		return ErrClosed
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// ask is do for a call from outside. Once f has begun it isn't given up.
+func (s *Session) ask(ctx context.Context, f func() error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	answer := errFault // if f panics
+	if err := s.hand(ctx, func() {
+		if s.closing {
+			answer = ErrClosed
+			return
+		}
+		answer = f()
+	}); err != nil {
+		return err
+	}
+	return answer
+}
+
+// load opens the log of a quiet chat and reads it, and then writes what is
+// owed. No turn starts before that works.
+func (s *Session) load() error {
+	l, records, err := log.Open(s.dir)
+	if err != nil {
+		return err
+	}
+	if err := l.Repair(); err != nil {
+		return errors.Join(err, l.Close())
+	}
+	s.log, s.records = l, records
+	s.live.set(func() {
+		s.live.n = int64(len(records))
+		s.live.options = pickOf(records)
+	})
+	if err := s.pay(); err != nil {
+		s.unload()
+		return err
+	}
+	return nil
+}
+
+// unload lets go of the log, unless a turn needs it.
+func (s *Session) unload() {
+	if s.turn != nil || s.log == nil {
+		return
+	}
+	if err := s.log.Close(); err != nil {
+		s.h.config.Log.Warn("a chat's log could not be closed", "chat", s.id, "error", err)
+	}
+	s.log, s.records = nil, nil
+}
+
+// add writes a record.
+func (s *Session) add(b log.Body) error {
+	r, err := s.log.Append(b)
+	if err != nil {
+		return err
+	}
+	s.records = append(s.records, r)
+	s.live.set(func() {
+		s.live.n = r.N
+		if _, ok := b.(log.Options); ok {
+			s.live.options = pickOf(s.records)
+		}
+	})
+	return nil
+}
+
+// settle writes a record that the chat needs to go on: the result of a call,
+// the end of a command or of a turn. If that fails, it is owed.
+func (s *Session) settle(b log.Body) error {
+	s.owed = append(s.owed, b)
+	return s.pay()
+}
+
+func (s *Session) pay() error {
+	for len(s.owed) > 0 {
+		if err := s.add(s.owed[0]); err != nil {
+			return err
+		}
+		s.owed = s.owed[1:]
+	}
+	return nil
+}

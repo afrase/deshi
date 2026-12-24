@@ -1,6 +1,18 @@
 package deshi
 
-import "github.com/afrase/deshi/internal/connect"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/api/messages"
+	"github.com/afrase/deshi/internal/connect"
+	"github.com/afrase/deshi/internal/keys"
+	"github.com/afrase/deshi/internal/log"
+)
 
 type (
 	// Connection is a server and how to use it.
@@ -13,9 +25,151 @@ type (
 	Limits = connect.Limits
 )
 
-// The three APIs.
+// The three APIs. Only the first one can be used so far.
 const (
 	APIMessages  = connect.Messages  // Anthropic Messages
 	APIResponses = connect.Responses // OpenAI Responses
 	APIChat      = connect.Chat      // OpenAI Chat Completions
 )
+
+// Options pick the model that is asked.
+type Options struct {
+	Connection, Model string
+	Effort            string // "" is the server's default
+}
+
+// Connections gives all connections. One that somebody broke by editing the
+// file is left out, and the error says why; the others are there beside it.
+func (h *Harness) Connections() ([]Connection, error) { return h.connections.List() }
+
+// SaveConnection adds a connection or changes the one of its name. If its
+// address is on another host than before, the key has to be set again.
+func (h *Harness) SaveConnection(c Connection) error {
+	if err := spoken(c.API); err != nil {
+		return err
+	}
+	return h.connections.Save(c)
+}
+
+// SetKey keeps the key of a connection in the system's own store. Nothing
+// gives it back.
+func (h *Harness) SetKey(connection string, key []byte) error {
+	return h.connections.SetKey(connection, key)
+}
+
+// DeleteConnection removes a connection and its key.
+func (h *Harness) DeleteConnection(name string) error { return h.connections.Delete(name) }
+
+// Models gives the models of a connection as its server last listed them, and
+// those that only its Limits name. It asks no server.
+func (h *Harness) Models(connection string) ([]Model, error) {
+	c, err := h.connections.Get(connection)
+	if err != nil {
+		return nil, err
+	}
+	return h.connections.Models(c)
+}
+
+// Refresh asks the server of a connection for its models and keeps the list.
+// So it also tells whether the address and the key are right. An error of
+// the server is an *Error.
+func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, error) {
+	c, err := h.connections.Get(connection)
+	if err != nil {
+		return nil, err
+	}
+	adapter, err := h.adapter(ctx, c, h.config.Env(""))
+	if err != nil {
+		return nil, public(err)
+	}
+	listed, err := adapter.Models(ctx)
+	if err != nil {
+		return nil, public(err)
+	}
+	models := make([]Model, len(listed))
+	for i, m := range listed {
+		models[i] = Model{ID: m.ID, Name: m.Name, Limits: Limits{Window: m.Window, Output: m.Output}, Adaptive: m.Adaptive, Efforts: m.Efforts}
+	}
+	if err := h.connections.SaveModels(c, models); err != nil {
+		return nil, err
+	}
+	return h.connections.Models(c)
+}
+
+// public gives an error of a server its public type.
+func public(err error) error {
+	if _, ok := errors.AsType[*api.Error](err); ok {
+		return errorOf(logged(err))
+	}
+	return err
+}
+
+// spoken says no to an API that has no adapter yet.
+func spoken(a API) error {
+	if a == APIResponses || a == APIChat {
+		return fmt.Errorf("this version can't speak the API %q yet, only %q", a, APIMessages)
+	}
+	return nil
+}
+
+// adapter makes what speaks to a connection, with its key.
+func (h *Harness) adapter(ctx context.Context, c Connection, env []string) (api.Adapter, error) {
+	if err := spoken(c.API); err != nil {
+		return nil, err
+	}
+	key, err := h.key(ctx, c, env)
+	if err != nil {
+		return nil, err
+	}
+	return messages.New(api.Connection{
+		URL: c.Address(), Key: key, Headers: c.Headers, Env: env, Extra: c.Extra, Silence: c.Silence, HTTP: h.config.HTTP,
+	}), nil
+}
+
+// key gives the key of a connection. "" is for a server that may need none.
+func (h *Harness) key(ctx context.Context, c Connection, env []string) (string, error) {
+	if c.KeyEnv != "" {
+		for _, e := range slices.Backward(env) { // the last one counts, as for a command
+			if value, ok := strings.CutPrefix(e, c.KeyEnv+"="); ok && strings.TrimSpace(value) != "" {
+				return strings.TrimSpace(value), nil
+			}
+		}
+		return "", &api.Error{Kind: api.NoKey, Message: "the variable " + c.KeyEnv + " is not set"}
+	}
+	key, err := h.connections.Key(ctx, c)
+	switch {
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case errors.Is(err, keys.ErrNotFound):
+		return "", &api.Error{Kind: api.NoKey, Message: fmt.Sprintf("the key of the connection %q is gone from the system's store: set it again", c.Name)}
+	case err != nil:
+		return "", &api.Error{Kind: api.KeyStore, Message: err.Error()}
+	case len(key) == 0 && c.BaseURL == "" && len(c.Headers) == 0: // the vendor's own address wants one
+		return "", &api.Error{Kind: api.NoKey, Message: fmt.Sprintf("the connection %q has no key", c.Name)}
+	}
+	return string(key), nil
+}
+
+// resolve gives the picked connection, and the pick with what is known of the
+// model, as a chat keeps it.
+func (h *Harness) resolve(o Options) (Connection, log.Options, error) {
+	if o.Model == "" {
+		return Connection{}, log.Options{}, errors.New("no model is picked")
+	}
+	c, err := h.connections.Get(o.Connection)
+	if err != nil {
+		return Connection{}, log.Options{}, err
+	}
+	models, err := h.connections.Models(c)
+	if err != nil {
+		return Connection{}, log.Options{}, err
+	}
+	picked := log.Options{Connection: o.Connection, API: string(c.API), URL: c.Address(), Model: o.Model, Effort: o.Effort}
+	for _, m := range models {
+		if m.ID == o.Model {
+			picked.Window, picked.Output = m.Limits.Window, m.Limits.Output
+			picked.Adaptive, picked.Efforts = m.Adaptive, m.Efforts
+		}
+	}
+	return c, picked, nil
+}

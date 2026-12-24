@@ -84,6 +84,8 @@ func (s *Store) Save(c Connection) error {
 }
 
 // SetKey stores the key of a connection, for the address it has now.
+//
+//nolint:contextcheck // the key store has a time limit of its own
 func (s *Store) SetKey(name string, key []byte) error {
 	key = bytes.TrimSpace(key)
 	if len(key) == 0 {
@@ -143,6 +145,8 @@ func (s *Store) Delete(name string) error {
 }
 
 // dropKey deletes the stored key, unless it is for the origin to keep.
+//
+//nolint:contextcheck // the key store has a time limit of its own
 func (s *Store) dropKey(e *entry, keep string) error {
 	if e.KeyFor == "" || e.KeyFor == keep {
 		return nil

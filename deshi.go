@@ -2,3 +2,230 @@
 // model, runs the shell commands the model asks for, and sends the results
 // back.
 package deshi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sync"
+	"time"
+
+	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/connect"
+	"github.com/afrase/deshi/internal/keys"
+	"github.com/afrase/deshi/internal/log"
+)
+
+// Config is what a Harness needs of the program around it.
+type Config struct {
+	// Home is the folder of the chats and connections, an absolute path. It
+	// is made when it is needed.
+	Home string
+	// Env gives the environment as "NAME=value" for each command of a chat,
+	// and for each key or header that names a variable. session is "" where
+	// no chat is involved. nil is the program's own environment.
+	Env func(session string) []string
+	// Log gets what only a developer needs, never prompts, output or keys.
+	// nil drops it.
+	Log *slog.Logger
+	// HTTP makes the requests; nil is a client of the harness's own.
+	HTTP *http.Client
+	// Program is the program's name, as others that use the same chats see it.
+	Program string
+}
+
+// Harness has the chats and connections of one folder. It may be used by
+// many at a time.
+type Harness struct {
+	config      Config
+	connections *connect.Store
+
+	mu     sync.Mutex
+	open   map[string]*Session // by id
+	closed bool
+}
+
+// New makes a harness. It touches nothing yet.
+func New(c Config) (*Harness, error) {
+	if !filepath.IsAbs(c.Home) {
+		return nil, fmt.Errorf("the home folder %q is not an absolute path", c.Home)
+	}
+	if c.Env == nil {
+		c.Env = func(string) []string { return os.Environ() }
+	}
+	if c.Log == nil {
+		c.Log = slog.New(slog.DiscardHandler)
+	}
+	if c.HTTP == nil {
+		c.HTTP = api.NewClient()
+	}
+	return &Harness{config: c, connections: connect.New(c.Home, keys.New()), open: map[string]*Session{}}, nil
+}
+
+// Info is what a list shows of a chat.
+type Info struct {
+	ID, Folder       string
+	Title            string // the start of the first message
+	Created, Updated time.Time
+	From             string // the chat it was forked from; "" for none
+}
+
+func (h *Harness) sessions() string { return filepath.Join(h.config.Home, "sessions") }
+
+// Create makes a new chat whose commands run in folder, an absolute path. It
+// takes no message before a model is picked, here or with SetOptions.
+func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	folder = filepath.Clean(folder)
+	info, err := os.Stat(folder)
+	switch {
+	case !filepath.IsAbs(folder):
+		return nil, fmt.Errorf("the folder %q is not an absolute path", folder)
+	case err != nil:
+		return nil, err
+	case !info.IsDir():
+		return nil, fmt.Errorf("%s is not a folder", folder)
+	}
+	var picked log.Options
+	if o != (Options{}) {
+		if _, picked, err = h.resolve(o); err != nil {
+			return nil, err
+		}
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return nil, ErrClosed
+	}
+	l, first, err := log.Create(h.sessions(), log.Session{Folder: folder, System: systemText(folder, time.Now()), Tool: tool()})
+	if err != nil {
+		return nil, err
+	}
+	records := []log.Record{first}
+	if o != (Options{}) {
+		var r log.Record
+		r, err = l.Append(picked)
+		records = append(records, r)
+	}
+	if err = errors.Join(err, l.Close()); err != nil {
+		return nil, errors.Join(err, os.RemoveAll(l.Dir()))
+	}
+	return h.begin(l.Dir(), records), nil
+}
+
+var idForm = regexp.MustCompile(`^\d{8}-\d{6}-[a-z0-9]{4}$`)
+
+// dir is the folder of the chat with that id. Nothing else gets a path, since
+// Delete removes the whole folder.
+func (h *Harness) dir(id string) (string, error) {
+	dir := filepath.Join(h.sessions(), id)
+	if idForm.MatchString(id) {
+		_, err := os.Stat(dir)
+		if !errors.Is(err, fs.ErrNotExist) {
+			return dir, err
+		}
+	}
+	return "", fmt.Errorf("there is no chat %q", id)
+}
+
+// Open opens a chat again. A chat can be open only once at a time.
+func (h *Harness) Open(ctx context.Context, id string) (*Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return nil, ErrClosed
+	}
+	dir, err := h.dir(id)
+	if err != nil {
+		return nil, err
+	}
+	if h.open[id] != nil {
+		return nil, fmt.Errorf("the chat %s is open already", id)
+	}
+	l, records, err := log.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := l.Close(); err != nil {
+		return nil, err
+	}
+	if len(records) == 0 {
+		return nil, fmt.Errorf("the chat %s can't be read: %w", id, l.ReadOnly())
+	}
+	return h.begin(dir, records), nil
+}
+
+// begin runs a session. The caller holds the lock.
+func (h *Harness) begin(dir string, records []log.Record) *Session {
+	s := newSession(h, dir, records)
+	h.open[s.id] = s
+	go s.run()
+	return s
+}
+
+func (h *Harness) forget(id string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.open, id)
+}
+
+// List gives the chats that work in folder, or all for "", the newest first.
+func (h *Harness) List(ctx context.Context, folder string) ([]Info, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	chats, err := log.List(h.sessions(), folder)
+	infos := make([]Info, len(chats))
+	for i, c := range chats {
+		infos[i] = Info(c)
+	}
+	return infos, err
+}
+
+// Delete removes a chat with all its files. It closes it first if it is open
+// here.
+func (h *Harness) Delete(ctx context.Context, id string) error {
+	dir, err := h.dir(id)
+	if err != nil {
+		return err
+	}
+	h.mu.Lock()
+	s := h.open[id]
+	h.mu.Unlock()
+	if s != nil {
+		if err := s.Close(ctx); err != nil {
+			return err
+		}
+	}
+	return os.RemoveAll(dir)
+}
+
+// Close closes every open chat, as Session.Close does, all at once.
+func (h *Harness) Close(ctx context.Context) error {
+	h.mu.Lock()
+	h.closed = true
+	open := make([]*Session, 0, len(h.open))
+	for _, s := range h.open {
+		open = append(open, s)
+	}
+	h.mu.Unlock()
+	errs := make([]error, len(open))
+	var wait sync.WaitGroup
+	for i, s := range open {
+		wait.Go(func() { errs[i] = s.Close(ctx) })
+	}
+	wait.Wait()
+	return errors.Join(errs...)
+}
