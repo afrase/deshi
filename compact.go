@@ -157,8 +157,7 @@ func (s *Session) remedy(failure *log.Error) func() {
 			return s.send
 		}
 	}
-	refused := append(slices.Clip(s.records), log.Record{N: int64(len(s.records)) + 1, Body: log.Void{Error: *failure}})
-	if !t.full || t.summary == nil && !s.mayCompact(refused, true) {
+	if !t.full || t.summary == nil && !s.mayCompact(with(s.records, log.Void{Error: *failure}), true) {
 		return nil
 	}
 	if t.summary == nil { // else it was counted when the model was asked
@@ -226,7 +225,7 @@ func (s *Session) compacted(how string, reply log.Reply) {
 		c.By = t.summary.by
 	}
 	c.Before = view.Tokens(s.records)
-	c.After = view.Tokens(append(slices.Clip(s.records), log.Record{N: int64(len(s.records)) + 1, Body: c}))
+	c.After = view.Tokens(with(s.records, c))
 	if err := s.add(c); err != nil {
 		s.halt(log.EndFailed, notWritten(err))
 		return

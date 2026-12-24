@@ -100,12 +100,21 @@ func (s *Session) begin(b log.Turn, conn Connection, options log.Options) error 
 // of the model when it was picked stands, unless the connection has another
 // address since.
 func (s *Session) model() (Connection, log.Options, error) {
-	picked, _ := lastOptions(s.records)
-	conn, now, err := s.h.resolve(pickOf(s.records))
-	if err != nil || now.API == picked.API && now.URL == picked.URL {
-		return conn, picked, err
+	conn, options, moved, err := s.h.modelOf(s.records)
+	if moved {
+		err = s.add(options)
 	}
-	return conn, now, s.add(now)
+	return conn, options, err
+}
+
+// modelOf is model for any log. moved says that the options are not in it.
+func (h *Harness) modelOf(records []log.Record) (conn Connection, options log.Options, moved bool, err error) {
+	picked, _ := lastOptions(records)
+	conn, now, err := h.resolve(pickOf(records))
+	if err != nil || now.API == picked.API && now.URL == picked.URL {
+		return conn, picked, false, err
+	}
+	return conn, now, true, nil
 }
 
 // givenFiles gives the instruction files that the model has, and whether it has
@@ -156,28 +165,21 @@ func (s *Session) send() {
 		t.compactions++
 		t.summary = &summary{by: log.CompactByHarness}
 	}
-	records, why, noCalls := s.records, log.ForTurn, false
-	ahead := func(b log.Body) { // not in the log
-		records = append(slices.Clip(records), log.Record{N: int64(len(records)) + 1, Body: b})
-	}
+	why, noCalls := log.ForTurn, false
+	var more []log.Body
 	if t.trial != nil {
-		ahead(*t.trial)
+		more = append(more, *t.trial)
 	}
 	if t.summary != nil {
 		why, noCalls = log.ForCompact, t.summary.noCalls
-		ahead(log.Input{Notes: []string{view.Note("compact", nil, joined(" ", compactText, t.summary.hint))}})
+		more = append(more, log.Input{Notes: []string{view.Note("compact", nil, joined(" ", compactText, t.summary.hint))}})
 	}
-	chat, err := view.Build(records)
+	request, tokens, err := s.request(s.records, t.options, noCalls, more...)
 	if err != nil {
-		s.halt(log.EndFailed, logged(fmt.Errorf("the chat makes no request: %w", err)))
+		s.halt(log.EndFailed, logged(err))
 		return
 	}
-	t.tokens = view.Tokens(records)
-	request := api.Request{
-		Chat: chat, Model: t.options.Model, Effort: t.options.Effort,
-		Output: t.options.Output, Adaptive: t.options.Adaptive, NoCalls: noCalls,
-		Image: func(i log.Image) ([]byte, error) { return os.ReadFile(filepath.Join(s.dir, i.File)) },
-	}
+	t.tokens = tokens
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.busy, t.request, t.cancel = true, 0, cancel
@@ -190,6 +192,29 @@ func (s *Session) send() {
 			s.replied(log.Reply{}, err)
 		}
 	})
+}
+
+// request makes the next request of a chat, as if more were in its log too,
+// and estimates its size in tokens.
+func (s *Session) request(records []log.Record, o log.Options, noCalls bool, more ...log.Body) (api.Request, int64, error) {
+	records = with(records, more...)
+	chat, err := view.Build(records)
+	if err != nil {
+		return api.Request{}, 0, fmt.Errorf("the chat makes no request: %w", err)
+	}
+	return api.Request{
+		Chat: chat, Model: o.Model, Effort: o.Effort, Output: o.Output, Adaptive: o.Adaptive, NoCalls: noCalls,
+		Image: func(i log.Image) ([]byte, error) { return os.ReadFile(filepath.Join(s.dir, i.File)) },
+	}, view.Tokens(records), nil
+}
+
+// with gives the records with more at their end that is not in the log.
+func with(records []log.Record, more ...log.Body) []log.Record {
+	records = slices.Clip(records)
+	for _, b := range more {
+		records = append(records, log.Record{N: int64(len(records)) + 1, Body: b})
+	}
+	return records
 }
 
 // exchange builds a request, logs it, sends it and reads the reply. It has a
