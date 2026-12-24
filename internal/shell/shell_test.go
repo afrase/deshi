@@ -129,6 +129,8 @@ func TestRun(t *testing.T) {
 		out           string
 	}{
 		{"both streams, in order", "echo flour; echo no yeast >&2; echo salt", 0, 0, "flour\nno yeast\nsalt\n"},
+		// On Linux these names open anew what stands behind them.
+		{"output by name", "echo flour; echo no yeast > /dev/stderr; echo rye > /dev/stdout; echo salt | tee /dev/stderr >/dev/null", 0, 0, "flour\nno yeast\nrye\nsalt\n"},
 		{"exit code", "exit 7", 7, 0, ""},
 		{"high exit code", "exit 200", 200, 0, ""},
 		{"signal", "kill -9 $$", 137, 9, ""},

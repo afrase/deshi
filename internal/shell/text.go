@@ -69,10 +69,13 @@ func (c *Command) LastLine(r Result) string {
 	switch {
 	case r.Signal != 0:
 		line = fmt.Sprintf("ended by signal %d, exit %d", r.Signal, r.Exit)
-	case r.Bytes == 0:
+	case r.Bytes == 0 && r.Reason == "":
 		line = "no output, " + line
 	}
 	line += fmt.Sprintf(", %.1f s", r.Took.Seconds())
+	if r.Reason != "" {
+		line += ". Not all of its output was kept: " + r.Reason
+	}
 	if len(r.Groups) > 0 {
 		line += ". It left processes running. To stop them: " + killLine(r.Groups)
 	}

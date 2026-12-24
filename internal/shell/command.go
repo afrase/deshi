@@ -3,13 +3,10 @@ package shell
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"time"
 	"unicode/utf8"
-
-	"golang.org/x/sys/unix"
 )
 
 // How long to wait for a command when the model doesn't say, and at most.
@@ -25,9 +22,8 @@ const (
 
 // Changed by tests only.
 var (
-	maxOutput int64   = 1 << 30
-	minFree   float64 = 16 << 20               // with less than this the disk counts as full
-	settle            = 100 * time.Millisecond // for helpers that end just after the shell
+	maxOutput int64 = 1 << 30
+	settle          = 100 * time.Millisecond // for helpers that end just after the shell
 )
 
 // How says how a command stands.
@@ -47,7 +43,7 @@ type Result struct {
 	Signal int // what ended it; 0 for none
 	Took   time.Duration
 	Bytes  int64  // the size of the output file
-	Reason string // why a limit stopped it
+	Reason string // the limit it ran into; "" for none
 	Groups []int  // process groups that still run
 	Stuck  []int  // processes that a stop could not end
 }
@@ -64,10 +60,11 @@ type Command struct {
 	stops chan chan []int
 
 	result Result // set once, before done is closed
+	late   string // set before gone is closed
 
 	// The rest belongs to the command's goroutine.
 	cmd    *exec.Cmd
-	out    *os.File
+	out    *sink
 	exited chan status
 	status *status // nil until the shell has ended
 	told   int64   // how far Live has the output
@@ -80,7 +77,7 @@ type status struct {
 	at           time.Time
 }
 
-func watch(spec Spec, cmd *exec.Cmd, out *os.File, self process, began time.Time) *Command {
+func watch(spec Spec, cmd *exec.Cmd, out *sink, self process, began time.Time) *Command {
 	c := &Command{
 		PID:     self.pid,
 		Started: self.start,
@@ -104,6 +101,7 @@ func watch(spec Spec, cmd *exec.Cmd, out *os.File, self process, began time.Time
 		st.exit, st.signal = waitExit(c.PID)
 	}()
 	go c.run()
+	go out.run(c.gone)
 
 	return c
 }
@@ -114,6 +112,10 @@ func (c *Command) Done() <-chan struct{} { return c.done }
 // Gone is closed after Done, when nothing that the command started in its
 // session is left either.
 func (c *Command) Gone() <-chan struct{} { return c.gone }
+
+// LateReason says after Gone which limit stopped what the command had left
+// behind. It is "" if none did.
+func (c *Command) LateReason() string { return c.late }
 
 // Wait returns when the command has ended, limit (at most MaxWait) is over
 // or ctx is done. In the last two cases the command goes on in the
@@ -138,7 +140,7 @@ func (c *Command) Wait(ctx context.Context, limit time.Duration) Result {
 	if members, err := session(c.PID); err == nil && len(members) > 0 {
 		groups = groupsOf(members)
 	}
-	return Result{How: Running, Took: took, Bytes: c.size(), Groups: groups}
+	return Result{How: Running, Took: took, Bytes: c.out.size(), Groups: groups}
 }
 
 // Stop ends the command and all in its session, and what it left behind if
@@ -171,34 +173,43 @@ func (c *Command) run() {
 		if c.status != nil {
 			_ = c.cmd.Wait()
 		}
-		_ = c.out.Close()
+		c.out.drain()
 		close(c.gone)
 	}()
 	tick := time.NewTicker(livePeriod)
 	defer tick.Stop()
 
+	full := c.out.full
 	for c.status == nil || c.alive() {
 		select {
 		case st := <-c.exited:
 			c.ended(st)
 		case answer := <-c.stops:
-			select {
-			case st := <-c.exited:
-				c.ended(st)
-			default:
-			}
+			c.checkEnd()
 			answer <- c.stop("")
+		case <-full:
+			c.checkEnd()
+			full = nil // what can't be ended isn't tried again and again
+			c.stop(c.out.reason)
 		case <-tick.C:
 			c.tell()
-			c.check()
 		}
+	}
+}
+
+// checkEnd comes before a stop: a command that has ended by itself keeps its
+// exit code.
+func (c *Command) checkEnd() {
+	select {
+	case st := <-c.exited:
+		c.ended(st)
+	default:
 	}
 }
 
 // ended takes in the end of the shell.
 func (c *Command) ended(st status) {
 	c.status = &st
-	c.check()
 
 	// Something like >(tee log) ends a moment after the shell, and is not
 	// worth a word.
@@ -207,8 +218,15 @@ func (c *Command) ended(st status) {
 		time.Sleep(settle / 10)
 		members, _ = look(c.members)
 	}
+	c.out.drain()
 	c.tell()
-	c.finish(Result{How: Ended, Took: st.at.Sub(c.began), Groups: groupsOf(members)})
+	r := Result{How: Ended, Took: st.at.Sub(c.began), Groups: groupsOf(members)}
+	select {
+	case <-c.out.full:
+		r.Reason = c.out.reason
+	default:
+	}
+	c.finish(r)
 }
 
 // stop ends all that is left. reason is "" when the caller asked for it.
@@ -219,9 +237,7 @@ func (c *Command) stop(reason string) []int {
 		st := <-c.exited
 		c.status = &st
 	}
-	if c.size() > maxOutput {
-		_ = c.out.Truncate(maxOutput)
-	}
+	c.out.drain()
 	c.tell()
 	c.finish(Result{How: Stopped, Took: took, Reason: reason, Stuck: stuck})
 
@@ -239,31 +255,16 @@ func (c *Command) stop(reason string) []int {
 func (c *Command) finish(r Result) {
 	select {
 	case <-c.done:
-		return // what it left behind was stopped, its result stands
+		c.late = r.Reason // of what it left behind; its own result stands
+		return
 	default:
 	}
 	if c.status != nil {
 		r.Exit, r.Signal = c.status.exit, c.status.signal
 	}
-	r.Bytes = c.size()
+	r.Bytes = c.out.size()
 	c.result = r
 	close(c.done)
-}
-
-// check stops the command at the limits it cannot be trusted to keep.
-func (c *Command) check() {
-	if c.size() > maxOutput {
-		c.stop(fmt.Sprintf("its output passed %d MiB", maxOutput>>20))
-		return
-	}
-	var fs unix.Statfs_t
-	if err := unix.Fstatfs(int(c.out.Fd()), &fs); err != nil {
-		return
-	}
-	// A file system without a size reports no blocks at all.
-	if fs.Blocks > 0 && float64(fs.Bavail)*float64(fs.Bsize) < minFree {
-		c.stop("the disk is full")
-	}
 }
 
 // members are the live processes of the command.
@@ -293,23 +294,15 @@ func (c *Command) alive() bool {
 	return true
 }
 
-func (c *Command) size() int64 {
-	info, err := c.out.Stat() // not by name: the command may have removed it
-	if err != nil {
-		return 0
-	}
-	return info.Size()
-}
-
 // tell gives Live what is new, cut between characters.
 func (c *Command) tell() {
-	size := c.size()
+	size := c.out.size()
 	if c.spec.Live == nil || size <= c.told {
 		return
 	}
 	from := max(c.told, size-livePiece)
 	data := make([]byte, size-from)
-	n, _ := c.out.ReadAt(data, from) // what could not be read comes next time
+	n, _ := c.out.file.ReadAt(data, from) // what could not be read comes next time
 	data = data[:n]
 	if from > c.told {
 		for skipped := 0; skipped < utf8.UTFMax-1 && len(data) > 0 && !utf8.RuneStart(data[0]); skipped++ {

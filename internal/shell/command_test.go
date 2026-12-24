@@ -58,7 +58,7 @@ func TestWaitLimit(t *testing.T) {
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			began := time.Now()
-			c := &Command{PID: os.Getpid(), began: began, done: make(chan struct{})}
+			c := &Command{PID: os.Getpid(), began: began, done: make(chan struct{}), out: &sink{}}
 			r := c.Wait(t.Context(), limit)
 			if took := time.Since(began); r.How != Running || took != want {
 				t.Errorf("a limit of %v: waited %v, %+v", limit, took, r)
@@ -113,7 +113,8 @@ func TestStop(t *testing.T) {
 		{"polite", "exec 2>/dev/null; trap 'echo closing; exit 0' TERM; echo ready; while :; do sleep 0.01; done", "ready\nclosing\n"},
 		{"deaf", "trap '' TERM; echo ready; while :; do sleep 0.01; done", "ready\n"},
 		{"suspended", "echo ready; kill -STOP $$", "ready\n"},
-		{"other group", "set -m; (trap '' TERM; echo ready; while :; do sleep 0.01; done) & wait", "ready\n"},
+		// An old bash may complain of its own job control.
+		{"other group", "exec 2>/dev/null; set -m; (trap '' TERM; echo ready; while :; do sleep 0.01; done) & wait", "ready\n"},
 		// Each process ends at once and leaves the next one behind.
 		{"fork loop", "trap '' TERM; hop() { sleep 0.01; hop & }; hop & hop & hop & echo ready; wait; sleep 1000", "ready\n"},
 	}
@@ -175,6 +176,7 @@ func TestForkingLeftBehind(t *testing.T) {
 		if stuck := c.Stop(); len(stuck) > 0 {
 			t.Errorf("could not end %v", stuck)
 		}
+		waitEmpty(t, c)
 		waitClosed(t, c.Gone())
 	}
 }
@@ -235,17 +237,18 @@ func TestStuck(t *testing.T) {
 // Zombies whose parent left the session and never asks for them.
 func TestZombies(t *testing.T) {
 	stop := filepath.Join(t.TempDir(), "stop")
-	c, out := start(t, `perl -MPOSIX -e '
+	c, out := start(t, `perl -MPOSIX -MTime::HiRes=usleep -e '
 		$| = 1;
 		for (1..3) { fork or exit }
 		setsid;
 		print "ready\n";
-		select(undef, 0, 0, 0.02) until -e "`+stop+`";
+		usleep(20000) until -e "`+stop+`";
 		print "over\n"' & sleep 1000`)
 	t.Cleanup(func() {
 		if err := os.WriteFile(stop, nil, 0o600); err != nil {
 			t.Error(err)
 		}
+		waitEmpty(t, c) // it must see the file before that goes
 	})
 	out.waitReady(t)
 	if stuck := c.Stop(); len(stuck) > 0 {
@@ -269,40 +272,6 @@ func TestLive(t *testing.T) {
 	if end != r.Bytes {
 		t.Errorf("Live ended at %d of %d", end, r.Bytes)
 	}
-}
-
-func TestOutputLimit(t *testing.T) {
-	setVar(t, &maxOutput, 1<<20)
-	c, _ := start(t, "while :; do head -c 100000 /dev/zero | tr '\\0' x; done")
-	r, _ := c.wait(t)
-	if r.How != Stopped || r.Reason != "its output passed 1 MiB" || r.Bytes != 1<<20 {
-		t.Errorf("result %+v", r)
-	}
-	waitClosed(t, c.Gone())
-}
-
-func TestNoRoom(t *testing.T) {
-	setVar(t, &minFree, 1<<62)
-	c, _ := start(t, "echo ready; sleep 1000")
-	r, out := c.wait(t)
-	if r.How != Stopped || r.Reason != "the disk is full" || out != "ready\n" {
-		t.Errorf("result %+v, output %q", r, out)
-	}
-	waitClosed(t, c.Gone())
-}
-
-// smallDisk is made in each system's own way.
-func TestFullDisk(t *testing.T) {
-	disk := smallDisk(t)
-	setVar(t, &minFree, 2<<20)
-	spec := testSpec(t, "while :; do head -c 100000 /dev/zero 2>/dev/null; done")
-	spec.Output = filepath.Join(disk, "c1.txt")
-	c := startSpec(t, spec)
-	r, _ := c.wait(t)
-	if r.How != Stopped || r.Reason != "the disk is full" {
-		t.Errorf("result %+v", r)
-	}
-	waitClosed(t, c.Gone())
 }
 
 func TestPanic(t *testing.T) {

@@ -50,6 +50,7 @@ func TestLastLine(t *testing.T) {
 		{Result{How: Stopped, Took: 41 * s, Stuck: []int{4260}}, "[stopped, but process 4260 could not be ended]"},
 		{Result{How: Stopped, Took: 41 * s, Stuck: []int{4260, 4261}}, "[stopped, but processes 4260, 4261 could not be ended]"},
 		{Result{How: Stopped, Took: 41 * s, Reason: "the disk is full"}, "[stopped after 41 s: the disk is full]"},
+		{Result{How: Ended, Took: s, Exit: 3, Reason: "the disk is full"}, "[exit 3, 1.0 s. Not all of its output was kept: the disk is full]"},
 		{
 			Result{How: Stopped, Took: 41 * s, Reason: "the disk is full", Stuck: []int{4260}},
 			"[stopped after 41 s: the disk is full, but process 4260 could not be ended]",

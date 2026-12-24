@@ -53,9 +53,7 @@ func Start(spec Spec) (*Command, error) {
 		return nil, err
 	}
 
-	// Never opened over an old file: two chats may share that one. Append,
-	// so a cut at the size limit leaves no hole before what comes next.
-	out, err := os.OpenFile(spec.Output, os.O_CREATE|os.O_EXCL|os.O_RDWR|os.O_APPEND, 0o600)
+	out, in, err := newSink(spec.Output)
 	if err != nil {
 		return nil, fmt.Errorf("its output file could not be made: %s", plain(err))
 	}
@@ -63,12 +61,13 @@ func Start(spec Spec) (*Command, error) {
 	cmd := exec.Command(bash, "-c", spec.Command) //nolint:gosec,noctx // running the model's command is the point, and it outlives the call
 	cmd.Dir = spec.Dir
 	cmd.Env = environment(spec.Env, spec.Dir)
-	cmd.Stdout = out
-	cmd.Stderr = out
+	cmd.Stdout = in
+	cmd.Stderr = in
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	began := time.Now()
 
 	err = cmd.Start()
+	_ = in.Close()
 	if err == nil {
 		self, ok := readProcess(cmd.Process.Pid)
 		if ok {
@@ -80,8 +79,7 @@ func Start(spec Spec) (*Command, error) {
 	} else {
 		err = whyNot(err, spec)
 	}
-	_ = out.Close()
-	_ = os.Remove(spec.Output)
+	out.discard()
 
 	return nil, err
 }
