@@ -15,6 +15,7 @@ type books struct {
 	open    []log.Call    // without a result, all of one reply
 	reply   log.Reply     // the one they are of, or the last of the turn
 	behind  bool          // a command before them went to the background
+	unknown bool          // one before them was running at the crash
 	last    bool          // nothing was asked of the model after reply
 	request int64         // the try that got no answer; 0 for none
 	turn    int           // that has no end; 0 for none
@@ -50,7 +51,7 @@ func (b *books) read(r log.Record) {
 	case log.Void, log.Compact:
 		b.request = 0
 	case log.Reply:
-		b.request, b.reply, b.last, b.behind = 0, body, true, false
+		b.request, b.reply, b.last, b.behind, b.unknown = 0, body, true, false, false
 		b.open = body.Calls
 	case log.Command:
 		b.started = append(b.started, body)
@@ -59,6 +60,7 @@ func (b *books) read(r log.Record) {
 			b.open = b.open[1:]
 		}
 		b.behind = b.behind || body.How == log.HowRunning
+		b.unknown = b.unknown || body.How == log.HowUnknown
 		if body.How != log.HowRunning && !body.Left {
 			b.over(body.Call)
 		}
@@ -157,7 +159,7 @@ func (s *Session) results(b *books) []log.Body {
 			r.Text = shell.NotRunArguments(c.Bad)
 		case b.behind:
 			r.Text = shell.NotRunBehind
-		case c.Call != firstRun(b.open):
+		case b.unknown || c.Call != firstRun(b.open):
 			r.Text = notRun(log.EndInterrupted)
 		default:
 			r.How, r.Text = log.HowUnknown, shell.CutOff

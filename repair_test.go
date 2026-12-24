@@ -65,6 +65,10 @@ func TestTheBooksAreClosed(t *testing.T) {
 			"result c1 unknown [its output can't be read: no such file or directory]\n" + cutOff +
 				"\nresult c2 not run [not run: the program was closed]" + closing,
 		},
+		"the program crashed again in here": {
+			[]log.Body{asks(log.StopToolUse, bake, slice, slice), runs, log.Result{Call: "c1", How: log.HowUnknown}},
+			"result c2 not run [not run: the program was closed]\nresult c3 not run [not run: the program was closed]" + closing,
+		},
 		"a command was about to run": {
 			[]log.Body{asks(log.StopToolUse, log.Call{Bad: "{"}, bake)},
 			"result c1 not run [not run: the arguments were not valid JSON: {]\nresult c2 unknown " + cutOff + closing,
