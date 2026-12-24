@@ -80,7 +80,8 @@ func (s *Session) anew(how, text string) log.Compact {
 		used += len(f.Text)
 	}
 
-	state := fitting(news.notes, third/2)
+	state, more := fitting(news.notes, third/2)
+	c.More = more // the file has them then, as the text says
 	left := min(third, maxSummary) - len(state) - len(whereText) - len(view.Note("summary", nil, ""))
 	if how == log.CompactPlain {
 		text = plainText + listed(earlier, left-len(plainText))
@@ -120,19 +121,19 @@ func said(records []log.Record) (earlier, now []log.Input) {
 	return earlier, now
 }
 
-// fitting gives the newest notes that fit. A note is there whole or not at
-// all, since half of one has no end.
-func fitting(notes []string, limit int) string {
+// fitting gives the newest notes that fit, and those that don't. A note is
+// there whole or not at all, since half of one has no end.
+func fitting(notes []string, limit int) (text string, more []string) {
 	first := len(notes)
 	for first > 0 && len(notes[first-1]) < limit {
 		first--
 		limit -= len(notes[first]) + 1
 	}
-	missing := ""
-	if first > 0 {
-		missing = view.Note("notes", nil, fmt.Sprintf("%d more are in %q.", first, chatFile))
+	if first == 0 {
+		return strings.Join(notes, "\n"), nil
 	}
-	return joined("\n", missing, strings.Join(notes[first:], "\n"))
+	missing := view.Note("notes", nil, fmt.Sprintf("%d more are in %q.", first, chatFile))
+	return joined("\n", missing, strings.Join(notes[first:], "\n")), notes[:first]
 }
 
 // listed gives the newest messages that fit, the oldest first, and only a
@@ -183,7 +184,7 @@ func again(now []log.Input, known []string, limit, images int) (told, text strin
 		}
 		texts = append(texts, joined("\n", append(lines, in.Text)...))
 	}
-	told = fitting(notes, limit/2)
+	told, _ = fitting(notes, limit/2) // the file has all of them, in their messages
 	return told, shell.Cut(joined("\n\n", texts...), chatFile, limit-len(told)), all[named:]
 }
 

@@ -262,17 +262,18 @@ const (
 // and images stand beside the text, as in an Input. So nobody has to search
 // the text for the files, and the images can be sent and dropped later.
 type Compact struct {
-	Request int64   `json:"request,omitempty"` // that got the summary; 0: none was sent
-	By      string  `json:"by"`
-	How     string  `json:"how"`
-	Told    *Told   `json:"told,omitempty"`
-	Text    string  `json:"text"`
-	Whole   string  `json:"whole,omitempty"` // the summary, if it was too long for Text
-	Files   []File  `json:"files,omitempty"`
-	Images  []Image `json:"images,omitempty"`
-	Before  int64   `json:"before,omitempty"` // tokens
-	After   int64   `json:"after,omitempty"`
-	Usage   *Usage  `json:"usage,omitempty"`
+	Request int64    `json:"request,omitempty"` // that got the summary; 0: none was sent
+	By      string   `json:"by"`
+	How     string   `json:"how"`
+	Told    *Told    `json:"told,omitempty"`
+	Text    string   `json:"text"`
+	Whole   string   `json:"whole,omitempty"` // the summary, if it was too long for Text
+	More    []string `json:"more,omitempty"`  // notes that did not fit in Text, which points here
+	Files   []File   `json:"files,omitempty"`
+	Images  []Image  `json:"images,omitempty"`
+	Before  int64    `json:"before,omitempty"` // tokens
+	After   int64    `json:"after,omitempty"`
+	Usage   *Usage   `json:"usage,omitempty"`
 }
 
 // Rewind says that from here on the chat is as it was after record To.

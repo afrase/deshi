@@ -766,14 +766,56 @@ func TestIsFull(t *testing.T) {
 	}
 }
 
+// Ends that the message of a small window has no room for are told by it
+// all the same, so the file it names has to have them.
+func TestNotesThatDoNotFit(t *testing.T) {
+	b := newBakery(t, nil)
+	b.tellSize(8000)
+	bodies := []log.Body{log.Turn{Turn: 1}, log.Input{Text: "Serve"}}
+	var ends []log.Body
+	for i := range 8 {
+		call := fmt.Sprintf("c%d", i+1)
+		bodies = append(
+			bodies, log.Reply{Stop: log.StopToolUse, Calls: []log.Call{{Call: call, Command: "serve"}}},
+			log.Command{Call: call, Command: "serve " + strings.Repeat("rye ", 20)}, log.Result{Call: call, How: log.HowRunning},
+		)
+		ends = append(ends, log.Ended{Call: call, How: log.HowEnded, Exit: new(1)})
+	}
+	bodies = append(bodies, log.Reply{Stop: log.StopEnd, Text: "They run."}, log.End{Turn: 1, How: log.EndDone})
+	c := b.written(append(bodies, ends...)...)
+	notes := due(readLog(t, c.dir), true).notes
+	c.compact("", true)
+	c.ends(2)
+	c.closeAndCompare()
+
+	var body log.Compact
+	records := readLog(t, c.dir)
+	for _, r := range records {
+		if found, ok := r.Body.(log.Compact); ok {
+			body = found
+		}
+	}
+	n := len(body.More)
+	if n == 0 || n == len(notes) || !slices.Equal(body.More, notes[:n]) {
+		t.Fatalf("the file has %q of\n%q", body.More, notes)
+	}
+	want := fmt.Sprintf(`<note kind="notes">%d more are in "$DESHI_CHAT/log.jsonl".</note>`, n) + "\n" + strings.Join(notes[n:], "\n")
+	if !strings.Contains(body.Text, want) {
+		t.Errorf("the message is\n%s\nwithout\n%s", body.Text, want)
+	}
+	if again := due(records, false); again.told != nil {
+		t.Errorf("these are due again: %q", again.notes)
+	}
+}
+
 func TestFitting(t *testing.T) {
 	notes := []string{view.Note("a", nil, "1"), view.Note("b", nil, "2"), view.Note("c", nil, "3")}
 	all := strings.Join(notes, "\n")
-	if got := fitting(notes, len(all)+1); got != all {
-		t.Errorf("got %s", got)
+	if got, more := fitting(notes, len(all)+1); got != all || more != nil {
+		t.Errorf("got %s and %q", got, more)
 	}
 	want := `<note kind="notes">2 more are in "$DESHI_CHAT/log.jsonl".</note>` + "\n" + notes[2]
-	if got := fitting(notes, len(notes[2])+1); got != want {
-		t.Errorf("got %s", got)
+	if got, more := fitting(notes, len(notes[2])+1); got != want || !slices.Equal(more, notes[:2]) {
+		t.Errorf("got %s and %q", got, more)
 	}
 }
