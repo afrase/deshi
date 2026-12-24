@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -20,10 +21,10 @@ func TestProcessTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	members := membersOf(all, c.PID)
-	if len(members) == 0 || !contains(members, c.PID) || !members[0].start.Equal(c.Started) || members[0].group != c.PID {
+	if len(members) == 0 || !slices.Contains(pidsOf(members), c.PID) || !members[0].start.Equal(c.Started) || members[0].group != c.PID {
 		t.Errorf("table has %+v", members)
 	}
-	if contains(all, 1) != isThere(1) {
+	if slices.Contains(pidsOf(all), 1) != isThere(1) {
 		t.Error("process 1 is missing")
 	}
 }

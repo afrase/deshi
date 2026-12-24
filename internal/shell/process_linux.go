@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,8 +36,10 @@ func readProcesses() ([]process, error) {
 		return nil, err
 	}
 
+	// The newest first: one that forks and ends before it is read hides its
+	// child, and a chain of those is always at the end.
 	var all []process
-	for _, name := range names {
+	for _, name := range slices.Backward(names) {
 		pid, err := strconv.Atoi(name)
 		if err != nil {
 			continue

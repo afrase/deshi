@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -204,10 +205,11 @@ func (c *Command) ended(st status) {
 
 	// Something like >(tee log) ends a moment after the shell, and is not
 	// worth a word.
-	for until := time.Now().Add(settle); c.alive() && time.Now().Before(until); {
+	members, _ := look(c.members)
+	for until := time.Now().Add(settle); len(members) > 0 && time.Now().Before(until); {
 		time.Sleep(settle / 10)
+		members, _ = look(c.members)
 	}
-	members, _ := c.members()
 	c.tell()
 	c.finish(Result{How: Ended, Took: st.at.Sub(c.began), Groups: groupsOf(members)})
 }
@@ -215,8 +217,8 @@ func (c *Command) ended(st status) {
 // stop ends all that is left. reason is "" when the caller asked for it.
 func (c *Command) stop(reason string) []int {
 	took := time.Since(c.began)
-	stuck := end(c.members)
-	if c.status == nil && !contains(stuck, c.PID) {
+	stuck := pidsOf(end(c.members))
+	if c.status == nil && !slices.Contains(stuck, c.PID) {
 		st := <-c.exited
 		c.status = &st
 	}
@@ -224,9 +226,9 @@ func (c *Command) stop(reason string) []int {
 		_ = c.out.Truncate(maxOutput)
 	}
 	c.tell()
-	c.finish(Result{How: Stopped, Took: took, Reason: reason, Stuck: pidsOf(stuck)})
+	c.finish(Result{How: Stopped, Took: took, Reason: reason, Stuck: stuck})
 
-	return pidsOf(stuck)
+	return stuck
 }
 
 func (c *Command) finish(r Result) {
@@ -275,7 +277,7 @@ func (c *Command) alive() bool {
 	if p, ok := readProcess(c.seen.pid); ok && p.live && p.session == c.PID {
 		return true
 	}
-	members, err := c.members()
+	members, err := look(c.members)
 	if err != nil {
 		return true // unknown: look again
 	}

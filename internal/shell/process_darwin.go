@@ -30,14 +30,20 @@ func readProcesses() ([]process, error) {
 
 func processOf(k *unix.KinfoProc) process {
 	pid := int(k.Proc.P_pid)
-	// The table leaves the session out. A zombie has none to tell.
+	group := int(k.Eproc.Pgid)
+	// The table leaves the session out. One that has ended since can't tell
+	// it any more, but may have started another in its group: for this look
+	// it still lives.
 	session, err := unix.Getsid(pid)
+	if err != nil {
+		session = group
+	}
 	return process{
 		pid:     pid,
-		group:   int(k.Eproc.Pgid),
+		group:   group,
 		session: session,
 		start:   time.Unix(k.Proc.P_starttime.Unix()),
-		live:    k.Proc.P_stat != zombie && err == nil,
+		live:    k.Proc.P_stat != zombie,
 	}
 }
 

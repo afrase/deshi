@@ -19,6 +19,21 @@ func session(id int) ([]process, error) {
 	return membersOf(all, id), err
 }
 
+// look is find, asked again when it finds nobody. The table is not read in
+// one moment, so a process that forks and ends meanwhile can hide its child,
+// on a busy computer about once in a hundred times: one empty answer proves
+// nothing.
+func look(find func() ([]process, error)) ([]process, error) {
+	for range 5 {
+		found, err := find()
+		if err != nil || len(found) > 0 {
+			return found, err
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return nil, nil
+}
+
 func membersOf(all []process, session int) []process {
 	var members []process
 	for _, p := range all {
@@ -44,8 +59,4 @@ func pidsOf(members []process) []int {
 		pids = append(pids, p.pid)
 	}
 	return pids
-}
-
-func contains(members []process, pid int) bool {
-	return slices.Contains(pidsOf(members), pid)
 }

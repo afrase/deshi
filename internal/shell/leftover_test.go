@@ -25,7 +25,7 @@ func TestLeftover(t *testing.T) {
 	}{
 		{"shell and child", []process{at(100, 100, began), at(101, 100, began.Add(time.Minute)), at(7, 7, boot)}, boot, 2},
 		{"start read a little differently", []process{at(100, 100, began.Add(time.Second))}, boot, 1},
-		{"number reused", []process{at(100, 100, began.Add(time.Minute)), at(101, 100, began.Add(time.Minute))}, boot, 0},
+		{"number reused", []process{at(100, 100, began.Add(3*time.Second)), at(101, 100, began.Add(time.Minute))}, boot, 0},
 		{"shell gone", []process{at(101, 100, began.Add(time.Minute))}, boot, 1},
 		{"shell a zombie", []process{dead, at(101, 100, began.Add(time.Minute))}, boot, 1},
 		{"shell gone, restarted since", []process{at(101, 100, began.Add(3*time.Hour))}, began.Add(2 * time.Hour), 0},
@@ -60,10 +60,11 @@ func TestStopLeftover(t *testing.T) {
 	for name, command := range map[string]string{
 		"shell alive": "trap '' TERM; sleep 1000 & echo ready; wait; sleep 1000",
 		"shell gone":  "sleep 1000 & echo ready",
+		"forking":     forking + " echo ready",
 	} {
 		t.Run(name, func(t *testing.T) {
 			helper := exec.Command(os.Args[0], "-test.run=^TestCrashHelper$", "-test.v")
-			helper.Env = append(os.Environ(), crashEnv+"="+command)
+			helper.Env = append(os.Environ(), crashEnv+"="+command, "TMPDIR="+t.TempDir())
 			stdout, err := helper.StdoutPipe()
 			if err != nil {
 				t.Fatal(err)
@@ -90,14 +91,14 @@ func TestStopLeftover(t *testing.T) {
 			if _, err := StopLeftover(pid, started.Add(time.Hour)); err != nil {
 				t.Fatal(err)
 			}
-			if left, err := session(pid); err != nil || len(left) == 0 {
+			if left, err := look(func() ([]process, error) { return session(pid) }); err != nil || len(left) == 0 {
 				t.Fatalf("stopped with the wrong start time: %+v, %v", left, err)
 			}
 
 			if stuck, err := StopLeftover(pid, started); err != nil || len(stuck) > 0 {
 				t.Errorf("stuck %v, %v", stuck, err)
 			}
-			if left, err := session(pid); err != nil || len(left) > 0 {
+			if left, err := look(func() ([]process, error) { return session(pid) }); err != nil || len(left) > 0 {
 				t.Errorf("left %+v, %v", left, err)
 			}
 		})

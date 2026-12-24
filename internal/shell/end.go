@@ -24,7 +24,7 @@ func end(find func() ([]process, error)) []process {
 	last := polite.Add(grace)
 	asked := false
 	for {
-		left, err := find()
+		left, err := look(find)
 		if err == nil && len(left) == 0 {
 			return nil
 		}

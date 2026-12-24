@@ -12,6 +12,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// forking leaves a chain of processes behind that take no polite signal.
+// Each ends as soon as it has started the next one. It gives up after a
+// minute, should a test fail to end it.
+const forking = `perl -e '$SIG{TERM} = "IGNORE"; while (time - $^T < 60) { exit if fork }' &`
+
 func TestHandOver(t *testing.T) {
 	dir := t.TempDir()
 	stop := filepath.Join(dir, "stop")
@@ -127,6 +132,30 @@ func TestStopLeftBehind(t *testing.T) {
 	}
 	if stuck := c.Stop(); stuck != nil {
 		t.Errorf("a stop when all is gone gave %v", stuck)
+	}
+}
+
+// The chain is easily missed by one look at the table, and dies of nothing
+// but a kill.
+func TestForkingLeftBehind(t *testing.T) {
+	setVar(t, &grace, 500*time.Millisecond)
+	for range 3 {
+		c, _ := start(t, forking+" echo ready")
+		if r, _ := c.wait(t); r.How != Ended || len(r.Groups) != 1 {
+			t.Fatalf("result %+v", r)
+		}
+		for range 200 {
+			if members, err := look(c.members); err != nil || len(members) == 0 {
+				t.Fatalf("the chain was not seen: %v", err)
+			}
+		}
+		if isClosed(c.Gone()) {
+			t.Fatal("Gone is closed and the chain lives")
+		}
+		if stuck := c.Stop(); len(stuck) > 0 {
+			t.Errorf("could not end %v", stuck)
+		}
+		waitClosed(t, c.Gone())
 	}
 }
 
