@@ -219,6 +219,9 @@ func TestAnotherProgramWrote(t *testing.T) {
 	line := []byte(`{"n":11,"t":"2026-12-24T12:00:00Z","k":"turn","turn":2}` + "\n")
 	writeFile(t, dir, append(bytes.Clone(data), line[:9]...))
 	l, _ := open(t, dir)
+	if _, err := l.Append(End{}); !errors.Is(err, errTorn) {
+		t.Errorf("before Repair, Append says %v", err)
+	}
 	// What looked half written was only being written.
 	writeFile(t, dir, append(bytes.Clone(data), line...))
 	if err := l.Repair(); !errors.Is(err, errChanged) {
@@ -229,6 +232,26 @@ func TestAnotherProgramWrote(t *testing.T) {
 	}
 	if _, read := open(t, dir); len(read) != 11 {
 		t.Errorf("%d records are left", len(read))
+	}
+}
+
+func TestRepairLeavesAWholeLogAlone(t *testing.T) {
+	dir, _ := newChat(t, t.TempDir())
+	path := filepath.Join(dir, fileName)
+	old := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	l, _ := open(t, dir)
+	if err := l.Repair(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.ModTime().Equal(old) {
+		t.Errorf("the chat looks changed at %v", info.ModTime())
 	}
 }
 
@@ -268,11 +291,13 @@ func openOnBadDisk(t *testing.T, dir string) (*Log, *badDisk) {
 	return l, disk
 }
 
+var diskFailures = map[string]func(*badDisk){
+	"write": func(d *badDisk) { d.writeErr = syscall.ENOSPC },
+	"sync":  func(d *badDisk) { d.syncErr = syscall.ENOSPC },
+}
+
 func TestFailedWriteLeavesWholeRecords(t *testing.T) {
-	for what, fail := range map[string]func(*badDisk){
-		"write": func(d *badDisk) { d.writeErr = syscall.ENOSPC },
-		"sync":  func(d *badDisk) { d.syncErr = syscall.ENOSPC },
-	} {
+	for what, fail := range diskFailures {
 		dir, _ := newChat(t, t.TempDir())
 		before := readFile(t, dir)
 		l, disk := openOnBadDisk(t, dir)
@@ -290,19 +315,63 @@ func TestFailedWriteLeavesWholeRecords(t *testing.T) {
 	}
 }
 
-func TestFailedCutIsMadeUpFor(t *testing.T) {
-	dir, _ := newChat(t, t.TempDir())
+// failWithoutCut makes an Append fail in a way that leaves some of its line
+// in the file, or all of it if only the sync fails.
+func failWithoutCut(t *testing.T, dir string, fail func(*badDisk)) *Log {
+	t.Helper()
+	before := readFile(t, dir)
 	l, disk := openOnBadDisk(t, dir)
-	disk.writeErr, disk.truncateErr = syscall.ENOSPC, syscall.EIO
+	fail(disk)
+	disk.truncateErr = syscall.EIO
 	for range 2 {
 		if _, err := l.Append(End{Turn: 2, How: "a long word to be cut"}); err == nil {
 			t.Fatal("a full disk took a record")
 		}
 	}
-	disk.writeErr, disk.truncateErr = nil, nil
-	appendTo(t, l, End{})
-	if again, read := open(t, dir); len(read) != 11 || again.ReadOnly() != nil {
-		t.Errorf("%d records, %v", len(read), again.ReadOnly())
+	if len(readFile(t, dir)) == len(before) {
+		t.Fatal("nothing was left in the file")
+	}
+	disk.writeErr, disk.syncErr, disk.truncateErr = nil, nil, nil
+	return l
+}
+
+func TestFailedCutIsMadeUpFor(t *testing.T) {
+	for what, fail := range diskFailures {
+		for _, repair := range []bool{false, true} {
+			dir, _ := newChat(t, t.TempDir())
+			l := failWithoutCut(t, dir, fail)
+			if repair {
+				if err := l.Repair(); err != nil {
+					t.Errorf("%s: Repair says %v", what, err)
+				}
+			}
+			appendTo(t, l, End{})
+			if again, read := open(t, dir); len(read) != 11 || again.ReadOnly() != nil {
+				t.Errorf("%s: %d records, %v", what, len(read), again.ReadOnly())
+			}
+		}
+	}
+}
+
+func TestFailedCutSparesAnotherProgram(t *testing.T) {
+	for what, fail := range diskFailures {
+		dir, _ := newChat(t, t.TempDir())
+		l := failWithoutCut(t, dir, fail)
+		other, _ := open(t, dir)
+		if err := other.Repair(); err != nil {
+			t.Fatal(err)
+		}
+		appendTo(t, other, Input{Text: "From the other program"})
+		data := readFile(t, dir)
+		if _, err := l.Append(Turn{Turn: 3}); !errors.Is(err, errChanged) {
+			t.Errorf("%s: Append says %v", what, err)
+		}
+		if err := l.Repair(); !errors.Is(err, errChanged) {
+			t.Errorf("%s: Repair says %v", what, err)
+		}
+		if got := readFile(t, dir); !bytes.Equal(got, data) {
+			t.Errorf("%s: the other program's record became %q", what, got)
+		}
 	}
 }
 

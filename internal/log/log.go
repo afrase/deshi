@@ -20,6 +20,9 @@ const fileName = "log.jsonl"
 // it. Going on would give two records the same number.
 var errChanged = errors.New("the log has changed since it was read")
 
+// errTorn means that Repair didn't come before Append.
+var errTorn = errors.New("its last line is half written and has to be cut off first")
+
 // Log is one chat's file, open for reading and adding. It is not safe for
 // concurrent use, and it holds no lock: that only one program adds to a
 // chat is up to the caller.
@@ -28,7 +31,7 @@ type Log struct {
 	f        file
 	lines    counter
 	readOnly error
-	torn     bool // a failed write may have left bytes after lines.size
+	failed   []byte // the line of a failed write, if some of it may still be in the file
 }
 
 // file is what a log needs of an *os.File. A test puts a full disk here.
@@ -106,6 +109,8 @@ func begin(dir string, s Session) (*Log, Record, error) {
 // is left out, since another program may be writing it right now. At a
 // broken line it stops: the chat then has the records before that line,
 // and ReadOnly says why.
+//
+// To add to the chat, take its lock, then call Repair, then Append.
 func Open(dir string) (*Log, []Record, error) {
 	//nolint:gosec // the caller's own folder of chats
 	f, err := os.OpenFile(filepath.Join(dir, fileName), os.O_RDWR, 0)
@@ -169,27 +174,40 @@ func (l *Log) Calls() int { return l.lines.calls }
 func (l *Log) Close() error { return l.f.Close() }
 
 // Repair cuts off a half-written last line. Only the program that holds
-// the chat's lock may call it. A chat that can only be read stays as it is.
+// the chat's lock may call it. A chat that can only be read stays as it is,
+// and so does a whole one, down to the time it was last changed.
 func (l *Log) Repair() error {
 	if l.readOnly != nil {
 		return nil //nolint:nilerr // a reason that Open gave, not a failure here
 	}
-	info, err := l.f.Stat()
-	if err != nil {
+	tail, err := l.tail()
+	if err != nil || len(tail) == 0 {
 		return err
 	}
-	tail := make([]byte, max(0, info.Size()-l.lines.size))
-	if _, err := l.f.ReadAt(tail, l.lines.size); err != nil && !errors.Is(err, io.EOF) {
-		return err
-	}
-	if info.Size() < l.lines.size || bytes.IndexByte(tail, '\n') >= 0 {
+	if !bytes.HasPrefix(l.failed, tail) && bytes.IndexByte(tail, '\n') >= 0 {
 		return errChanged
 	}
 	return l.f.Truncate(l.lines.size)
 }
 
+// tail gives what the file has after the last record that is known here.
+func (l *Log) tail() ([]byte, error) {
+	info, err := l.f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() < l.lines.size {
+		return nil, errChanged
+	}
+	tail := make([]byte, info.Size()-l.lines.size)
+	_, err = l.f.ReadAt(tail, l.lines.size)
+	return tail, err
+}
+
 // Append writes a record and returns it as it will be read back. If the
-// write fails, the file is cut back to the last whole record.
+// write fails, the file is cut back to the last whole record. It refuses if
+// the file has more than was read: a half-written line that Repair has not
+// cut off, or what another program added.
 func (l *Log) Append(b Body) (Record, error) {
 	if l.readOnly != nil {
 		return Record{}, fmt.Errorf("the chat can only be read: %w", l.readOnly)
@@ -210,19 +228,23 @@ func (l *Log) Append(b Body) (Record, error) {
 }
 
 func (l *Log) write(line []byte, sync bool) error {
-	if l.torn {
+	tail, err := l.tail()
+	switch {
+	case err != nil:
+		return err
+	case len(tail) == 0:
+	case bytes.HasPrefix(l.failed, tail):
+		// Only our own leftover may go. After a failed write another
+		// program may have worked in the chat.
 		if err := l.f.Truncate(l.lines.size); err != nil {
 			return err
 		}
-		l.torn = false
-	}
-	info, err := l.f.Stat()
-	if err != nil {
-		return err
-	}
-	if info.Size() != l.lines.size {
+	case bytes.IndexByte(tail, '\n') < 0:
+		return errTorn
+	default:
 		return errChanged
 	}
+	l.failed = nil
 	_, err = l.f.WriteAt(line, l.lines.size)
 	if err == nil && sync {
 		err = l.f.Sync()
@@ -231,7 +253,7 @@ func (l *Log) write(line []byte, sync bool) error {
 		return nil
 	}
 	if cut := l.f.Truncate(l.lines.size); cut != nil {
-		l.torn = true // the next write tries again
+		l.failed = line // the next write tries again
 		return errors.Join(err, cut)
 	}
 	return err
