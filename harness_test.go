@@ -2,6 +2,7 @@ package deshi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -54,7 +55,11 @@ func newBakery(t *testing.T, change func(*Config), script ...fake.Step) *bakery 
 	}
 	b.Harness = h
 	t.Cleanup(func() {
-		if err := h.Close(t.Context()); err != nil && t.Context().Err() == nil {
+		// t.Context() is over by now, and Close must not return before the
+		// commands have ended.
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := h.Close(ctx); err != nil {
 			t.Error(err)
 		}
 		if v := b.server.Violations(); v != nil {

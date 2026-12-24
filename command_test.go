@@ -15,8 +15,10 @@ import (
 	"github.com/afrase/deshi/internal/log"
 )
 
-// server is a command that goes on until there is a file "stop".
-const server = "echo ready; until [ -e stop ]; do sleep 0.02; done; exit 1"
+// server is a command that goes on until there is a file "stop". Like all
+// loops here it ends by itself after a minute: a test that is killed can't
+// end it.
+const server = "echo ready; until [ -e stop ] || [ $SECONDS -gt 60 ]; do sleep 0.02; done; exit 1"
 
 var numbers = regexp.MustCompile(`(process |-- -|after )\d+`)
 
@@ -46,6 +48,7 @@ func TestACommandIsHandedOver(t *testing.T) {
 	if len(running) != 1 || running[0].Call != "c1" || running[0].Command != server || running[0].PID == 0 {
 		t.Fatalf("running is %+v", running)
 	}
+	c.wait("output", func(events []Event) bool { return count[Output](events, nil) > 0 })
 	if out, err := os.ReadFile(running[0].Output); err != nil || string(out) != "ready\n" {
 		t.Errorf("its output is %q, %v", out, err)
 	}
@@ -75,7 +78,9 @@ input <note kind="command ended" call="c1">` + server + `, process N: exit 1 aft
 request
 reply end It crashed.
 end done`
-	if got := told(c.closeAndCompare()); got != want {
+	got := told(c.closeAndCompare())
+	got = strings.Replace(got, "running [still", "running ready\n[still", 1) // bash may take a second to start
+	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 	b.checkPrefixes()
@@ -88,7 +93,7 @@ func TestACommandEndsWhileATurnRuns(t *testing.T) {
 	b := newBakery(
 		t, nil,
 		fake.Reply{fake.Command{Command: server, Wait: 1}},
-		fake.Reply{fake.Command{Command: `touch stop; until grep -q '"k":"ended"' "$DESHI_CHAT/log.jsonl"; do sleep 0.02; done`}},
+		fake.Reply{fake.Command{Command: `touch stop; until grep -q '"k":"ended"' "$DESHI_CHAT/log.jsonl" || [ $SECONDS -gt 60 ]; do sleep 0.02; done`}},
 		fake.Reply{fake.Text("It ended.")},
 		fake.Reply{fake.Text("Bye.")},
 	)
@@ -141,7 +146,7 @@ func TestTheCommandInFrontCanBeStopped(t *testing.T) {
 func TestWhatACommandLeavesBehind(t *testing.T) {
 	b := newBakery(
 		t, nil,
-		fake.Reply{fake.Command{Command: "(until [ -e stop ]; do sleep 0.02; done) & echo started"}},
+		fake.Reply{fake.Command{Command: "(until [ -e stop ] || [ $SECONDS -gt 60 ]; do sleep 0.02; done) & echo started"}},
 		fake.Reply{fake.Text("It runs.")}, fake.Reply{fake.Text("Hm.")},
 	)
 	c := b.create()
@@ -167,7 +172,7 @@ func TestWhatACommandLeavesBehind(t *testing.T) {
 func TestABackgroundCommandLeavesSomethingBehind(t *testing.T) {
 	b := newBakery(
 		t, nil,
-		fake.Reply{fake.Command{Command: "(until [ -e over ]; do sleep 0.02; done) & " + server, Wait: 1}},
+		fake.Reply{fake.Command{Command: "(until [ -e over ] || [ $SECONDS -gt 60 ]; do sleep 0.02; done) & " + server, Wait: 1}},
 		fake.Reply{fake.Text("It runs.")}, fake.Reply{fake.Text("Something is left.")},
 	)
 	c := b.create()

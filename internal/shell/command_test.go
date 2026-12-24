@@ -23,7 +23,7 @@ func TestHandOver(t *testing.T) {
 	began := time.Now()
 	dir := t.TempDir()
 	stop := filepath.Join(dir, "stop")
-	c, out := start(t, "echo ready; until [ -e "+stop+" ]; do sleep 0.02; done; echo bye; exit 3")
+	c, out := start(t, "echo ready; until [ -e "+stop+" ] || [ $SECONDS -gt 60 ]; do sleep 0.02; done; echo bye; exit 3")
 	out.waitReady(t)
 
 	r := c.Wait(context.Background(), time.Millisecond)
@@ -122,13 +122,13 @@ func TestShortHelper(t *testing.T) {
 
 func TestStop(t *testing.T) {
 	tests := []struct{ name, command, out string }{
-		{"polite", "exec 2>/dev/null; trap 'echo closing; exit 0' TERM; echo ready; while :; do sleep 0.01; done", "ready\nclosing\n"},
-		{"deaf", "trap '' TERM; echo ready; while :; do sleep 0.01; done", "ready\n"},
+		{"polite", "exec 2>/dev/null; trap 'echo closing; exit 0' TERM; echo ready; while [ $SECONDS -lt 60 ]; do sleep 0.01; done", "ready\nclosing\n"},
+		{"deaf", "trap '' TERM; echo ready; while [ $SECONDS -lt 60 ]; do sleep 0.01; done", "ready\n"},
 		{"suspended", "echo ready; kill -STOP $$", "ready\n"},
 		// An old bash may complain of its own job control.
-		{"other group", "exec 2>/dev/null; set -m; (trap '' TERM; echo ready; while :; do sleep 0.01; done) & wait", "ready\n"},
+		{"other group", "exec 2>/dev/null; set -m; (trap '' TERM; echo ready; while [ $SECONDS -lt 60 ]; do sleep 0.01; done) & wait", "ready\n"},
 		// Each process ends at once and leaves the next one behind.
-		{"fork loop", "trap '' TERM; hop() { sleep 0.01; hop & }; hop & hop & hop & echo ready; wait; sleep 1000", "ready\n"},
+		{"fork loop", "trap '' TERM; hop() { sleep 0.01; if [ $SECONDS -lt 60 ]; then hop & fi; }; hop & hop & hop & echo ready; wait; sleep 1000", "ready\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -255,7 +255,7 @@ func TestZombies(t *testing.T) {
 		for (1..3) { fork or exit }
 		setsid;
 		print "ready\n";
-		usleep(20000) until -e "`+stop+`";
+		usleep(20000) until -e "`+stop+`" or time - $^T > 60;
 		print "over\n"' & sleep 1000`)
 	t.Cleanup(func() {
 		if err := os.WriteFile(stop, nil, 0o600); err != nil {

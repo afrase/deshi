@@ -16,7 +16,7 @@ func TestEscaped(t *testing.T) {
 		fork and exit;
 		setsid;
 		print "ready\n";
-		usleep(20000) until -e "`+stop+`";
+		usleep(20000) until -e "`+stop+`" or time - $^T > 60;
 		print "over\n"' ; exit 2`)
 	out.waitReady(t)
 	c.wait(t)
@@ -44,7 +44,7 @@ func waitEmpty(t *testing.T, c *Command) {
 
 func TestOutputLimit(t *testing.T) {
 	setVar(t, &maxOutput, 1<<20)
-	c, _ := start(t, "while :; do head -c 100000 /dev/zero | tr '\\0' x; done")
+	c, _ := start(t, "while [ $SECONDS -lt 60 ]; do head -c 100000 /dev/zero | tr '\\0' x; done")
 	r, _ := c.wait(t)
 	if r.How != Stopped || r.Reason != "its output passed 1 MiB" || r.Bytes != 1<<20 {
 		t.Errorf("result %+v", r)
@@ -60,7 +60,7 @@ func TestOutputLimitAtTheEnd(t *testing.T) {
 		// Its goroutine is held up until both have happened.
 		started := make(chan *Command, 1)
 		var once sync.Once
-		spec := testSpec(t, "echo flour; until [ -e go ]; do sleep 0.02; done; echo salt and rye; exit 3")
+		spec := testSpec(t, "echo flour; until [ -e go ] || [ $SECONDS -gt 60 ]; do sleep 0.02; done; echo salt and rye; exit 3")
 		spec.Live = func(Piece) {
 			once.Do(func() {
 				c := <-started
@@ -92,7 +92,7 @@ func waitBoth(t *testing.T, c *Command) {
 
 // The result waits for output that is still on its way to the file.
 func TestSlowCopy(t *testing.T) {
-	c, _ := start(t, "until [ -e go ]; do sleep 0.02; done; echo flour")
+	c, _ := start(t, "until [ -e go ] || [ $SECONDS -gt 60 ]; do sleep 0.02; done; echo flour")
 	c.out.mu.Lock()
 	err := os.WriteFile(filepath.Join(c.spec.Dir, "go"), nil, 0o600)
 	early := false
@@ -110,7 +110,7 @@ func TestSlowCopy(t *testing.T) {
 func TestLateReason(t *testing.T) {
 	setVar(t, &maxOutput, 1<<20)
 	more := filepath.Join(t.TempDir(), "more")
-	c, _ := start(t, "(until [ -e "+more+" ]; do sleep 0.02; done; exec cat /dev/zero) & echo ready")
+	c, _ := start(t, "(until [ -e "+more+" ] || [ $SECONDS -gt 60 ]; do sleep 0.02; done; exec cat /dev/zero) & echo ready")
 	r, _ := c.wait(t)
 	if r.How != Ended || r.Reason != "" || len(r.Groups) != 1 {
 		t.Fatalf("result %+v", r)
