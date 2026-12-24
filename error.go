@@ -14,6 +14,9 @@ import (
 var (
 	// ErrRunning means that a turn runs, so the chat takes no other now.
 	ErrRunning = errors.New("a turn is running")
+	// ErrPoint means that an event is no point to go back to: it isn't in the
+	// chat as it stands, or its step isn't finished. Nothing was changed.
+	ErrPoint = errors.New("the chat can't go back to there")
 	// ErrClosed means that Close was called.
 	ErrClosed = errors.New("it is closed")
 )
