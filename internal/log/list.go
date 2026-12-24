@@ -13,7 +13,7 @@ import (
 // Info is what a list of chats shows.
 type Info struct {
 	ID, Folder       string
-	Title            string // the start of the first message, as far as readInfo looks
+	Title            string // the start of the first message, as far as ReadInfo looks
 	Created, Updated time.Time
 	From             string // the chat it was forked from
 }
@@ -33,7 +33,7 @@ func List(root, folder string) ([]Info, error) {
 	}
 	var infos []Info
 	for _, e := range entries {
-		info, ok := readInfo(filepath.Join(root, e.Name(), fileName))
+		info, ok := ReadInfo(filepath.Join(root, e.Name()))
 		if ok && (folder == "" || info.Folder == folder) {
 			infos = append(infos, info)
 		}
@@ -47,11 +47,12 @@ func List(root, folder string) ([]Info, error) {
 	return infos, nil
 }
 
-// readInfo reads only as far as the first whole reply. So a first message
-// that was stopped and taken back gives the title to the next one, but one
-// that is taken back later keeps it.
-func readInfo(path string) (Info, bool) {
-	f, err := os.Open(path) //nolint:gosec // a chat in the folder that was given
+// ReadInfo gives what a list shows of the chat in dir, or false if there is
+// no readable one. It reads only as far as the first whole reply. So a first
+// message that was stopped and taken back gives the title to the next one,
+// but one that is taken back later keeps it.
+func ReadInfo(dir string) (Info, bool) {
+	f, err := os.Open(filepath.Join(dir, fileName)) //nolint:gosec // a chat in the folder that was given
 	if err != nil {
 		return Info{}, false
 	}

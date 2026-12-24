@@ -79,7 +79,7 @@ func TestTitleIsOfTheMessageThatCounts(t *testing.T) {
 			appendTo(t, l, b)
 		}
 		closeLog(t, l)
-		info, ok := readInfo(filepath.Join(l.Dir(), fileName))
+		info, ok := ReadInfo(l.Dir())
 		if !ok || info.Title != c.want {
 			t.Errorf("%s: the title is %q, want %q", name, info.Title, c.want)
 		}
