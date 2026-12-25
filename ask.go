@@ -42,8 +42,8 @@ func (s *Session) Ask(ctx context.Context, text string) (Answer, error) {
 }
 
 // whileOpen gives a context that is done, with ErrClosed as its cause, when the
-// chat is closed. cancel has to be called.
-func (s *Session) whileOpen(ctx context.Context) (open context.Context, cancel func()) {
+// chat is closed. The function ends it, and has to be called.
+func (s *Session) whileOpen(ctx context.Context) (context.Context, func()) {
 	open, end := context.WithCancelCause(ctx)
 	go func() {
 		select {
