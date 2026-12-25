@@ -63,8 +63,8 @@ type Options struct {
 	URL        string   `json:"url"`
 	Model      string   `json:"model"`
 	Effort     string   `json:"effort,omitempty"`
-	Window     int64    `json:"window,omitempty"` // tokens; 0: unknown
-	Output     int64    `json:"output,omitempty"` // tokens; 0: unknown
+	Window     int64    `json:"window,omitempty"`   // tokens; 0: unknown
+	Output     int64    `json:"output,omitempty"`   // tokens; 0: unknown
 	Adaptive   bool     `json:"adaptive,omitempty"` // adaptive thinking is asked for
 	Unsure     bool     `json:"unsure,omitempty"`   // the server doesn't say whether the model takes Adaptive
 	Efforts    []string `json:"efforts,omitzero"`   // as the server lists them; nil: it doesn't
