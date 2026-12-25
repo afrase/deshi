@@ -35,6 +35,7 @@ func addConnection(ctx context.Context, args []string, std streams) error {
 	if err != nil {
 		return err
 	}
+	defer func() { _ = harness.Close(ctx) }() // no chat is open, only the public list may still come
 	c := deshi.Connection{Name: args[0]}
 	word := "Added "
 	all, listErr := harness.Connections()

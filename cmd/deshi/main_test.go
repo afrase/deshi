@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +32,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv("DESHI_TEST_MAIN") != "" {
 		main()
 	}
+	_ = os.Setenv("DESHI_CATALOG", "off") // no test asks the real one
 	m.Run()
 }
 
@@ -203,7 +206,7 @@ func TestWhatIsKnownOfTheModels(t *testing.T) {
 		t.Errorf("without a connection: got %q, %q, exit %d", out, errs, code)
 	}
 	s.server.SetModels(
-		fake.Model{ID: "baker-1", Adaptive: true, Efforts: []string{"low", "high"}},
+		fake.Model{ID: "baker-1", Window: 200_000, Adaptive: true, Efforts: []string{"low", "high"}},
 		fake.Model{ID: "loaf", Silent: true, Adaptive: true, Efforts: []string{"low", "high"}, APIs: []string{"chat/completions"}},
 		fake.Model{ID: "rye", Silent: true},
 	)
@@ -219,12 +222,15 @@ func TestWhatIsKnownOfTheModels(t *testing.T) {
 	want := `work/baker-1
   API: messages, from the server's list
   efforts: low, high (from the server's list)
+  window: 200000 tokens (from the server's list)
 work/loaf
   API: chat, since the server refused another one
   efforts: low, high (the server named them when it refused another)
+  window: unknown
 work/rye
   API: chat, as you chose
   efforts: unknown, nobody has named any; --effort takes any word
+  window: unknown
 `
 	n := len(s.server.Requests())
 	for _, args := range [][]string{{"models"}, {"models", "work"}} {
@@ -234,6 +240,49 @@ work/rye
 	}
 	if len(s.server.Requests()) != n {
 		t.Error("the server was asked")
+	}
+}
+
+// What the server leaves out comes from the public list, which is fetched with the
+// connection and read from then on.
+func TestThePublicList(t *testing.T) {
+	var asked atomic.Int64
+	list := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		_, _ = io.WriteString(w, `{"mill": {"npm": "mill-client", "models": {
+			"loaf": {"reasoning": true, "reasoning_options": [{"type": "effort", "values": ["low", "high"]}], "limit": {"context": 90000}},
+			"flat": {"reasoning": false}
+		}}}`)
+	}))
+	t.Cleanup(list.Close)
+	s := newShop(t)
+	s.server.SetModels(fake.Model{ID: "mill/loaf", Silent: true}, fake.Model{ID: "mill/flat", Silent: true}, fake.Model{ID: "rye", Silent: true})
+	t.Setenv("DESHI_CATALOG", list.URL)
+	if out, errs, code := s.run("connect", "add", "work", "--url", s.url, "--key-env", "OVEN_KEY"); code != 0 {
+		t.Fatalf("got %q, %q, exit %d", out, errs, code)
+	}
+	want := `work/mill/loaf
+  API: chat is tried first, as the public list of models has it
+  efforts: low, high (from the public list of models)
+  window: 90000 tokens (from the public list of models)
+work/mill/flat
+  API: chat is tried first, as the public list of models has it
+  efforts: none, the public list of models says that it takes none
+  window: unknown
+work/rye
+  API: responses is tried first, nobody has named one
+  efforts: low, high (most models take these, nobody has confirmed them for this one)
+  window: unknown
+`
+	if out, errs, code := s.run("models"); out != want || errs != "" || code != 0 {
+		t.Errorf("got %s, %q, exit %d", out, errs, code)
+	}
+	t.Setenv("DESHI_CATALOG", "off")
+	if out, _, code := s.run("models"); strings.Contains(out, "public") || strings.Contains(out, "most models") || code != 0 {
+		t.Errorf("turned off it says %s, exit %d", out, code)
+	}
+	if n := asked.Load(); n != 1 {
+		t.Errorf("the list was fetched %d times", n)
 	}
 }
 
