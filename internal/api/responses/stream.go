@@ -108,8 +108,11 @@ func (r *reader) take(data []byte) error {
 		if e.Response == nil {
 			return r.events.Broken("the server sent a " + kind.Type + " with no reply in it")
 		}
-		if e.Response.Status == "failed" {
+		switch e.Response.Status {
+		case "failed":
 			return r.events.Failure(data)
+		case "cancelled":
+			return r.events.Broken("the server ended the reply before the model did")
 		}
 		r.end = e.Response
 		if r.end.Status == "" {

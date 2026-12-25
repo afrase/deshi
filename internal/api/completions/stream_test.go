@@ -201,6 +201,7 @@ func TestCalls(t *testing.T) {
 		"an object":                    {[]string{calls(one(first, "a", `"name":"bash","arguments":{"command":"ls"}`)), over("stop"), end}, "a", log.StopToolUse, false},
 		"cut after it":                 {[]string{calls(one(first, "a", `"name":"bash",`+args)), over("length"), end}, "a", log.StopLength, false},
 		"cut inside the second":        {[]string{calls(one(first, "a", `"name":"bash",`+args), one(second, "b", `"name":"bash","arguments":"{\"comm"`)), over("length"), end}, "a", log.StopLength, true},
+		"cut, in another word":         {[]string{calls(one(first, "a", `"name":"bash",`+args), one(second, "b", `"name":"bash","arguments":"{\"comm"`)), over("model_length"), end}, "a", log.StopLength, true},
 		"cut before its arguments":     {[]string{calls(one(first, "a", `"name":"bash","arguments":""`)), over("length"), end}, "", log.StopLength, true},
 		"the server just stops":        {[]string{calls(one(first, "a", `"name":"bash",`+args)), over("stop")}, "a", log.StopToolUse, false},
 		"nothing at all":               {[]string{over("stop"), end}, "", log.StopEnd, false},
@@ -335,6 +336,9 @@ func TestStreamFails(t *testing.T) {
 		{canned(word, `{"choices":[{"delta":{},"finish_reason":"error"}],"error":{"code":502,"message":"Gone"}}`), api.ServerError, "Half"},
 		{canned(word, `{"object":"error","code":400,"message":"too much"}`), api.Refused, "Half"},
 		{canned(word, over("error")), api.Broken, "Half"},
+		{canned(word, over("abort"), end), api.Broken, "Half"},
+		{canned(word, over("aborted"), end), api.Broken, "Half"},
+		{canned(word, piece(`{"tool_calls":[{"index":0,"id":"a","function":{"name":"bash","arguments":"{}"}}]}`), over("insufficient_system_resource"), end), api.Broken, "Half"},
 		{canned(word), api.Broken, "Half"},
 		{canned(word, end), api.Broken, "Half"}, // a gateway may write that behind anything
 		{canned(word, `[]`), api.Broken, "Half"},

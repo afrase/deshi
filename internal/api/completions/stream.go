@@ -76,6 +76,13 @@ type callPiece struct {
 	}
 }
 
+// broken has the reasons for an end that is none: the server gave up. The API has no
+// word for it, so each server has its own. A call may look whole then and be half.
+var broken = map[string]bool{"error": true, "abort": true, "aborted": true, "insufficient_system_resource": true}
+
+// tooLong has the reasons that say that the reply was too long.
+var tooLong = map[string]bool{"length": true, "max_tokens": true, "model_length": true}
+
 // madeCall is a call as it comes in.
 type madeCall struct {
 	index     *int
@@ -127,8 +134,8 @@ func (r *reader) take(data []byte) error {
 		if err := r.add(choice.Delta); err != nil {
 			return err
 		}
-		if choice.Reason == "error" {
-			return r.events.Broken("the reply failed, and the server didn't say why")
+		if broken[choice.Reason] {
+			return r.events.Broken("the server ended the reply before the model did: " + choice.Reason)
 		}
 		r.reason = cmp.Or(choice.Reason, r.reason)
 	}
@@ -262,7 +269,7 @@ func (r *reader) part() log.Reply {
 // whole is the complete reply.
 func (r *reader) whole() (log.Reply, error) {
 	reply := log.Reply{Text: r.text.String(), Thinking: r.thinking.String(), Usage: r.used}
-	cut := r.reason == "length" || r.reason == "max_tokens"
+	cut := tooLong[r.reason]
 	back := api.Object{{Name: "role", Value: json.RawMessage(`"assistant"`)}, {Name: "content", Value: json.RawMessage("null")}}
 	var err error
 	add := func(o api.Object, name string, v any) api.Object {

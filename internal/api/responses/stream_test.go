@@ -348,6 +348,7 @@ func TestStreamFails(t *testing.T) {
 		{canned(word, `{"type":"response.output_text.delta","output_index":"0"}`), api.Broken, "Half"},
 		{canned(word, `{"type":"response.completed"}`), api.Broken, "Half"},
 		{canned(word, done("0", `[]`)), api.Broken, "Half"},
+		{canned(word, `{"type":"response.completed","response":{"status":"cancelled"}}`), api.Broken, "Half"},
 	} {
 		reply, err := ask(t, connect(t, fake.New(c.step)), bareRequest())
 		e, ok := errors.AsType[*api.Error](err)
