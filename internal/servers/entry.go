@@ -22,6 +22,16 @@ const (
 	fieldHeaders = "headers"
 	fieldEnabled = "enabled"
 	fieldTimeout = "timeout"
+	fieldOAuth   = "oauth"
+)
+
+// Those in the object oauth.
+const (
+	fieldClient   = "clientId"
+	fieldSecret   = "clientSecret"
+	fieldPort     = "callbackPort"
+	fieldMetadata = "authServerMetadataUrl"
+	fieldScopes   = "scopes"
 )
 
 // format is what differs between the harness's own file and a project's.
@@ -70,6 +80,9 @@ func (f format) read(name, source string, raw json.RawMessage) Server {
 	} else {
 		s.Command = ""
 		s.Headers, err = texts(o, fieldHeaders)
+		if err == nil {
+			s.OAuth, err = readOAuth(o.Get(fieldOAuth))
+		}
 	}
 	if err != nil {
 		return fail(err)
@@ -84,6 +97,44 @@ func (f format) read(name, source string, raw json.RawMessage) Server {
 	}
 	s.Err = s.check()
 	return s
+}
+
+func readOAuth(raw json.RawMessage) (OAuth, error) {
+	var a OAuth
+	if raw == nil || string(raw) == "null" {
+		return a, nil
+	}
+	o, err := api.ParseObject(raw)
+	if err != nil {
+		return a, fmt.Errorf("its %s has to be an object", fieldOAuth)
+	}
+	for _, f := range a.texts() {
+		if *f.value, err = text(o, f.name); err != nil {
+			return OAuth{}, fmt.Errorf("in its %s: %w", fieldOAuth, err)
+		}
+	}
+	if a.CallbackPort, err = value(o, fieldPort, 0, "a whole number"); err != nil {
+		return OAuth{}, fmt.Errorf("in its %s: %w", fieldOAuth, err)
+	}
+	return a, nil
+}
+
+// writeOAuth puts it into the object that is there. nil is for an empty one.
+func writeOAuth(old json.RawMessage, a OAuth) api.Object {
+	o, _ := api.ParseObject(old) // there may be none
+	put := func(name string, v any, there bool) {
+		if !there {
+			o = slices.DeleteFunc(o, func(f api.Field) bool { return f.Name == name })
+			return
+		}
+		raw, _ := api.Encode(v) // a text or a number can always be written
+		o = o.With(name, raw)
+	}
+	for _, f := range a.texts() {
+		put(f.name, *f.value, *f.value != "")
+	}
+	put(fieldPort, a.CallbackPort, a.CallbackPort != 0)
+	return o
 }
 
 func kindOf(kind string, s Server) (Kind, error) {
@@ -202,6 +253,8 @@ func (f format) write(old json.RawMessage, s Server) (json.RawMessage, error) {
 	put(fieldEnv, sameOrder(o.Get(fieldEnv), s.Env), len(s.Env) > 0)
 	put(fieldURL, s.URL, s.Kind == Remote)
 	put(fieldHeaders, sameOrder(o.Get(fieldHeaders), s.Headers), len(s.Headers) > 0)
+	oauth := writeOAuth(o.Get(fieldOAuth), s.OAuth)
+	put(fieldOAuth, oauth, s.Kind == Remote && len(oauth) > 0)
 	if on, bad := value(o, fieldEnabled, true, ""); bad != nil || on == s.Off {
 		put(fieldEnabled, false, s.Off)
 	}

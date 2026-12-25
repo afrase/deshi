@@ -121,8 +121,8 @@ func (s Server) checkToSave() error {
 	switch {
 	case s.filled != nil:
 		return errors.New("the values of its variables are filled in, and they don't belong in the file")
-	case s.Kind == Local && (s.URL != "" || len(s.Headers) > 0):
-		return errors.New("a program has no url and no headers")
+	case s.Kind == Local && (s.URL != "" || len(s.Headers) > 0 || s.OAuth != OAuth{}):
+		return errors.New("a program has no url, no headers and no oauth")
 	case s.Kind == Remote && (s.Command != "" || len(s.Args) > 0 || len(s.Env) > 0):
 		return errors.New("a server with a url has no command, args or env")
 	}

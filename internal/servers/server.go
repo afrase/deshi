@@ -41,6 +41,7 @@ type Server struct {
 
 	URL     string // of a Remote one
 	Headers map[string]string
+	OAuth   OAuth // what a sign-in needs to know, if it can't find it out
 
 	Off     bool          // the user has turned it off
 	Timeout time.Duration // the longest silence in a call; 0 is the default
@@ -49,6 +50,17 @@ type Server struct {
 	Err error
 
 	filled []string // the values of variables that Fill has put in
+}
+
+// OAuth is what the user says of the sign-in to a Remote server. Most servers
+// need none of it. The names in the files are those that other agents use too,
+// but for the secret, which those keep elsewhere.
+type OAuth struct {
+	ClientID     string // of a client that the user has registered there by hand
+	ClientSecret string // its secret, if it has one; best as ${NAME}
+	CallbackPort int    // where the browser comes back to; 0 is any free port
+	MetadataURL  string // of the authorization server, in place of what the server says
+	Scopes       string // what to ask for, with spaces between; "" is what the server says
 }
 
 // maxTimeout is as long as any call may take.
@@ -83,7 +95,7 @@ func folded(name string) string { return separators.Replace(strings.ToLower(name
 func (s Server) Runs(other Server) bool {
 	return s.Name == other.Name && s.Source == other.Source && s.Kind == other.Kind && s.Off == other.Off &&
 		s.Command == other.Command && slices.Equal(s.Args, other.Args) && maps.Equal(s.Env, other.Env) &&
-		s.URL == other.URL && maps.Equal(s.Headers, other.Headers) && s.Err == nil && other.Err == nil
+		s.URL == other.URL && maps.Equal(s.Headers, other.Headers) && s.OAuth == other.OAuth && s.Err == nil && other.Err == nil
 }
 
 // Alike says whether two names differ in no more than their case and their
@@ -154,7 +166,47 @@ func (s Server) checkRemote() error {
 			return fmt.Errorf("the value of the header %s has a line break or another control character in it", start(name))
 		}
 	}
+	return s.OAuth.check()
+}
+
+func (o *OAuth) check() error {
+	const most = 1<<16 - 1
+	if o.CallbackPort < 0 || o.CallbackPort > most {
+		return fmt.Errorf("the %s in its %s has to be between 1 and %d", fieldPort, fieldOAuth, most)
+	}
+	if o.ClientID == "" && o.ClientSecret != "" {
+		return fmt.Errorf("its %s has a %s without a %s", fieldOAuth, fieldSecret, fieldClient)
+	}
+	for _, f := range o.texts() {
+		if strings.ContainsFunc(*f.value, unicode.IsControl) {
+			return fmt.Errorf("the %s in its %s has a line break or another control character in it", f.name, fieldOAuth)
+		}
+	}
 	return nil
+}
+
+type oauthText struct {
+	name  string // in a file
+	value *string
+}
+
+// texts gives the fields that are texts, to read or to change.
+func (o *OAuth) texts() []oauthText {
+	return []oauthText{{fieldClient, &o.ClientID}, {fieldSecret, &o.ClientSecret}, {fieldMetadata, &o.MetadataURL}, {fieldScopes, &o.Scopes}}
+}
+
+// SignsIn says whether the user can sign in to a server in the browser. One with
+// a key of the user's own in its headers takes that.
+func (s Server) SignsIn() bool {
+	if s.Kind != Remote {
+		return false
+	}
+	for name := range s.Headers {
+		if strings.EqualFold(name, "Authorization") {
+			return false
+		}
+	}
+	return true
 }
 
 // address reads the url. An error doesn't quote it, since there may be a key in
@@ -188,6 +240,9 @@ func (s Server) Fill(env []string) (Server, error) {
 		s.Args[i] = f.fill(arg)
 	}
 	s.Env, s.Headers = f.all(s.Env), f.all(s.Headers)
+	for _, text := range s.OAuth.texts() {
+		*text.value = f.fill(*text.value)
+	}
 	s.filled = f.used
 	if len(f.missing) > 0 {
 		slices.Sort(f.missing)
@@ -242,11 +297,11 @@ func (f *filler) all(values map[string]string) map[string]string {
 }
 
 // Secrets gives what may be a key in a server that was filled, beside its
-// headers and what is typed in its url: the values of Env, and of each variable
-// that was put in somewhere. Nobody says which are keys. A folder isn't one, and
+// headers and what is typed in its url: the values of Env, the secret of a
+// client, and the value of each variable that was put in somewhere. Nobody says which are keys. A folder isn't one, and
 // an error without its paths would help nobody.
 func (s Server) Secrets() []string {
-	secrets := slices.Clone(s.filled)
+	secrets := append(slices.Clone(s.filled), s.OAuth.ClientSecret)
 	for _, value := range s.Env {
 		secrets = append(secrets, value)
 	}
