@@ -19,5 +19,5 @@ A coding agent as a Go library (`deshi`) and a command (`cmd/deshi`), for macOS 
 - Idiomatic Go. Comments say why, in short plain sentences. Source files stay near 400 lines.
 - Tests run against the scripted server in `fake`, with no network and no key, in a temporary home. No fixed sleeps: wait for the event.
 - Sample data is invented. A made-up key that has a vendor's shape is joined from two strings at run time.
-- `make check` before a push. It runs the linters for both systems.
+- Run the tests of the code you changed (`go test ./internal/api/...`), or push and let GitHub Actions check it. Run the full `make check` only when the user asks for it.
 - Commits: one change each, subject `area: what changed`, at most 72 characters, no trailers.
