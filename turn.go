@@ -1,6 +1,7 @@
 package deshi
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -95,6 +96,7 @@ func (s *Session) begin(b log.Turn, conn Connection, options log.Options) error 
 		return err
 	}
 	s.turn = &turn{number: b.Turn, conn: conn, attempt: newAttempt(options), over: make(chan struct{})}
+	s.turn.longer(conn, lastReply(s.records))
 	return nil
 }
 
@@ -204,7 +206,7 @@ func (s *Session) request(records []log.Record, c Connection, o log.Options, noC
 	}
 	return api.Request{
 		Chat: chat, Model: o.Model, Effort: o.Effort, Adaptive: o.Adaptive, NoCalls: noCalls, Without: o.Without,
-		Window: o.Window, Output: o.Output, Typed: c.Limits[o.Model].Output > 0,
+		Window: o.Window, Output: cmp.Or(o.Asked, o.Output), Typed: c.Limits[o.Model].Output > 0,
 		Image: func(i log.Image) ([]byte, error) { return os.ReadFile(filepath.Join(s.dir, i.File)) },
 	}, view.Tokens(records), nil
 }
@@ -322,6 +324,7 @@ func (s *Session) goOn(reply log.Reply) {
 	if !tooLong {
 		t.cuts = 0
 	}
+	t.longer(t.conn, reply)
 	switch {
 	case t.end != nil:
 		s.finish()

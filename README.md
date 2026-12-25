@@ -61,7 +61,7 @@ A chat goes on when its model or its API changes, in any direction. Only the rea
 
 **Over Chat Completions** there is no standard field for reasoning. deshi sends back each field that the model's reply had, under the same name. If a server refuses that, the fields are left out from then on. `"reasoning"` in the connection's entry in `connections.json` names another field for it, or `"none"`. Results are only text there, so pictures of a call follow in a message of their own.
 
-**How long a reply may be** has to be said only over Messages. If neither the server nor you say it, deshi asks for up to 32,000 tokens. If the server refuses that as too many, it goes on with the number that the server names, or with half, and remembers it.
+**How long a reply may be** has to be said only over Messages. If neither the server nor you say it, deshi asks for up to 32,000 tokens. If the server refuses that as too many, it goes on with the number that the server names, or with half, and remembers it. A number that only deshi has come up with is not shown as the model's limit, and a reply that is cut there lets the next one be twice as long. What you wrote under `limits` stays as it is.
 
 **Which efforts a model takes** is known from three places only: the server's list, a refusal that names them, and what you wrote under `models` in `connections.json`: `"models": {"MODEL": {"efforts": ["low", "high"]}}`. deshi has no list of its own. `--effort` takes any word all the same, and so should a program with a menu of them. If the server refuses it the chat goes on without it and says so, and the levels that the server named are remembered. `"no_effort": true` says that a model takes none.
 

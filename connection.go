@@ -243,6 +243,9 @@ func (h *Harness) optionsFor(c Connection, l connect.Listing, o Options, over AP
 		Connection: o.Connection, API: string(m.API), URL: c.Address(), Model: o.Model, Effort: o.Effort,
 		Window: m.Limits.Window, Output: m.Limits.Output, Without: l.Found[o.Model][m.API].Without,
 	}
+	if c.Limits[o.Model].Output == 0 {
+		picked.Asked = l.Found[o.Model][m.API].Asked
+	}
 	// What only the user has typed may be wrong.
 	if m.EffortsFrom == FromServer && !slices.Contains(c.Models[o.Model].Efforts, o.Effort) {
 		picked.Efforts = m.Efforts

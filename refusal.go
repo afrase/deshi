@@ -93,7 +93,7 @@ func (h *Harness) known(c Connection, l connect.Listing, id string, over API) Mo
 // learn keeps what came out when a server took a request at last.
 func (h *Harness) learn(c Connection, a attempt) {
 	h.refused.learn(a.start, a.shown())
-	if f := a.found; f.NoEffort || f.Refused != nil || f.Without != nil || f.Output > 0 {
+	if f := a.found; f.NoEffort || f.Refused != nil || f.Without != nil || f.Asked > 0 {
 		h.keep(c, a.start.Model, API(a.start.API), f)
 	}
 }
