@@ -8,7 +8,6 @@ import (
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
-	"github.com/afrase/deshi/internal/view"
 )
 
 // Answer is what the model said to a question.
@@ -55,7 +54,6 @@ type inquiry struct {
 	attempt
 
 	records []log.Record // the chat that it is about
-	proof   view.Proof   // what the server has shown in it
 	text    log.Input    // the question
 	half    *log.Shrink  // what is left out of the chat to make it smaller; nil: nothing
 	usage   Usage
@@ -82,7 +80,7 @@ func (s *Session) question(ctx context.Context, text string) (Answer, error) {
 	}
 	q := inquiry{
 		s: s, adapter: adapter, attempt: newAttempt(options),
-		records: records, proof: view.Proven(records), text: log.Input{Text: text},
+		records: records, text: log.Input{Text: text},
 	}
 	for _, noCalls := range []bool{false, true} {
 		reply, err := q.send(ctx, noCalls)
@@ -132,7 +130,7 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 		}
 		wait, again := tries.Next(err, q.s.h.clock.slept(began))
 		if !again {
-			if mayBeAField(failure) && q.less(q.proof, failure, 0) {
+			if mayBeAField(failure) && q.less(proven(q.records, q.half), failure, 0) {
 				continue
 			}
 			return log.Reply{}, errorOf(failure)
@@ -146,7 +144,7 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 // remedy is that of a turn, but it halves the chat only once and never makes
 // it anew.
 func (q *inquiry) remedy(failure *log.Error, tokens int64) bool {
-	if q.leaveOut(q.proof, failure, 0, tokens) {
+	if q.leaveOut(proven(q.records, q.half), failure, 0, tokens) {
 		return true
 	}
 	if !refused(failure) || q.half != nil {

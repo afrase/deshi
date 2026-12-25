@@ -390,7 +390,7 @@ func (s *Session) lost(reply log.Reply, err error) {
 	} else {
 		wait, again = t.tries.Next(err, s.h.clock.slept(t.began))
 		// The tries are used up, so a smaller request gets only one.
-		if !again && mayBeAField(failure) && t.less(view.Proven(s.records), failure, t.bytes) {
+		if !again && mayBeAField(failure) && t.less(proven(s.records, t.trial), failure, t.bytes) {
 			easier, again = s.send, true
 		}
 	}

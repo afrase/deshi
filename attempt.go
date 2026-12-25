@@ -113,6 +113,15 @@ func (a *attempt) named(p view.Proof, failure *log.Error) (thinking, effort bool
 		effort && names(failure, a.options.Model, "effort", "output_config")
 }
 
+// proven is view.Proven for the chat as it was sent. half is what was taken out
+// of it, or nil. A halved chat has no thinking left in it.
+func proven(records []log.Record, half *log.Shrink) view.Proof {
+	if half != nil {
+		records = with(records, *half)
+	}
+	return view.Proven(records)
+}
+
 // goBack takes back a guess. The request without the fields was refused as
 // well, so they were not the reason.
 func (a *attempt) goBack() {

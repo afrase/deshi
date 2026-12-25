@@ -219,6 +219,15 @@ func TestAFieldAndTheSize(t *testing.T) {
 			2000, func(what string, _ bool) (int, string) { return refuses(400, thinking, "T")(what, 0) },
 			"TE sum 400 | E sum ok | E anew ok", "TE 400 | E ok", "options compact",
 		},
+		"too big, and then the field": {
+			0, func(what string, large bool) (int, string) {
+				if large {
+					return 413, "too large"
+				}
+				return refuses(400, thinking, "T")(what, 0)
+			},
+			"TE 413 | TE half 400 | E half ok", "TE 413 | TE half 400 | E half ok", "options shrink",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b, g := gated(t)
