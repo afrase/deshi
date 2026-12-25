@@ -8,6 +8,33 @@ import (
 	"github.com/afrase/deshi/fake"
 )
 
+// The server can't use the reasoning that it gave. That alone is left out.
+func TestReasoningThatTheServerCannotUse(t *testing.T) {
+	for name, c := range map[string]struct {
+		no   fake.Step
+		want string
+	}{
+		"made elsewhere": {fake.HTTPError{Status: 400, Body: `{"error":{"code":"invalid_encrypted_content","message":"The encrypted content for item rs_1 could not be verified."}}`}, "0 0T 0T 0"},
+		"not kept":       {fake.HTTPError{Status: 404, Body: `{"error":{"type":"invalid_request_error","message":"Item with id 'rs_1' not found. Items are not persisted when store is set to false."}}`}, "0 0T 0T 0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, fake.Reply{fake.Thinking("Hm"), fake.Command{Command: "echo rye"}}, fake.Reply{fake.Text("Rye.")}, c.no, fake.Reply{fake.Text("Yes.")}, fake.Reply{fake.Text("Yes.")})
+			b.elsewhere("responses", nil)
+			chat := b.createSilent("high")
+			chat.asks("Bake")
+			chat.asks("Again") // proven, and then refused all the same
+			if got := looks(b.posts()); got != c.want {
+				t.Errorf("the requests had %s", got)
+			}
+			chat.asks("Again")
+			if got := b.asked() + " " + b.efforts(); got != "RRRRR high|high|high|high|high" {
+				t.Errorf("the requests were %s", got)
+			}
+			chat.closeAndCompare()
+		})
+	}
+}
+
 // A field that a server names is left out from then on.
 func TestAServerLacksFields(t *testing.T) {
 	b := newBakery(t, nil, slices.Repeat([]fake.Step{fake.Reply{fake.Thinking("Hm"), fake.Text("Yes.")}}, 3)...)

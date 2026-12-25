@@ -211,6 +211,23 @@ func (a *attempt) withoutModel(words string) string {
 	return strings.NewReplacer(model, " ", path.Base(model), " ").Replace(words)
 }
 
+// lostReasoning is how a server says that it can't use reasoning which it has
+// given: it was made with another key, or it was to be looked up by its id.
+var lostReasoning = regexp.MustCompile(`item with id .* not found|encrypted[ _]content.*(decrypt|verif|pars)`)
+
+// withoutReasoning leaves out the model's own reasoning so far if the server says
+// that it can't use it, and nothing else.
+func (a *attempt) withoutReasoning(records []log.Record, half *log.Shrink, failure *log.Error, bytes int64) bool {
+	switch {
+	case a.begun || a.forget != nil || !a.proven(records, half).Carries:
+		return false
+	case failure.Code != "invalid_encrypted_content" && !lostReasoning.MatchString(strings.ToLower(failure.Message)):
+		return false
+	}
+	a.forget = &log.Shrink{Why: why(failure), Before: bytes}
+	return true
+}
+
 // halve is view.Halve for the chat as it was refused. The size and something
 // else may both be wrong, so what was no help before the halving is tried once
 // more.

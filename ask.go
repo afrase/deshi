@@ -145,7 +145,7 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 // remedy is that of a turn, but it halves the chat only once and never makes
 // it anew.
 func (q *inquiry) remedy(failure *log.Error, tokens int64) bool {
-	if q.s.h.move(q.conn, &q.attempt, failure) ||
+	if q.withoutReasoning(q.records, q.half, failure, 0) || q.s.h.move(q.conn, &q.attempt, failure) ||
 		q.leaveOut(q.records, q.half, failure, 0, tokens) {
 		return true
 	}
