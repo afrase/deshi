@@ -423,11 +423,46 @@ func TestListing(t *testing.T) {
 	moved.BaseURL = "https://garden.example"
 	want(moved, Listing{Key: KeyBearer, Models: typed})
 	must(t, s.Learn(moved, "oat", Messages, Found{NoEffort: true}))
+	want(c, listed) // it has not moved yet
+	must(t, s.Save(moved))
+	must(t, s.Learn(moved, "oat", Messages, Found{NoEffort: true}))
 	want(moved, Listing{Key: KeyBearer, Models: typed, Found: map[string]map[API]Found{"oat": {Messages: {NoEffort: true}}}})
 	want(c, Listing{Key: KeyBearer, Models: typed})
 
 	must(t, s.Delete("bakery"))
 	want(moved, Listing{Key: KeyBearer, Models: typed})
+}
+
+// A turn goes on at the address that it began with, also when the user has corrected
+// that. What it learns there changes nothing of what is known of the new one, and it
+// brings no deleted connection back.
+func TestWhatIsLearnedAtAnOldAddress(t *testing.T) {
+	s, _ := newStore(t)
+	old := Connection{Name: "bakery", BaseURL: "https://oven.example"}
+	must(t, s.Save(old))
+	now := old
+	now.BaseURL += "/v1"
+	must(t, s.Save(now))
+	must(t, s.SaveListing(now, Listing{Key: KeyBearer, Models: []Model{{ID: "rye", Limits: Limits{Window: 9}}}}))
+	learn := func() {
+		t.Helper()
+		must(t, s.Moved(old, "rye", []API{Responses}, Chat))
+		must(t, s.Learn(old, "rye", Chat, Found{NoEffort: true}))
+		must(t, s.Reached(old, KeyHeader, ""))
+		if err := s.SaveListing(old, Listing{Models: []Model{{ID: "oat"}}}); err == nil {
+			t.Error("the list of another address was kept")
+		}
+	}
+	learn()
+	if l, err := s.Listing(now); err != nil || len(l.Models) != 1 || l.Models[0].Limits.Window != 9 || l.Found != nil || l.Key != KeyBearer {
+		t.Errorf("then it knows %+v, %v", l, err)
+	}
+	must(t, s.Delete("bakery"))
+	learn()
+	must(t, s.Save(old))
+	if l, err := s.Listing(old); err != nil || l.Models != nil || l.Found != nil {
+		t.Errorf("a new one of the name begins with %+v, %v", l, err)
+	}
 }
 
 // The server's longest reply has to leave room for the chat in a window that the

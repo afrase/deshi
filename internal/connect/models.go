@@ -3,6 +3,7 @@ package connect
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -133,7 +134,7 @@ func (m savedModel) limits(typed Limits) Limits {
 }
 
 // SaveListing keeps what c's server answered, in place of all that was known of
-// it.
+// it. It is an error if the connection has another address by now.
 func (s *Store) SaveListing(c Connection, l Listing) error {
 	saved := savedModels{From: c.Address(), Root: l.Root, Key: l.Key, Models: []savedModel{}}
 	for _, m := range l.Models {
@@ -142,7 +143,14 @@ func (s *Store) SaveListing(c Connection, l Listing) error {
 			APIs: m.APIs, Adaptive: m.Adaptive, Efforts: m.Efforts,
 		})
 	}
-	return s.locked(func() error { return s.save(c, saved) })
+	return s.locked(func() error {
+		if current, err := s.current(c); err != nil {
+			return err
+		} else if !current {
+			return fmt.Errorf("the connection %q was changed or deleted meanwhile", c.Name)
+		}
+		return s.save(c, saved)
+	})
 }
 
 // Reached keeps how c's server wants to be asked, now that it has answered so.
@@ -182,8 +190,14 @@ func (s *Store) Moved(c Connection, model string, from []API, to API) error {
 	})
 }
 
+// add does nothing if the connection has another address by now: a turn goes on with
+// the one that it began with, and what it learns there would take the place of what
+// is known of the new one.
 func (s *Store) add(c Connection, more func(*savedModels)) error {
 	return s.locked(func() error {
+		if current, err := s.current(c); err != nil || !current {
+			return err
+		}
 		saved, err := s.saved(c)
 		if err != nil {
 			return err
@@ -194,6 +208,16 @@ func (s *Store) add(c Connection, more func(*savedModels)) error {
 		more(&saved)
 		return s.save(c, saved)
 	})
+}
+
+// current says whether c still has the address that is in the file.
+func (s *Store) current(c Connection) (bool, error) {
+	f, err := s.read()
+	if err != nil {
+		return false, err
+	}
+	i, err := f.find(c.Name)
+	return err == nil && Connection{BaseURL: f.entries[i].URL}.Address() == c.Address(), nil
 }
 
 // saved gives what is kept for c, or nothing if that is of another address.
