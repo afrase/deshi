@@ -97,10 +97,8 @@ func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
 			o.know(*lists[i])
 			states[i].Tools = o.tools
 		}
-		filled, unfilled := server.Fill(env)
-		if unfilled == nil {
-			states[i].SignedIn = h.signedIn(filled)
-		}
+		states[i].SignedIn = h.signedIn(server)
+		_, unfilled := server.Fill(env)
 		switch {
 		case server.Off:
 			states[i].How = MCPOff
@@ -120,12 +118,15 @@ func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
 func (h *Harness) SaveMCPServer(server MCPServer) error {
 	defer h.serversChanged()
 	server.Err = nil
-	before := h.ownAccount(server.Name)
-	err := h.servers.Save(server)
-	if err == nil && before != nil && before != h.ownAccount(server.Name) {
+	before, _ := h.ownAccount(server.Name)
+	if err := h.servers.Save(server); err != nil {
+		return err
+	}
+	// If a variable of the address isn't set now, that says nothing of the sign-in.
+	if after, err := h.ownAccount(server.Name); err == nil && before != nil && before != after {
 		h.forgetSignIn(before, server.Name)
 	}
-	return err
+	return nil
 }
 
 // DeleteMCPServer takes a server out of the user's own file. Chats that use it
@@ -133,12 +134,17 @@ func (h *Harness) SaveMCPServer(server MCPServer) error {
 // does that, if it is called before.
 func (h *Harness) DeleteMCPServer(name string) error {
 	defer h.serversChanged()
-	before := h.ownAccount(name)
-	err := h.servers.Remove(name)
-	if err == nil && before != nil {
+	before, unknown := h.ownAccount(name)
+	if err := h.servers.Remove(name); err != nil {
+		return err
+	}
+	if unknown != nil {
+		h.config.Log.Warn("if there was a sign-in to a server that is gone, the key store still has it", "server", name, "error", unknown)
+	}
+	if before != nil {
 		h.forgetSignIn(before, name)
 	}
-	return err
+	return nil
 }
 
 // TurnMCPServer turns one of the user's own servers on or off, and changes

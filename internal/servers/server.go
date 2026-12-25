@@ -244,13 +244,8 @@ func (s Server) Fill(env []string) (Server, error) {
 		*text.value = f.fill(*text.value)
 	}
 	s.filled = f.used
-	if len(f.missing) > 0 {
-		slices.Sort(f.missing)
-		names := slices.Compact(f.missing)
-		if len(names) == 1 {
-			return s, fmt.Errorf("the variable %s is not set", names[0])
-		}
-		return s, fmt.Errorf("the variables %s are not set", strings.Join(names, ", "))
+	if err := f.unset(); err != nil {
+		return s, err
 	}
 	// What was filled in isn't filled again, also if it looks like a variable.
 	if s.Kind == Remote {
@@ -261,10 +256,36 @@ func (s Server) Fill(env []string) (Server, error) {
 	return s, s.check()
 }
 
+// FillURL is Fill for the url alone, which is all that Account needs. So it works
+// also if something else in the entry is missing or wrong.
+func (s Server) FillURL(env []string) (Server, error) {
+	f := filler{env: env}
+	s.URL = f.fill(s.URL)
+	s.filled = f.used
+	if err := f.unset(); err != nil {
+		return s, err
+	}
+	_, err := s.address()
+	return s, err
+}
+
 type filler struct {
 	env     []string
 	used    []string // values
 	missing []string // names
+}
+
+// unset is the error over the variables that are missing.
+func (f *filler) unset() error {
+	slices.Sort(f.missing)
+	switch names := slices.Compact(f.missing); len(names) {
+	case 0:
+		return nil
+	case 1:
+		return fmt.Errorf("the variable %s is not set", names[0])
+	default:
+		return fmt.Errorf("the variables %s are not set", strings.Join(names, ", "))
+	}
 }
 
 func (f *filler) fill(text string) string {

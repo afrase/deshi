@@ -220,6 +220,52 @@ func TestTheAddressChanges(t *testing.T) {
 	}
 }
 
+// The sign-in is for the address. What else of the entry needs a variable that this
+// program doesn't have changes nothing of it.
+func TestASignInWithoutAVariable(t *testing.T) {
+	b := larder(t, nil)
+	entry, _, journal := guarded(t, "shop", mcptest.Rules{})
+	b.must(b.SaveMCPServer(entry))
+	b.must(b.SignIn(t.Context(), "", "shop", browser))
+	needs := entry
+	needs.Headers = map[string]string{"X-Team": "${DESHI_TEST_TEAM}"}
+	b.must(b.SaveMCPServer(needs))
+	states, err := b.MCPServers("")
+	b.must(err)
+	if s := states[0]; s.How != MCPFailed || !s.SignedIn {
+		t.Errorf("with the variable: %+v", s)
+	}
+	b.must(b.SaveMCPServer(entry))
+	if s := b.states()[0]; s.How != MCPOK {
+		t.Errorf("without it: %+v", s)
+	}
+	b.must(b.SaveMCPServer(needs))
+	b.must(b.SignOut(t.Context(), "", "shop"))
+	if n := journal.Count("revoke refresh_token"); n != 1 {
+		t.Errorf("it was asked %q", journal.Lines())
+	}
+
+	b.must(b.SaveMCPServer(entry))
+	b.must(b.SignIn(t.Context(), "", "shop", browser))
+	b.must(b.SaveMCPServer(needs))
+	b.must(b.DeleteMCPServer("shop"))
+	b.must(b.SaveMCPServer(entry))
+	if s := b.states()[0]; s.How != MCPNeedsSignIn || s.SignedIn {
+		t.Errorf("after it was deleted: %+v", s)
+	}
+
+	// Of an address nobody knows the sign-in, and the user hears why.
+	needs.URL = "${DESHI_TEST_TEAM}/mcp"
+	b.must(b.SaveMCPServer(needs))
+	if err := b.SignOut(t.Context(), "", "shop"); err == nil || err.Error() != "shop can't be signed out of: the variable DESHI_TEST_TEAM is not set" {
+		t.Errorf("got %v", err)
+	}
+	b.must(b.DeleteMCPServer("shop"))
+	if !strings.Contains(b.diary.String(), "the key store still has it") {
+		t.Errorf("the log says %q", b.diary)
+	}
+}
+
 func TestNoSignInForThese(t *testing.T) {
 	b := larder(t, func(c *Config) {
 		c.Env = func(string) []string { return append(os.Environ(), "SHOP_KEY="+secret) }

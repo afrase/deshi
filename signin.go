@@ -33,9 +33,13 @@ func (h *Harness) SignIn(ctx context.Context, folder, name string, open func(add
 		return err
 	}
 	defer done()
-	server, err := h.toSignIn(folder, name)
+	entry, err := h.toSignIn(folder, name)
 	if err != nil {
 		return err
+	}
+	server, err := entry.Fill(h.config.Env(""))
+	if err != nil {
+		return &serverError{name, " can't be used: " + err.Error(), err}
 	}
 	if !server.SignsIn() {
 		return &serverError{name, " has a header Authorization in its entry, and that comes before a sign-in", nil}
@@ -77,13 +81,13 @@ func (h *Harness) SignOut(ctx context.Context, folder, name string) error {
 		return err
 	}
 	defer done()
-	server, err := h.toSignIn(folder, name)
+	entry, err := h.toSignIn(folder, name)
 	if err != nil {
 		return err
 	}
-	account, err := h.account(server)
+	account, err := h.accountOf(entry)
 	if err != nil {
-		return err
+		return &serverError{name, " can't be signed out of: " + err.Error(), err}
 	}
 	if err := account.SignOut(ctx); err != nil {
 		return fmt.Errorf("the sign-out from %s: %w", name, err)
@@ -91,7 +95,8 @@ func (h *Harness) SignOut(ctx context.Context, folder, name string) error {
 	return nil
 }
 
-// toSignIn gives the server that a chat in folder has by that name, filled.
+// toSignIn gives the server that a chat in folder has by that name, as it is
+// written down.
 func (h *Harness) toSignIn(folder, name string) (servers.Server, error) {
 	states, err := h.MCPServers(folder)
 	named := func(s MCPState) bool { return s.Server.Name == name }
@@ -101,15 +106,10 @@ func (h *Harness) toSignIn(folder, name string) (servers.Server, error) {
 		return servers.Server{}, &serverError{name, " is a server of the project, and those are not allowed", nil}
 	case i < 0:
 		return servers.Server{}, errors.Join(fmt.Errorf("there is no server %q", brief(name)), err)
+	case states[i].Server.Kind == servers.Local:
+		return servers.Server{}, &serverError{name, " is a program on this machine, and has no sign-in: a key for it belongs in its env", nil}
 	}
-	server, err := states[i].Server.Fill(h.config.Env(""))
-	switch {
-	case err != nil:
-		return server, &serverError{name, " can't be used: " + err.Error(), err}
-	case server.Kind != servers.Remote:
-		return server, &serverError{name, " is a program on this machine, and has no sign-in: a key for it belongs in its env", nil}
-	}
-	return server, nil
+	return states[i].Server, nil
 }
 
 // challenge asks a server for nothing in particular without a token, to hear how
@@ -137,16 +137,36 @@ func (h *Harness) account(server servers.Server) (*signin.Account, error) {
 		Port: server.OAuth.CallbackPort, MetadataURL: server.OAuth.MetadataURL, Scopes: strings.Fields(server.OAuth.Scopes),
 		Secrets: configFor(server).Hidden(),
 	}
+	account := h.accountNamed(name, now)
+	account.Meet(now)
+	return account, nil
+}
+
+// accountOf gives the sign-in to a server as it is written down. The account is
+// for the address alone, so nothing else of the entry has to be right.
+func (h *Harness) accountOf(entry servers.Server) (*signin.Account, error) {
+	server, err := entry.FillURL(h.config.Env(""))
+	if err != nil {
+		return nil, err
+	}
+	name, err := h.servers.Account(server)
+	if err != nil {
+		return nil, err
+	}
+	return h.accountNamed(name, signin.Server{URL: server.URL, Secrets: client.Config{URL: server.URL, Secrets: server.Secrets()}.Hidden()}), nil
+}
+
+// accountNamed gives the one of that name. server is for one that is new here.
+func (h *Harness) accountNamed(name string, server signin.Server) *signin.Account {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	account := h.accounts[name]
 	if account == nil {
 		host := signin.Host{Keys: h.keys, Folder: h.config.Home, HTTP: h.config.HTTP, Log: h.config.Log, Run: h.background}
-		account = signin.NewAccount(host, name, now)
+		account = signin.NewAccount(host, name, server)
 		h.accounts[name] = account
 	}
-	account.Meet(now)
-	return account, nil
+	return account
 }
 
 // background runs f so that Close waits for it. It says no after Close.
@@ -164,27 +184,19 @@ func (h *Harness) signedIn(server servers.Server) bool {
 	if !server.SignsIn() {
 		return false
 	}
-	account, err := h.account(server)
+	account, err := h.accountOf(server)
 	return err == nil && account.SignedIn()
 }
 
 // ownAccount gives the sign-in to one of the user's own servers as it is in the
-// file, or nil if it can't have one.
-func (h *Harness) ownAccount(name string) *signin.Account {
+// file, or nil if it can't have one. An error says that nobody knows which it is.
+func (h *Harness) ownAccount(name string) (*signin.Account, error) {
 	all, _ := h.servers.List() // whoever changes the file says what is wrong with it
 	i := slices.IndexFunc(all, func(s servers.Server) bool { return s.Name == name })
-	if i < 0 || all[i].Kind != servers.Remote {
-		return nil
+	if i < 0 || all[i].Kind == servers.Local || all[i].URL == "" {
+		return nil, nil
 	}
-	server, err := all[i].Fill(h.config.Env(""))
-	if err != nil {
-		return nil
-	}
-	account, err := h.account(server)
-	if err != nil {
-		return nil
-	}
-	return account
+	return h.accountOf(all[i])
 }
 
 // forgetSignIn is for a server that is gone, so a failure is no reason to stop.

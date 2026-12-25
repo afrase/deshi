@@ -178,7 +178,7 @@ func (s *Store) Mark(server Server) (string, error) {
 }
 
 // Account is the name for the key store under which a server's tokens are kept.
-// It takes a server after Fill. Tokens are for one address, so with another one
+// It takes a server after Fill or FillURL. Tokens are for one address, so with another one
 // there are none, and two projects don't share those of two servers that only
 // have the same name. The name can be seen by every program, so of the url it
 // has only the host as it is.
