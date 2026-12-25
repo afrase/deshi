@@ -159,6 +159,7 @@ type Error struct {
 	Kind       string `json:"kind"`
 	Status     int    `json:"status,omitempty"`
 	Code       string `json:"code,omitempty"`
+	Param      string `json:"param,omitempty"` // the field of the request that the server names
 	Message    string `json:"message,omitempty"`
 	RequestID  string `json:"request_id,omitempty"`
 	RetryAfter int64  `json:"retry_after_ms,omitempty"`

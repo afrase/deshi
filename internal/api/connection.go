@@ -178,9 +178,10 @@ func (c *Connection) clean(s string) string {
 func (c *Connection) failure(status int, header http.Header, body []byte) *Error {
 	f := readFailure(body)
 	return &Error{
-		Kind:       kindOf(status, f.code, f.typ),
+		Kind:       kindOf(status, f),
 		Status:     status,
 		Code:       short(c.clean(cmp.Or(f.code, f.typ))),
+		Param:      short(c.clean(f.param)),
 		Message:    short(c.clean(cmp.Or(f.message, http.StatusText(status)))),
 		RequestID:  short(c.clean(cmp.Or(requestID(header), f.requestID))),
 		RetryAfter: retryAfter(header),

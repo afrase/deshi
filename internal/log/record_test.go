@@ -69,9 +69,9 @@ var samples = []struct {
 	{
 		Void{
 			Request: 5, Again: noon, Usage: &Usage{Input: 3},
-			Error: Error{Kind: "overloaded", Status: 529, Code: "busy", Message: "Busy", RequestID: "r1", RetryAfter: 1500},
+			Error: Error{Kind: "overloaded", Status: 529, Code: "busy", Param: "input", Message: "Busy", RequestID: "r1", RetryAfter: 1500},
 		},
-		`"k":"void","request":5,"error":{"kind":"overloaded","status":529,"code":"busy","message":"Busy","request_id":"r1",` +
+		`"k":"void","request":5,"error":{"kind":"overloaded","status":529,"code":"busy","param":"input","message":"Busy","request_id":"r1",` +
 			`"retry_after_ms":1500},"usage":{"input":3,"cache_read":0,"cache_write":0,"output":0},"again":"2026-12-24T12:00:00Z"}`,
 	},
 	{

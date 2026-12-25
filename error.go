@@ -87,6 +87,7 @@ type Error struct {
 	Kind       ErrorKind     `json:"kind"`
 	Status     int           `json:"status,omitempty"` // of the server's answer; 0 if there was none
 	Code       string        `json:"code,omitempty"`
+	Param      string        `json:"param,omitempty"`   // the field of the request that the server names
 	Message    string        `json:"message,omitempty"` // the server's words
 	RequestID  string        `json:"request_id,omitempty"`
 	RetryAfter time.Duration `json:"retry_after_ns,omitempty"`
@@ -108,7 +109,7 @@ func errorOf(e *log.Error) *Error {
 		return nil
 	}
 	return &Error{
-		Kind: ErrorKind(e.Kind), Status: e.Status, Code: e.Code, Message: e.Message,
+		Kind: ErrorKind(e.Kind), Status: e.Status, Code: e.Code, Param: e.Param, Message: e.Message,
 		RequestID: e.RequestID, RetryAfter: ms(e.RetryAfter),
 	}
 }
@@ -121,7 +122,7 @@ func logged(err error) *log.Error {
 		return &log.Error{Kind: string(KindInternal), Message: err.Error()}
 	}
 	return &log.Error{
-		Kind: string(e.Kind), Status: e.Status, Code: e.Code, Message: e.Message,
+		Kind: string(e.Kind), Status: e.Status, Code: e.Code, Param: e.Param, Message: e.Message,
 		RequestID: e.RequestID, RetryAfter: e.RetryAfter.Milliseconds(),
 	}
 }
