@@ -3,6 +3,7 @@ package deshi
 import (
 	"cmp"
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"time"
@@ -42,8 +43,9 @@ func (s *Session) Running() []Command {
 
 // StopCommand ends a command, with all that it started, and returns when it
 // is gone. The model learns of it with its next request; no turn starts. That
-// the command has ended already is no error. If another program works in the
-// chat, the error is a *BusyError.
+// the command has ended already is no error, but a call to a tool server that is
+// under way is one: only Stop ends that. If another program works in the chat,
+// the error is a *BusyError.
 func (s *Session) StopCommand(ctx context.Context, call string) error {
 	var c *command
 	err := s.ask(ctx, func() error {
@@ -55,10 +57,14 @@ func (s *Session) StopCommand(ctx context.Context, call string) error {
 				c = other
 			}
 		}
-		if c == nil {
+		switch {
+		case c != nil:
+			return nil
+		case s.turn != nil && s.turn.command == nil && len(s.turn.calls) > 0 && s.turn.calls[0].Call == call && s.turn.calls[0].Tool == mcp:
+			return errors.New("a call to a tool server is ended only by Stop")
+		default:
 			return s.free()
 		}
-		return nil
 	})
 	if err != nil || c == nil {
 		return err

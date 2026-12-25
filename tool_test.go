@@ -258,6 +258,11 @@ func TestStopDuringACall(t *testing.T) {
 			chat.Serve(server)
 			chat.say("Bake")
 			chat.wait("call", func([]Event) bool { return len(server.called()) == 1 })
+			// StopCommand must not say that it is gone.
+			if err := chat.StopCommand(t.Context(), "c1"); err == nil || err.Error() != "a call to a tool server is ended only by Stop" {
+				t.Errorf("StopCommand: %v", err)
+			}
+			b.must(chat.StopCommand(t.Context(), "c2")) // this one hasn't begun
 			b.must(c.end(chat))
 			chat.ends(1)
 			if got := told(chat.events()); !strings.HasSuffix(got, "\nresult c1 stopped "+c.want) {
