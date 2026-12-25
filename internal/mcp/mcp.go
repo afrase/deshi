@@ -153,7 +153,7 @@ func (c *Client) reach() error {
 		return err
 	}
 	w.missed = c.noticed
-	w.lost = func() { c.finish(errClosed) }
+	w.lost = func() { c.finish(errLost) }
 	c.server = w
 	return nil
 }

@@ -39,7 +39,10 @@ func (e *Error) Unwrap() error { return e.cause }
 // WantsSignIn says that the server knows nobody by what it was sent.
 func (e *Error) WantsSignIn() bool { return e.Status == http.StatusUnauthorized }
 
-var errClosed = errors.New("the connection was closed")
+var (
+	errClosed = errors.New("the connection was closed")
+	errLost   = errors.New("the server has forgotten the connection")
+)
 
 // Codes that the SDK gives to errors of its own. No server has said those.
 const (

@@ -256,7 +256,7 @@ func TestNeverTwice(t *testing.T) {
 			c.asks("Bake")
 			server.Forget()
 			c.asks("Again")
-			if got := c.result("c2"); !strings.HasPrefix(got, "[not run: shop: it answered with HTTP 40") {
+			if got := c.result("c2"); !strings.HasPrefix(got, "[not run: shop: it answered with HTTP 40") || !strings.HasSuffix(got, "can be made again over a new one]") {
 				t.Errorf("got %q", got)
 			}
 			if got := c.result("c3"); got != "three\n[done in T s. The connection is a new one: what the server held for the one before may be gone]" {

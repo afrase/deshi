@@ -113,6 +113,10 @@ func (c *Client) Call(ctx context.Context, tool string, arguments json.RawMessag
 	if c.ctx.Err() != nil && wrong.Text == context.Canceled.Error() {
 		wrong.Text = c.why().Error()
 	}
+	if wrong.NotRun && wrong.Status > 0 && errors.Is(c.why(), errLost) {
+		// It isn't sent again from here, as no call ever is. But it would work.
+		wrong.Text += ". The server seems to have forgotten the connection, so that was ended, and the same call can be made again over a new one"
+	}
 	return Result{}, c.told(wrong)
 }
 

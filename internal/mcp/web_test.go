@@ -94,7 +94,7 @@ func TestSessionThatIsGone(t *testing.T) {
 	for _, forgetful := range []bool{false, true} {
 		v := connect(t, events, mcptest.Script{Era: "old", Sessions: true, Forgetful: forgetful})
 		v.server.Forget()
-		if e := v.fails(t.Context(), t, "echo"); !e.NotRun || !strings.HasSuffix(e.Text, "no such session") {
+		if e := v.fails(t.Context(), t, "echo"); !e.NotRun || e.Said != "no such session" || !strings.HasSuffix(e.Text, "can be made again over a new one") {
 			t.Errorf("the call: %+v", e)
 		}
 		wait(t, v.Done(), "the end")
