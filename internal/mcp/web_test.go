@@ -260,6 +260,30 @@ func TestWrapThatFails(t *testing.T) {
 	}
 }
 
+// Who sends a request again must be able to say that the server did nothing, also
+// after a first try that was answered. And what it knows is in no text.
+func TestWrapThatSendsAgain(t *testing.T) {
+	config, v, _ := behind(t, mcptest.Script{})
+	const token = "crumb-1"
+	config.Clean = func(text string) string { return strings.ReplaceAll(text, token, "***") }
+	refuse := false
+	config.Wrap = func(next http.RoundTripper) http.RoundTripper {
+		return carrier(func(r *http.Request) (*http.Response, error) {
+			resp, err := next.RoundTrip(r)
+			if refuse && err == nil {
+				_ = resp.Body.Close()
+				return nil, &UndoneError{Err: errors.New("no new one for " + token)}
+			}
+			return resp, err
+		})
+	}
+	open(t, config, v)
+	refuse = true
+	if e := v.fails(t.Context(), t, "echo"); !e.NotRun || e.Status != 0 || !strings.HasSuffix(e.Text, "no new one for ***") {
+		t.Errorf("got %+v", e)
+	}
+}
+
 func TestCallIsNeverRepeated(t *testing.T) {
 	sent := 0
 	handler := once(func(ctx context.Context, _ string, _ sdk.Request) (sdk.Result, error) {

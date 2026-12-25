@@ -139,8 +139,28 @@ func onItsOwn(err error) string {
 	return err.Error()
 }
 
+// UndoneError is an error of what Config.Wrap has put around the requests. It says
+// that the server has refused this one, so nothing was done.
+type UndoneError struct{ Err error }
+
+func (e *UndoneError) Error() string { return e.Err.Error() }
+
+// Unwrap gives the reason.
+func (e *UndoneError) Unwrap() error { return e.Err }
+
 // blank takes secrets out of a text.
-type blank struct{ *strings.Replacer }
+type blank struct {
+	known *strings.Replacer
+	later func(string) string // for those that came later; nil if there are none
+}
+
+// Replace gives the text without them.
+func (b blank) Replace(text string) string {
+	if b.later != nil {
+		text = b.later(text)
+	}
+	return b.known.Replace(text)
+}
 
 // minSecret is the size from which on a value is taken for a secret. A shorter
 // one, as a 1 that turns something on, would make every text unreadable.
@@ -178,7 +198,7 @@ func newBlank(config Config) blank {
 	for _, secret := range slices.Compact(secrets) {
 		pairs = append(pairs, secret, "***")
 	}
-	return blank{strings.NewReplacer(pairs...)}
+	return blank{strings.NewReplacer(pairs...), config.Clean}
 }
 
 // tail keeps the end of what a process writes.

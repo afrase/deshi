@@ -148,6 +148,9 @@ func (w *web) RoundTrip(req *http.Request) (resp *http.Response, err error) {
 		return w.hear(req), nil
 	}
 	resp, err = w.next.RoundTrip(req)
+	if undone, ok := errors.AsType[*UndoneError](err); ok {
+		d.note(func(d *delivery) { d.sent, d.status, d.challenge, d.refused = false, 0, nil, undone.Err })
+	}
 	if err != nil {
 		return nil, err
 	}

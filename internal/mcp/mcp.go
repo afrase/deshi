@@ -1,6 +1,7 @@
 // Package mcp reaches the tool servers of the user: it connects to one, lists
-// its tools, calls them and ends it. It is the only package that knows the
-// protocol's SDK. It knows nothing of chats and files of settings.
+// its tools, calls them and ends it. With signin, which is for those that want
+// the user to sign in, it is the only package that knows the protocol's SDK. It
+// knows nothing of chats and files of settings.
 package mcp
 
 import (
@@ -45,12 +46,16 @@ type Config struct {
 	// Wrap puts something around what carries the requests, as a sign-in that adds
 	// a token and gets a new one after a 401. nil leaves it as it is. A request
 	// that comes in has all its headers, and one may be sent a second time only
-	// if the server answered the first one with a 401 or 403.
+	// if the server answered the first one with a 401 or 403. An error after such
+	// an answer is an *UndoneError.
 	Wrap func(http.RoundTripper) http.RoundTripper
 
 	// Secrets are values that no error may show, as those of the variables that
 	// the user has set for the server. Those of Headers and in URL are known.
 	Secrets []string
+	// Clean takes such values out of a text too, those that come up later, as a
+	// token that Wrap has got. nil if there are none. It may be called at any time.
+	Clean func(string) string
 
 	// Changed is called in a goroutine of its own when the server has other tools
 	// than before; nil if nobody wants to know.
