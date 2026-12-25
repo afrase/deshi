@@ -264,7 +264,8 @@ func (g *guest) check() {
 		about, tools, err := server.Tools(t.Context())
 		g.b.must(err)
 		tools = []Tool{tools[1], tools[0], tools[2]} // sorted
-		if state := (offer{server.name, about, tools, true}).told(); known[server.name] != state {
+		state := (&offer{name: server.name, about: about, tools: tools, listed: true}).told()
+		if known[server.name] != state {
 			t.Fatalf("the model knows %+v of %s, not %+v", known[server.name], server.name, state)
 		}
 	}

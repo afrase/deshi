@@ -23,8 +23,8 @@ func noted(lines string) string {
 }
 
 func TestServersNote(t *testing.T) {
-	oven := offer{"oven", "The oven of the shop", []Tool{bakeTool, cleanTool}, true}
-	cold := offer{"oven", "The oven is cold", []Tool{cleanTool}, true}
+	oven := offer{name: "oven", about: "The oven of the shop", tools: []Tool{bakeTool, cleanTool}, listed: true}
+	cold := offer{name: "oven", about: "The oven is cold", tools: []Tool{cleanTool}, listed: true}
 	mute := offer{name: "mill"}
 	knows := func(offers ...offer) map[string]log.Server {
 		known := map[string]log.Server{}
@@ -45,7 +45,7 @@ func TestServersNote(t *testing.T) {
 		"nothing is new":     {knows(oven, mute), []offer{mute, oven}, "", ""},
 		"one has changed":    {knows(oven, mute), []offer{mute, cold}, noted("oven: The oven is cold.\n- clean(): Cleans the oven."), "oven"},
 		"one gives none now": {knows(oven), []offer{{name: "oven"}}, "", ""},
-		"one gives them now": {knows(mute), []offer{{"mill", "", nil, true}}, noted("mill: It has no tools."), "mill"},
+		"one gives them now": {knows(mute), []offer{{name: "mill", listed: true}}, noted("mill: It has no tools."), "mill"},
 		"one is gone":        {knows(oven, mute), []offer{mute}, `<note kind="servers">oven: no longer available</note>`, "-oven"},
 		"one for another":    {knows(mute), []offer{oven}, noted("mill: no longer available\n" + ovenLines), "-mill oven"},
 	} {

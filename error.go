@@ -47,6 +47,18 @@ func busy(err error) error {
 	return err
 }
 
+// SignInError says that an MCP server wants the user to sign in, and that it did
+// nothing before that.
+type SignInError struct {
+	Server string // its name
+
+	cause error
+}
+
+func (e *SignInError) Error() string { return e.Server + " needs a sign-in" }
+
+func (e *SignInError) Unwrap() error { return e.cause }
+
 // stuckError names processes that could not be ended.
 func stuckError(pids []int) error {
 	if len(pids) == 0 {

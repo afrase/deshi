@@ -32,6 +32,7 @@ type Session struct {
 	shut  sync.Once // guards the start of closing
 
 	servers atomic.Pointer[[]served] // that the host gave, sorted by name; nil: none yet
+	user    *userServers             // the user's own; fixed
 
 	// The log is open, and its records are in memory, only while there is
 	// something to do. A quiet chat holds neither.
@@ -53,6 +54,7 @@ type Session struct {
 
 func newSession(h *Harness, dir string, records []log.Record) *Session {
 	s := &Session{h: h, id: filepath.Base(dir), dir: dir, inbox: make(chan func()), over: make(chan struct{})}
+	s.user = &userServers{s: s}
 	s.first, _ = records[0].Body.(log.Session) // it is always the first
 	s.live.readers = map[*reader]bool{}
 	s.live.n = int64(len(records))
@@ -166,7 +168,8 @@ func (s *Session) Continue(ctx context.Context) error {
 	})
 }
 
-// Close ends the turn that runs and every command of the chat, and returns
+// Close ends the turn that runs, every command of the chat and every server that
+// was started for it, and returns
 // when that is in the log. If ctx is done first it goes on by itself.
 func (s *Session) Close(ctx context.Context) error {
 	s.shut.Do(func() {
@@ -199,6 +202,7 @@ func (s *Session) close() {
 	for _, c := range left {
 		stops.Go(func() { s.protect(func() { s.stop(c) }) })
 	}
+	stops.Go(func() { s.protect(s.user.close) })
 	stops.Wait()
 	s.do(func() {
 		s.quit = true

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"slices"
 	"sync/atomic"
+
+	"github.com/afrase/deshi/internal/servers"
 )
 
 // Tool is one tool of a server.
@@ -28,6 +30,8 @@ type ToolResult struct {
 	// the names of the others.
 	Images []Image
 	Failed bool // the tool reported an error, and Text says which
+
+	lost string // what the model has to hear of the server beside it; "" for nothing
 }
 
 // ToolServer has tools for a chat. Its methods may be called by many at a time,
@@ -48,7 +52,7 @@ type ToolServer interface {
 // Serve gives the chat the host's own tool servers, in place of those before.
 // The model is told with the next message what is new and what is gone, and
 // calls their tools with the harness's tool mcp. Of two with one name the first
-// counts.
+// counts, and it stands before an MCP server of the user with that name.
 //
 // They hold until the chat is closed, and nothing of them is kept: a fork, or
 // the chat when it is opened again, has none until it is given some. A chat that
@@ -72,12 +76,22 @@ type served struct {
 	name string
 }
 
-// serving gives the servers there are now, sorted by name.
+// serving gives the servers there are now, sorted by name: the host's and the
+// user's.
 func (s *Session) serving() []served {
-	if all := s.servers.Load(); all != nil {
-		return *all
+	var all []served
+	if given := s.servers.Load(); given != nil {
+		all = slices.Clone(*given)
 	}
-	return nil
+	if shown := s.user.shown.Load(); shown != nil {
+		for _, server := range *shown {
+			if !s.hosts(server.name) {
+				all = append(all, server)
+			}
+		}
+	}
+	slices.SortStableFunc(all, func(a, b served) int { return cmp.Compare(a.name, b.name) })
+	return all
 }
 
 // offer is what a server has to offer.
@@ -86,16 +100,40 @@ type offer struct {
 	about  string
 	tools  []Tool // sorted by name
 	listed bool   // false: it gave no list
+	entry  string // the mark of its entry in a file; "" for one of the host's own
+	kept   bool   // the list is an old one, that another chat may have got
 }
 
-// offerOf asks a server for its tools.
+// know takes in a list of an MCP server.
+func (o *offer) know(list servers.Tools) {
+	o.about, o.tools, o.listed = list.About, make([]Tool, len(list.Tools)), true
+	for i, t := range list.Tools {
+		o.tools[i] = Tool{Name: t.Name, Description: t.Description, Schema: t.Schema}
+	}
+	o.sort()
+}
+
+// sort puts the tools in the order of their names. A server that gives them in
+// another order each time has changed nothing.
+func (o *offer) sort() {
+	slices.SortStableFunc(o.tools, func(a, b Tool) int { return cmp.Compare(a.Name, b.Name) })
+}
+
+// find gives the place of a tool, -1 if there is none of that name.
+func (o *offer) find(tool string) int {
+	return slices.IndexFunc(o.tools, func(t Tool) bool { return t.Name == tool })
+}
+
+// offerOf asks a server for its tools. One of the user's is not reached for that.
 func (s *Session) offerOf(ctx context.Context, server served) (offer, error) {
+	if u, ok := server.ToolServer.(*userServer); ok {
+		return u.offers(), nil
+	}
 	o, err := away(ctx, s, func() (offer, error) {
 		about, tools, err := server.Tools(ctx)
-		// A host that gives them in another order each time has changed nothing.
-		tools = slices.Clone(tools)
-		slices.SortStableFunc(tools, func(a, b Tool) int { return cmp.Compare(a.Name, b.Name) })
-		return offer{server.name, about, tools, err == nil}, err
+		o := offer{name: server.name, about: about, tools: slices.Clone(tools), listed: err == nil}
+		o.sort()
+		return o, err
 	})
 	if err != nil {
 		return offer{name: server.name}, err

@@ -1,0 +1,230 @@
+package deshi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"sync"
+
+	"github.com/afrase/deshi/internal/servers"
+)
+
+type (
+	// MCPServer is a tool server of the Model Context Protocol as it is written
+	// down: in the user's own file, mcp.json in Config.Home, or in the .mcp.json of
+	// a project. ${NAME} in it stands for a variable of the environment.
+	//
+	// All values are there as they are in the file. People type keys into Env and
+	// Headers, and into Args and URL too, so a program that shows them has to hide
+	// what may be one.
+	MCPServer = servers.Server
+	// MCPKind is how a server is reached.
+	MCPKind = servers.Kind
+)
+
+// The kinds.
+const (
+	MCPLocal  = servers.Local  // a program that is started here
+	MCPRemote = servers.Remote // an address
+)
+
+// MCPHow is how it stands with a server, in words a program can act on.
+type MCPHow string
+
+// The states of a server.
+const (
+	MCPOff         MCPHow = "off"             // the user has turned it off
+	MCPNotAllowed  MCPHow = "not allowed"     // it is a project's, and Config.ProjectServers says no
+	MCPNotChecked  MCPHow = "not checked"     // nothing is known to be wrong with it, but nobody has asked it now
+	MCPOK          MCPHow = "ok"              // it was reached
+	MCPFailed      MCPHow = "failed"          // it can't be used, and Err says why
+	MCPNeedsSignIn MCPHow = "needs a sign-in" // Err is a *SignInError
+)
+
+// MCPState is a server and how it stands with it.
+type MCPState struct {
+	Server MCPServer
+	How    MCPHow
+	// Tools are those that it had when it was last reached, by a check or by a
+	// chat. nil means that it never was, as it is written down now.
+	Tools []Tool
+	Err   error // in words for the user, without a key
+}
+
+// MCPServers gives the servers that a chat in folder can use, and those that it
+// can't with the reason. "" is for the user's own servers alone. Of two with one
+// name a project's comes before the user's. No server is started or asked for
+// this, so a host can call it whenever it shows them.
+//
+// If a file can't be read the error says why, and the servers of the other one
+// are there beside it.
+func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
+	var bad []error
+	all, err := h.servers.List()
+	if err != nil {
+		bad = append(bad, err)
+	}
+	allowed := true
+	var project []servers.Server
+	if folder != "" {
+		if project, err = h.servers.Project(folder, h.user); err != nil {
+			bad = append(bad, err)
+		}
+		if allowed = h.projectCounts(folder); allowed {
+			all = servers.Together(all, project)
+		} else {
+			all = append(all, project...)
+		}
+	}
+	lists, err := h.servers.Tools(all)
+	if err != nil {
+		bad = append(bad, err)
+	}
+	env := h.config.Env("")
+	states := make([]MCPState, len(all))
+	for i, server := range all {
+		states[i] = MCPState{Server: server, How: MCPNotChecked}
+		if lists[i] != nil {
+			var o offer
+			o.know(*lists[i])
+			states[i].Tools = o.tools
+		}
+		_, unfilled := server.Fill(env)
+		switch {
+		case server.Off:
+			states[i].How = MCPOff
+		case !allowed && server.Source != h.servers.Path():
+			states[i].How = MCPNotAllowed
+		case unfilled != nil:
+			states[i].How, states[i].Err = MCPFailed, &serverError{server.Name, " can't be used: " + unfilled.Error(), unfilled}
+		}
+	}
+	return states, errors.Join(bad...)
+}
+
+// SaveMCPServer adds a server to the user's own file, or changes the one of its
+// name. What else is in the file stays, also in the server's entry what this
+// version doesn't know. Its Source and its Err don't count. Every open chat has
+// it from its next message on.
+func (h *Harness) SaveMCPServer(server MCPServer) error {
+	defer h.serversChanged()
+	server.Err = nil
+	return h.servers.Save(server)
+}
+
+// DeleteMCPServer takes a server out of the user's own file. Chats that use it
+// lose it at once.
+func (h *Harness) DeleteMCPServer(name string) error {
+	defer h.serversChanged()
+	return h.servers.Remove(name)
+}
+
+// TurnMCPServer turns one of the user's own servers on or off, and changes
+// nothing else of it. Chats that use it lose it at once.
+func (h *Harness) TurnMCPServer(name string, on bool) error {
+	defer h.serversChanged()
+	return h.servers.Turn(name, on)
+}
+
+// maxChecks is how many servers are started at a time.
+const maxChecks = 8
+
+// CheckMCPServers reaches the servers that MCPServers gives for folder, or only
+// those with these names, and says how that went. They are ended again before it
+// returns. What tools they have is kept, so that chats know them from then on. A
+// server that is off or not allowed isn't started.
+//
+// The user's own programs run in an empty folder, and a project's in folder. Each
+// has a minute to start, since the first time it may have to be downloaded. The
+// error is that of MCPServers, or of ctx if that is done first. What is wrong
+// with a server is in its state.
+func (h *Harness) CheckMCPServers(ctx context.Context, folder string, names ...string) ([]MCPState, error) {
+	ctx, done, err := h.checking(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	states, err := h.MCPServers(folder)
+	for _, name := range names {
+		if !slices.ContainsFunc(states, func(s MCPState) bool { return s.Server.Name == name }) {
+			return nil, errors.Join(fmt.Errorf("there is no server %q", brief(name)), err)
+		}
+	}
+	if len(names) > 0 {
+		states = slices.DeleteFunc(states, func(s MCPState) bool { return !slices.Contains(names, s.Server.Name) })
+	}
+	turns := make(chan struct{}, maxChecks)
+	var checks sync.WaitGroup
+	for i := range states {
+		state := &states[i]
+		if state.How != MCPNotChecked {
+			continue
+		}
+		checks.Go(func() {
+			turns <- struct{}{}
+			defer func() { <-turns }()
+			state.How, state.Err = MCPFailed, errFault // if it panics
+			h.protect("", func() { h.check(ctx, folder, state) })
+		})
+	}
+	checks.Wait()
+	if ctx.Err() != nil {
+		err = context.Cause(ctx)
+	}
+	return states, err
+}
+
+// checking gives a context for a check that Close ends too, with ErrClosed, and
+// what is to be called when the check is over: Close waits for that.
+func (h *Harness) checking(ctx context.Context) (context.Context, func(), error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return nil, nil, ErrClosed
+	}
+	h.checks.Add(1)
+	ctx, end := context.WithCancelCause(ctx)
+	go func() {
+		select {
+		case <-h.over:
+			end(ErrClosed)
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() {
+		end(nil)
+		h.checks.Done()
+	}, nil
+}
+
+// check reaches one server and ends it again.
+func (h *Harness) check(ctx context.Context, folder string, state *MCPState) {
+	fail := func(err error) {
+		state.How, state.Err = MCPFailed, err
+		if _, ok := errors.AsType[*SignInError](err); ok {
+			state.How = MCPNeedsSignIn
+		}
+	}
+	server := state.Server
+	if server.Source == h.servers.Path() && server.Kind == MCPLocal {
+		empty, err := os.MkdirTemp("", "deshi-check-")
+		if err != nil {
+			fail(err)
+			return
+		}
+		defer func() { _ = os.RemoveAll(empty) }()
+		folder = empty
+	}
+	conn, err := h.connect(ctx, server, h.config.Env(""), folder, nil)
+	if err != nil {
+		fail(err)
+		return
+	}
+	defer conn.Close()
+	h.keepTools(server, conn)
+	var o offer
+	o.know(listOf(conn))
+	state.How, state.Tools, state.Err = MCPOK, o.tools, nil
+}

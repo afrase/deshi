@@ -161,7 +161,7 @@ func (p *player) input() log.Input {
 		p.offers = nil
 	}
 	for len(p.offers) == 0 || p.chance(30) {
-		o := offer{name: fmt.Sprintf("oven%d", p.rng.IntN(4)), about: p.words(), listed: p.chance(80)}
+		o := offer{name: fmt.Sprintf("oven%d", p.rng.IntN(4)), about: p.words(), listed: p.chance(80), entry: []string{"", "1c07", "be55"}[p.rng.IntN(3)], kept: p.chance(30)}
 		if !slices.ContainsFunc(p.offers, func(other offer) bool { return other.name == o.name }) {
 			p.offers = append(p.offers, o)
 		}
@@ -181,7 +181,7 @@ func (p *player) tell(in *log.Input) {
 	in.Notes, in.Told = append([]string{note}, in.Notes...), &log.Told{Servers: told}
 	known := knownOn(with(p.records, *in)).servers
 	for _, o := range p.offers {
-		if state, ok := known[o.name]; !ok || o.listed && state != o.told() {
+		if state, ok := known[o.name]; !ok || state.Entry != o.entry || o.listed && (!o.kept || state.Tools == "") && state != o.told() {
 			p.t.Fatalf("the model knows %+v of %+v", state, o)
 		}
 		delete(known, o.name)
