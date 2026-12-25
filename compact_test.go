@@ -45,7 +45,7 @@ func TestCompact(t *testing.T) {
 	if err := c.Compact(t.Context(), "", true); err == nil || c.turn != nil {
 		t.Errorf("an empty chat was made shorter: %v", err)
 	}
-	c.say("Which flour?")
+	c.say(strings.Repeat("Which flour? ", 100)) // so that the summary is shorter
 	c.ends(1)
 	b.must(os.WriteFile(filepath.Join(b.folder, "AGENTS.md"), []byte("Use oat."), 0o600))
 	c.compact("Keep the flour", false)
