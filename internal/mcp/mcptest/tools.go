@@ -15,7 +15,8 @@ var Pixel, _ = base64.StdEncoding.DecodeString(
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
 
 // call does one of Tools. Before anything else it writes "call" and the tool's
-// name to the journal.
+// name to the journal. What echo is to say comes after that, so that a test can
+// tell its calls apart.
 func (c *core) call(ctx context.Context, m message, back line) {
 	var params struct {
 		Name      string
@@ -40,6 +41,7 @@ func (c *core) call(ctx context.Context, m message, back line) {
 	args := params.Arguments
 	switch params.Name {
 	case "echo":
+		c.write("echo " + args.Text)
 		back.send(answer(m.ID, textResult(args.Text)))
 	case "count":
 		back.send(answer(m.ID, textResult(strconv.Itoa(calls))))
