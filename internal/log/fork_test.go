@@ -31,12 +31,12 @@ func TestFork(t *testing.T) {
 		Command{Call: "c1", Out: "out/c1.txt"},
 		Compact{Images: []Image{{File: "img/oat.png"}}},
 		Command{Call: "c2", Out: "out/c2.txt"},
-		Result{Call: "c2", Images: []Image{{File: "img/bun.png"}, {File: "../secret"}}, Out: "out/c3.txt"},
+		Result{Call: "c2", Images: []Image{{File: "img/bun.png"}, {File: "../secret"}}, Named: []string{"img/roll", "../secret"}, Out: "out/c3.txt"},
 		Result{Call: "c2", Images: []Image{{File: "img/last.png"}}},
 	} {
 		records = append(records, appendTo(t, l, b))
 	}
-	withFiles(t, dir, "../secret", "img/rye.png", "img/oat.png", "img/bun.png", "img/last.png", "out/c1.txt", "out/c2.txt", "out/c3.txt")
+	withFiles(t, dir, "../secret", "img/rye.png", "img/oat.png", "img/bun.png", "img/roll", "img/last.png", "out/c1.txt", "out/c2.txt", "out/c3.txt")
 	before := readFile(t, dir)
 
 	options := Options{Model: "baker-1"}
@@ -80,7 +80,7 @@ func TestFork(t *testing.T) {
 			names = append(names, filepath.Join(sub, e.Name()))
 		}
 	}
-	if want := []string{"img/bun.png", "img/oat.png", "img/rye.png", "out/c1.txt", "out/c2.txt", "out/c3.txt", "img", "log.jsonl", "out"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"img/bun.png", "img/oat.png", "img/roll", "img/rye.png", "out/c1.txt", "out/c2.txt", "out/c3.txt", "img", "log.jsonl", "out"}; !reflect.DeepEqual(names, want) {
 		t.Errorf("it has %q", names)
 	}
 	if data, err := os.ReadFile(filepath.Join(copied, "out", "c1.txt")); err != nil || string(data) != "of out/c1.txt" {

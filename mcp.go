@@ -164,7 +164,18 @@ func (s *Session) asked(call log.Call, e *errand) bool {
 // broke off nobody can say.
 func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand) log.Result {
 	began := time.Now()
-	came, err := away(ctx, s, func() (ToolResult, error) { return e.server.Call(ctx, e.tool, e.arguments) })
+	type answer struct {
+		ToolResult
+
+		shots []shot
+	}
+	came, err := away(ctx, s, func() (answer, error) {
+		result, err := e.server.Call(ctx, e.tool, e.arguments)
+		if err != nil {
+			return answer{}, err
+		}
+		return answer{result, s.sized(result.Images)}, nil
+	})
 	took := time.Since(began)
 	r := log.Result{Call: call, How: log.HowEnded, Took: took.Milliseconds(), Failed: came.Failed, Bytes: int64(len(came.Text))}
 	last := fmt.Sprintf("[done in %.1f s]", took.Seconds())
@@ -178,7 +189,12 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 	case came.Failed:
 		last = fmt.Sprintf("[the tool reported an error, %.1f s]", took.Seconds())
 	}
-	r.Text, _ = s.keepText(call, came.Text, last, share(t.options.Window))
+	limit := share(t.options.Window)
+	if lines := s.develop(came.shots, &r); lines != "" {
+		lines = shell.Cut(lines, view.Shown("img"), limit/2)
+		last = strings.TrimSuffix(lines, "\n") + "\n" + last
+	}
+	r.Text, _ = s.keepText(call, came.Text, last, limit)
 	return r
 }
 

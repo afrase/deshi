@@ -43,6 +43,10 @@ type Config struct {
 	// after the harness's own lines. The chat and its forks keep it for good.
 	// nil or "" adds nothing.
 	System func() string
+	// Fit makes a picture that a tool gave small enough for a server, or fails if
+	// it can't be read. The model gets the name of the file then. nil sends every
+	// picture as it is.
+	Fit func(Image) (Image, error)
 }
 
 // Harness has the chats and connections of one folder. It may be used by

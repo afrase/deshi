@@ -116,24 +116,34 @@ func (p Prompt) input(dir string) (log.Input, error) {
 // extensions are of the types of image that the APIs take.
 var extensions = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 
-// save keeps an image in the chat's folder, under a name made of its content.
+// save keeps an image for the model.
 func (i Image) save(dir string) (log.Image, error) {
 	extension, ok := extensions[i.Type]
 	if !ok {
 		return log.Image{}, fmt.Errorf("an image can't be of the type %q", i.Type)
 	}
-	if len(i.Data) == 0 {
-		return log.Image{}, errors.New("an image is empty")
+	name, err := keepImage(dir, i.Data, extension)
+	if err != nil {
+		return log.Image{}, err
 	}
-	sum := sha256.Sum256(i.Data)
-	name := filepath.Join("img", hex.EncodeToString(sum[:16])+extension)
+	return log.Image{File: name, Type: i.Type, Bytes: int64(len(i.Data))}, nil
+}
+
+// keepImage writes an image to the chat's folder, under a name made of its
+// content.
+func keepImage(dir string, data []byte, extension string) (name string, err error) {
+	if len(data) == 0 {
+		return "", errors.New("an image is empty")
+	}
+	sum := sha256.Sum256(data)
+	name = filepath.Join("img", hex.EncodeToString(sum[:16])+extension)
 	// A crash may have left half a file under a name, so it is only given to
 	// a whole one.
 	f, err := os.CreateTemp(filepath.Join(dir, "img"), "new-*") // 0600
 	if err != nil {
-		return log.Image{}, fmt.Errorf("an image could not be kept: %w", err)
+		return "", fmt.Errorf("an image could not be kept: %w", err)
 	}
-	_, err = f.Write(i.Data)
+	_, err = f.Write(data)
 	if err == nil {
 		err = f.Sync()
 	}
@@ -143,7 +153,7 @@ func (i Image) save(dir string) (log.Image, error) {
 	}
 	if err != nil {
 		_ = os.Remove(f.Name())
-		return log.Image{}, fmt.Errorf("an image could not be kept: %w", err)
+		return "", fmt.Errorf("an image could not be kept: %w", err)
 	}
-	return log.Image{File: name, Type: i.Type, Bytes: int64(len(i.Data))}, nil
+	return name, nil
 }

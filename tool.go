@@ -16,7 +16,11 @@ type Tool struct {
 
 // ToolResult is what a tool gave.
 type ToolResult struct {
-	Text   string
+	Text string
+	// Images may be of any size and type. The model gets the first few that are
+	// one of the types an Image can have, and that Config.Fit makes fit. It gets
+	// the names of the others.
+	Images []Image
 	Failed bool // the tool reported an error, and Text says which
 }
 

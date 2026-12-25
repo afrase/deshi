@@ -255,6 +255,8 @@ type Result struct {
 	// Failed says that the tool itself reported an error.
 	Failed bool    `json:"failed,omitempty"`
 	Images []Image `json:"images,omitempty"` // the model gets them after the results
+	// Named are images that only Text names.
+	Named []string `json:"named,omitempty"`
 	// Out is the output file if there is no Command record to name it, as for
 	// a list of a server's tools.
 	Out string `json:"out,omitempty"`
