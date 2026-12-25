@@ -71,6 +71,10 @@ func TestEachRecordHasItsEvent(t *testing.T) {
 			Shrunk{Why: "413", Before: 9, After: 4, Images: 2, Outputs: 1},
 		},
 		{
+			log.Shrink{New: true, Why: "400", Before: 9, After: 4, Drop: []log.Drop{{N: 1, Image: new(int)}}},
+			Shrunk{New: true, Why: "400", Before: 9, After: 4, Images: 1},
+		},
+		{
 			log.Compact{Request: 7, By: log.CompactByUser, How: log.CompactModel, Text: "So far", Before: 9, After: 4, Usage: &logged},
 			Compacted{Request: 7, By: "user", How: "model", Text: "So far", Before: 9, After: 4, Usage: &usage},
 		},

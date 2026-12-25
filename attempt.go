@@ -1,7 +1,6 @@
 package deshi
 
 import (
-	"cmp"
 	"path"
 	"reflect"
 	"regexp"
@@ -25,6 +24,10 @@ type attempt struct {
 	forget  *log.Shrink  // the model's own thinking is left out too; nil: it isn't
 	doubt   bool         // that thinking had to go: the effort had to as well, and may have been all that was wrong
 	begun   bool         // the server has begun to answer with these options, so it takes them
+
+	unseen *log.Shrink // pictures that no reply has seen are left out; nil: they aren't
+	unsure bool        // that is a guess
+	tried  bool        // the guess was wrong
 }
 
 func newAttempt(o log.Options) attempt {
@@ -32,21 +35,23 @@ func newAttempt(o log.Options) attempt {
 	return attempt{options: o, logged: o}
 }
 
-// leaveOut is less for a refusal, of a request with so many tokens. If that is
-// more than the window, the size was the reason, whatever the server said,
-// unless it names a field: the tokens are only estimated. The failure gets the
-// kind for the size then.
-func (a *attempt) leaveOut(p view.Proof, failure *log.Error, bytes, tokens int64) bool {
+// leaveOut is simpler for a refusal, of a request with so many tokens. If that
+// is more than the window, the size was the reason, whatever the server said,
+// unless it names a field or new pictures: the tokens are only estimated. The
+// failure gets the kind for the size then.
+func (a *attempt) leaveOut(records []log.Record, half *log.Shrink, failure *log.Error, bytes, tokens int64) bool {
 	if ErrorKind(failure.Kind) != KindRefused {
 		return false
 	}
 	if a.options.Window > 0 && tokens > a.options.Window {
-		if thinking, effort := a.named(p, failure); !thinking && !effort {
+		thinking, effort := a.named(proven(records, half), failure)
+		image := a.says(failure, "image") && len(a.pictures(records, half)) > 0
+		if !thinking && !effort && !image {
 			failure.Kind = string(KindTooBig)
 			return false
 		}
 	}
-	return a.less(p, failure, bytes)
+	return a.simpler(records, half, failure, bytes)
 }
 
 // less leaves one more field out after a failure, or says no if there is none
@@ -166,18 +171,11 @@ func (a *attempt) says(failure *log.Error, words ...string) bool {
 	return slices.ContainsFunc(words, func(word string) bool { return strings.Contains(said, word) })
 }
 
-// shrink gives what is left out of the chat itself: half of it, the thinking,
-// or nil. Half of it is without the thinking too.
-func (a *attempt) shrink(half *log.Shrink) *log.Shrink { return cmp.Or(half, a.forget) }
-
-// halve is view.Halve for the chat as it was refused. The size and a field may
-// both be wrong, so what was no help before the halving is tried once more.
+// halve is view.Halve for the chat as it was refused. The size and something
+// else may both be wrong, so what was no help before the halving is tried once more.
 func (a *attempt) halve(records []log.Record) ([]log.Drop, bool) {
-	if a.forget != nil {
-		records = with(records, *a.forget)
-	}
-	a.guessed = false
-	return view.Halve(records)
+	a.guessed, a.tried = false, false
+	return view.Halve(with(records, a.leftOut(nil)...))
 }
 
 // compacted is for a chat that was made shorter in between: of what was left
@@ -185,6 +183,7 @@ func (a *attempt) halve(records []log.Record) ([]log.Drop, bool) {
 func (a *attempt) compacted() {
 	a.goBack()
 	a.guessed, a.forget = false, nil
+	a.unseen, a.unsure, a.tried = nil, false, false
 }
 
 // mayBeAField says whether a failure that no more tries will mend may be about

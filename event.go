@@ -163,8 +163,10 @@ type CommandEnded struct {
 }
 
 // Shrunk says that old images and outputs were taken out of what the model
-// is sent. They are still in the chat.
+// is sent. They are still in the chat. New says that it is only pictures that
+// calls just gave, and that the server didn't take.
 type Shrunk struct {
+	New     bool   `json:"new,omitempty"`
 	Why     string `json:"why"`
 	Images  int    `json:"images"` // how many were taken out
 	Outputs int    `json:"outputs"`

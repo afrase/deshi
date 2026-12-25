@@ -109,7 +109,7 @@ func reply(r log.Reply) Reply {
 }
 
 func shrunk(s log.Shrink) Shrunk {
-	e := Shrunk{Why: s.Why, Before: s.Before, After: s.After}
+	e := Shrunk{New: s.New, Why: s.Why, Before: s.Before, After: s.After}
 	for _, d := range s.Drop {
 		if d.Image != nil {
 			e.Images++

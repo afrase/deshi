@@ -22,8 +22,8 @@ type Answer struct {
 // before that turn.
 //
 // A busy server is asked again as in a turn. If it refuses the request, that is
-// tried again without what the server never said that the model takes, and once
-// without half of the old images and outputs. An error of the server is an
+// tried again without new pictures and what the server never said that the
+// model takes, and once without half of the old images and outputs. An error of the server is an
 // *Error, and beside it the Answer has the usage so far.
 func (s *Session) Ask(ctx context.Context, text string) (Answer, error) {
 	if strings.TrimSpace(text) == "" {
@@ -103,11 +103,7 @@ func (s *Session) question(ctx context.Context, text string) (Answer, error) {
 func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 	var tries api.Retry
 	for {
-		more := []log.Body{q.text}
-		if shrink := q.shrink(q.half); shrink != nil {
-			more = []log.Body{*shrink, q.text}
-		}
-		request, tokens, err := q.s.request(q.records, q.options, noCalls, more...)
+		request, tokens, err := q.s.request(q.records, q.options, noCalls, append(q.leftOut(q.half), q.text)...)
 		if err != nil {
 			return log.Reply{}, err
 		}
@@ -119,7 +115,7 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 		reply, err := q.adapter.Stream(ctx, body, func(api.Delta) {})
 		q.usage.add(reply.Usage)
 		if err == nil {
-			q.before = nil // the server took it, so there is nothing to go back to
+			q.before, q.unsure = nil, false // the server took it, so there is nothing to go back to
 			return reply, nil
 		}
 		failure := logged(err)
@@ -130,7 +126,7 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 		}
 		wait, again := tries.Next(err, q.s.h.clock.slept(began))
 		if !again {
-			if mayBeAField(failure) && q.less(proven(q.records, q.half), failure, 0) {
+			if mayBeAField(failure) && q.simpler(q.records, q.half, failure, 0) {
 				continue
 			}
 			return log.Reply{}, errorOf(failure)
@@ -144,7 +140,7 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 // remedy is that of a turn, but it halves the chat only once and never makes
 // it anew.
 func (q *inquiry) remedy(failure *log.Error, tokens int64) bool {
-	if q.leaveOut(proven(q.records, q.half), failure, 0, tokens) {
+	if q.leaveOut(q.records, q.half, failure, 0, tokens) {
 		return true
 	}
 	if !refused(failure) || q.half != nil {

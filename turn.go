@@ -167,10 +167,7 @@ func (s *Session) send() {
 		t.summary = &summary{by: log.CompactByHarness}
 	}
 	why, noCalls := log.ForTurn, false
-	var more []log.Body
-	if shrink := t.shrink(t.trial); shrink != nil {
-		more = append(more, *shrink)
-	}
+	more := t.leftOut(t.trial)
 	if t.summary != nil {
 		why, noCalls = log.ForCompact, t.summary.noCalls
 		more = append(more, log.Input{Notes: []string{view.Note("compact", nil, joined(" ", compactText, t.summary.hint))}})
@@ -391,7 +388,7 @@ func (s *Session) lost(reply log.Reply, err error) {
 	} else {
 		wait, again = t.tries.Next(err, s.h.clock.slept(t.began))
 		// The tries are used up, so a smaller request gets only one.
-		if !again && mayBeAField(failure) && t.less(proven(s.records, t.trial), failure, t.bytes) {
+		if !again && mayBeAField(failure) && t.simpler(s.records, t.trial, failure, t.bytes) {
 			easier, again = s.send, true
 		}
 	}
