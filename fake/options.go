@@ -10,12 +10,11 @@ func checkOptions(b *messagesBody, models []Model) error {
 	efforts := []string{"low", "medium", "high", "xhigh", "max"}
 	if i := slices.IndexFunc(models, func(m Model) bool { return m.ID == b.Model }); i >= 0 {
 		m := models[i]
-		efforts = m.Efforts
 		if m.Output > 0 && b.MaxTokens > m.Output {
 			return invalid("max_tokens: %d > %d, which is the maximum allowed number of output tokens for %s", b.MaxTokens, m.Output, m.ID)
 		}
-		if !m.Adaptive && b.Thinking.Type == "adaptive" {
-			return invalid("adaptive thinking is not supported on this model")
+		if err := m.takes(b); err != nil && !m.Silent {
+			return err
 		}
 	}
 	if e := b.OutputConfig.Effort; e != "" && !slices.Contains(efforts, e) {
@@ -29,6 +28,17 @@ func checkOptions(b *messagesBody, models []Model) error {
 	}
 	// The newest models can't be forced to call a tool.
 	return checkTyped("tool_choice", b.ToolChoice, "auto", "none")
+}
+
+// takes says no to a field that the model doesn't take, to one at a time.
+func (m Model) takes(b *messagesBody) error {
+	if !m.Adaptive && b.Thinking.Type == "adaptive" {
+		return invalid("adaptive thinking is not supported on this model")
+	}
+	if e := b.OutputConfig.Effort; e != "" && !slices.Contains(m.Efforts, e) {
+		return invalid("output_config.effort: the model doesn't take %q", e)
+	}
+	return nil
 }
 
 // checkTyped checks an object that has only a type, if it is there.

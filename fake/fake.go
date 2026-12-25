@@ -109,6 +109,14 @@ type Model struct {
 	Window, Output int64 // 0: not said
 	Adaptive       bool
 	Efforts        []string
+	// Silent leaves all but the id and the name out of the list. The model
+	// still takes only what the fields above say, but to send it more is no
+	// violation then: nobody could know.
+	Silent bool
+	// Refuses answers a request to a silent model that has a field it doesn't
+	// take. It is no step of the script. nil is a real server's refusal, which
+	// names the first such field.
+	Refuses Step
 }
 
 // Request is what the server got.

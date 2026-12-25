@@ -47,6 +47,45 @@ func TestStrictOptions(t *testing.T) {
 	}
 }
 
+// Of a silent model nobody can know what it takes, so to try is no violation.
+func TestASilentModel(t *testing.T) {
+	with := func(fields string) string {
+		return strings.Replace(request(hello), `"thinking":{"type":"adaptive","display":"summarized"}`, fields, 1)
+	}
+	both := `"thinking":{"type":"adaptive"},"output_config":{"effort":"max"}`
+	effort := `"output_config":{"effort":"max"}`
+	odd := HTTPError{Status: http.StatusUnprocessableEntity, Body: "what?"}
+	for _, c := range []struct {
+		model  Model
+		fields string
+		code   int
+		want   string
+	}{
+		{Model{}, both, http.StatusBadRequest, "adaptive thinking is not supported"},
+		{Model{Adaptive: true}, both, http.StatusBadRequest, "output_config.effort"},
+		{Model{}, effort, http.StatusBadRequest, "output_config.effort"},
+		{Model{Refuses: odd}, effort, http.StatusUnprocessableEntity, "what?"},
+		{Model{Refuses: Reply{StreamError{"odd_error", "Hm"}}}, effort, http.StatusOK, `"odd_error"`},
+		{Model{Adaptive: true, Efforts: []string{"max"}, Refuses: odd}, both, http.StatusOK, "Fits"},
+		{Model{Refuses: odd}, `"metadata":{}`, http.StatusOK, "Fits"},
+	} {
+		c.model.ID, c.model.Silent = "baker-1", true
+		s := New(Reply{Text("Fits")})
+		s.SetModels(c.model)
+		s.SetLimits(Limits{Tokens: 1000})
+		url := serve(t, s)
+		if got := post(t, url, with(c.fields)); got.code != c.code || !strings.Contains(got.body, c.want) {
+			t.Errorf("%+v, %s: got %+v", c.model, c.fields, got)
+		}
+		if v := s.Violations(); v != nil {
+			t.Errorf("%+v, %s: violations %q", c.model, c.fields, v)
+		}
+		if got := get(t, url+"/v1/models").body; !strings.Contains(got, `[{"display_name":"baker-1","id":"baker-1","type":"model"}]`) {
+			t.Errorf("the list is %s", got)
+		}
+	}
+}
+
 func TestRedactedThinkingGoesBack(t *testing.T) {
 	s := New(Reply{Thinking("Rye?"), Redacted{}, Text("Yes")})
 	url := serve(t, s)

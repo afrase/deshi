@@ -32,6 +32,14 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, number int, bo
 		return
 	}
 	tokens := (len(body) - c.imageBytes) / 4
+	if c.refusal != nil {
+		if c.refuses == nil {
+			writeProblem(w, c.refusal)
+		} else {
+			s.answer(w, r, number, tokens, c, c.refuses)
+		}
+		return
+	}
 	if err := limits.check(c, tokens); err != nil {
 		writeProblem(w, err)
 		return
@@ -43,6 +51,11 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, number int, bo
 		writeProblem(w, err)
 		return
 	}
+	s.answer(w, r, number, tokens, c, step)
+}
+
+// answer plays a step.
+func (s *Server) answer(w http.ResponseWriter, r *http.Request, number, tokens int, c *conversation, step Step) {
 	switch step := step.(type) {
 	case HTTPError:
 		for name, values := range step.Header {
@@ -289,6 +302,9 @@ func pageOf(models []Model, query url.Values) (page []Model, more bool) {
 }
 
 func messagesModel(m Model) object {
+	if m.Silent {
+		return object{"type": "model", "id": m.ID, "display_name": cmp.Or(m.Name, m.ID)}
+	}
 	effort := object{"supported": len(m.Efforts) > 0}
 	for _, e := range []string{"low", "medium", "high", "xhigh", "max"} {
 		effort[e] = object{"supported": slices.Contains(m.Efforts, e)}

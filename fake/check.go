@@ -90,6 +90,9 @@ type conversation struct {
 	images        int
 	imageBytes    int
 	calls         map[string]bool // every id of a call; true while it has no result
+
+	refusal error // a silent model doesn't take a field of it
+	refuses Step  // what to answer then; nil: the refusal
 }
 
 func checkMessagesHeader(header http.Header) error {
@@ -132,6 +135,9 @@ func checkMessages(header http.Header, body []byte, models []Model) (*conversati
 	c := &conversation{
 		prefix: newPrefix(b.System, b.Tools), model: b.Model, tool: tool,
 		showsThinking: b.Thinking.Display == "summarized", calls: map[string]bool{},
+	}
+	if i := slices.IndexFunc(models, func(m Model) bool { return m.ID == b.Model }); i >= 0 {
+		c.refusal, c.refuses = models[i].takes(&b), models[i].Refuses
 	}
 	for i, m := range b.Messages {
 		if err := c.message(i, m); err != nil {
