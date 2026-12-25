@@ -49,7 +49,7 @@ type Account struct {
 	mu     sync.Mutex
 	server Server
 	grant  grant    // as far as this program knows
-	unkept bool     // the key store could not take it, so no mark says that it is there
+	unkept bool     // it is not stored, or no mark says that it is
 	seen   []string // tokens that no text may show
 }
 
@@ -200,35 +200,36 @@ func (a *Account) SignIn(ctx context.Context, challenge []string, open func(addr
 	return a.keep(ctx, got)
 }
 
-// keep puts a grant in place of whatever there is.
+// keep puts a grant in place of whatever there is. The server has given it by
+// now and may not do so again, so trouble with a file doesn't stop it.
 func (a *Account) keep(ctx context.Context, g grant) error {
 	raw, err := json.Marshal(g)
 	if err != nil {
 		return err
 	}
 	a.take(g)
-	unlock, err := keys.Lock(ctx, a.host.Folder, a.name)
-	if err != nil {
-		return err
+	unlock, unlocked := keys.Lock(ctx, a.host.Folder, a.name)
+	if unlocked == nil {
+		defer unlock()
 	}
-	defer unlock()
-	if err := a.setMark(markIn); err != nil {
-		return err
-	}
-	return a.kept(a.host.Keys.Keep(ctx, a.name, raw))
+	unmarked := a.setMark(markIn)
+	return a.kept(unmarked, a.host.Keys.Keep(ctx, a.name, raw))
 }
 
-// kept takes note of whether the key store could take a grant. Without the mark
-// no other program looks for what isn't there.
-func (a *Account) kept(err error) error {
-	unkept := errors.Is(err, keys.ErrNotKept)
+// kept takes note of whether a grant is stored, and marked as there: without the
+// mark no program looks for it, not even this one when it is started again.
+func (a *Account) kept(unmarked, unkept error) error {
 	a.mu.Lock()
-	a.unkept = unkept
+	a.unkept = unmarked != nil || unkept != nil
 	a.mu.Unlock()
-	if unkept {
+	switch {
+	case unkept != nil:
 		_ = a.setMark("") // it would only be asked for in vain
+		return unkept
+	case unmarked != nil:
+		return fmt.Errorf("%w: %w", keys.ErrNotKept, unmarked)
 	}
-	return err
+	return nil
 }
 
 // doubt has the next sign-in register a new client. The tokens stay as they are.
@@ -302,6 +303,7 @@ func (a *Account) forget(ctx context.Context) (grant, error) {
 // is something to change.
 func (a *Account) change(ctx context.Context, do func(ctx context.Context, now grant) (grant, bool, error)) error {
 	var next grant
+	var unmarked error
 	stored := false
 	err := a.host.Keys.Update(ctx, a.host.Folder, a.name, func(ctx context.Context, kept []byte) ([]byte, error) {
 		now := read(kept)
@@ -311,21 +313,19 @@ func (a *Account) change(ctx context.Context, do func(ctx context.Context, now g
 		if next, changed, err = do(ctx, now); err != nil || !changed {
 			return nil, err
 		}
+		stored = true
 		says := markClient
 		if next.Access != "" {
 			says = markIn
 		}
-		if err := a.setMark(says); err != nil {
-			return nil, err
-		}
-		stored = true
+		unmarked = a.setMark(says) // before it is stored, or after a crash nobody would look for it
 		return json.Marshal(next)
 	})
 	if err == nil || errors.Is(err, keys.ErrNotKept) {
 		a.take(next)
 	}
 	if stored {
-		return a.kept(err)
+		return a.kept(unmarked, err)
 	}
 	return err
 }

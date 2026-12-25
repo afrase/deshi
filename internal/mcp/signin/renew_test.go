@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -239,6 +241,51 @@ func TestWithoutAKeyStore(t *testing.T) {
 	if err := a.SignOut(t.Context()); a.SignedIn() || b.says(a) != "401" || err == nil {
 		t.Errorf("after the sign-out: %v", err)
 	}
+}
+
+// blocked keeps programs from marking who is signed in.
+func (b *bakery) blocked() {
+	b.t.Helper()
+	marks := filepath.Join(b.folder, "signed-in")
+	must(b.t, os.RemoveAll(marks))
+	must(b.t, os.WriteFile(marks, nil, 0o600))
+}
+
+// Trouble with a file is no reason to throw away what a server gives only once.
+func TestWithoutAMark(t *testing.T) {
+	t.Run("a sign-in", func(t *testing.T) {
+		b := newBakery(t, mcptest.Rules{})
+		b.blocked()
+		a := b.program(nil)
+		if err := a.SignIn(t.Context(), nil, opens); !errors.Is(err, keys.ErrNotKept) {
+			t.Errorf("got %v", err)
+		}
+		a.Load(t.Context())
+		if got := b.says(a); got != "200" || !a.SignedIn() {
+			t.Errorf("got %s", got)
+		}
+		must(t, a.SignOut(t.Context()))
+		if _, err := keys.New().Get(t.Context(), a.name); a.SignedIn() || !errors.Is(err, keys.ErrNotFound) {
+			t.Errorf("it is still there: %v", err)
+		}
+	})
+	t.Run("a renewal", func(t *testing.T) {
+		b := newBakery(t, mcptest.Rules{})
+		a := b.program(nil)
+		t.Run("without a store", func(t *testing.T) {
+			keys.Broken(t)
+			if err := a.SignIn(t.Context(), nil, opens); !errors.Is(err, keys.ErrNotKept) {
+				t.Fatalf("got %v", err)
+			}
+		})
+		b.blocked()
+		for range 3 {
+			b.gate.Expire(false)
+			if got := b.says(a); got != "200" {
+				t.Errorf("got %s", got)
+			}
+		}
+	})
 }
 
 // What a server says is shown in one line without anything that is secret.

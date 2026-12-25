@@ -122,6 +122,24 @@ func TestNotKept(t *testing.T) {
 	}
 }
 
+// A store that hangs has not kept it either.
+func TestNotKeptInTime(t *testing.T) {
+	newFake(t)
+	was, oldSet := limit, set
+	t.Cleanup(func() { limit, set = was, oldSet })
+	limit = 10 * time.Millisecond
+	set = func(ctx context.Context, _, _ string, _ []byte) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	s := New()
+	if err := s.Keep(t.Context(), "bakery", []byte("first")); !errors.Is(err, ErrNotKept) {
+		t.Errorf("got %v", err)
+	}
+	limit = was
+	wantFresh(t, s, "first")
+}
+
 // Many programs need the next token at once. The server takes each token once,
 // so only one may ask it.
 func TestUpdate(t *testing.T) {

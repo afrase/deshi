@@ -49,7 +49,7 @@ func (s *Store) fresh(ctx context.Context, account string) (key []byte, unkept b
 // for the one before. So it goes on when ctx is done. What the system can't keep
 // is known until the program ends, and the error is ErrNotKept.
 func (s *Store) Keep(ctx context.Context, account string, key []byte) error {
-	return s.call(context.WithoutCancel(ctx), func(ctx context.Context) error {
+	err := s.call(context.WithoutCancel(ctx), func(ctx context.Context) error {
 		before := s.knows(account)
 		s.drop(account)
 		s.know(account, key)
@@ -62,8 +62,12 @@ func (s *Store) Keep(ctx context.Context, account string, key []byte) error {
 			has = before
 		}
 		s.unkept[account] = has
-		return fmt.Errorf("%w: %w", ErrNotKept, err)
+		return err
 	})
+	if err != nil { // also that the store gave no answer
+		return fmt.Errorf("%w: %w", ErrNotKept, err)
+	}
+	return nil
 }
 
 // Lock keeps every other program that uses the same folder from changing the key
