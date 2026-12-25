@@ -45,8 +45,9 @@ type Server struct {
 
 	Off     bool          // the user has turned it off
 	Timeout time.Duration // the longest silence in a call; 0 is the default
-	// Err says why the server can't be used. Then the other fields may be empty,
-	// and the name may be anything. It never quotes a value.
+	// Err says all that keeps the server from being used, and never quotes a value.
+	// Then the name may be anything, and Kind is "" if nobody knows it. The other
+	// fields have what could be read, a number where a text belongs as that text.
 	Err error
 
 	filled []string // the values of variables that Fill has put in

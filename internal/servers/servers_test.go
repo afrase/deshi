@@ -166,6 +166,49 @@ func TestTheRestStays(t *testing.T) {
 	}
 }
 
+// Whoever mends an entry sees what else is in it, and loses nothing unseen.
+func TestAnEntryIsMended(t *testing.T) {
+	s := newStore(t)
+	save := func(server Server) error {
+		server.Err = nil
+		return s.Save(server)
+	}
+	write(t, s.Path(), `{"mcpServers": {
+    "bakery": {"type": "sse", "url": "https://a.example", "headers": {"X-Key": "${KEY}"}, "oauth": {"clientId": 7}},
+    "garden": {"command": "garden", "args": ["-n", 3], "env": {"KEY": "rye", "PORT": 8080, "GONE": null}, "timeout": 60},
+    "mill": {"command": "mill", "args": "--stone", "env": ["A=b"], "enabled": "no"},
+    "shop": {"type": "http", "url": "https://a.example", "command": "shop", "env": {"KEY": "oat"}},
+    "well": {"command": "well", "url": "https://a.example", "headers": 5}
+  }}`)
+	all := listed(t, s)
+	bakery, garden, mill, shop, well := all[0], all[1], all[2], all[3], all[4]
+	wantError(t, bakery.Err, "MCP has given up")
+	wantError(t, bakery.Err, "; in its oauth: its clientId has to be a text")
+	wantError(t, garden.Err, "item 2 of its args has to be a text; the value of PORT in its env has to be a text; the value of GONE")
+	wantError(t, mill.Err, "its args has to be a list of texts; its env has to be an object with texts; its enabled")
+	if bakery.Kind != "" || garden.Timeout != time.Minute || !slices.Equal(mill.Args, []string{"--stone"}) {
+		t.Errorf("got %+v", all)
+	}
+	bakery.Kind = Remote
+	must(t, save(bakery))
+	must(t, save(garden))
+	wantError(t, save(mill), `the server "mill" can't be saved: the env in its entry can't be read and would be lost`)
+	mill.Env = map[string]string{"A": "b"}
+	must(t, save(mill))
+	shop.Off = true
+	must(t, save(shop))
+	must(t, save(well))
+	want := `{"mcpServers":{` +
+		`"bakery":{"type":"http","url":"https://a.example","headers":{"X-Key":"${KEY}"},"oauth":{"clientId":"7"}},` +
+		`"garden":{"command":"garden","args":["-n","3"],"env":{"KEY":"rye","PORT":"8080","GONE":""},"timeout":60},` +
+		`"mill":{"command":"mill","args":["--stone"],"env":{"A":"b"}},` +
+		`"shop":{"type":"http","url":"https://a.example","command":"shop","env":{"KEY":"oat"},"enabled":false},` +
+		`"well":{"command":"well","url":"https://a.example","headers":5}}}`
+	if got := squeezed(t, s.Path()); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
 // squeezed is a file without its white space.
 func squeezed(t *testing.T, path string) string {
 	t.Helper()

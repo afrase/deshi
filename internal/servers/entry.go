@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/afrase/deshi/internal/api"
@@ -46,77 +47,120 @@ var (
 	projectFormat = format{unit: time.Millisecond, least: 1000}
 )
 
-// read gives the server of an entry. What can't be used has the reason in Err.
+// faults is what is wrong with the fields of an entry.
+type faults struct {
+	all  []error
+	lost []string // fields of which Server has nothing, so that a Save would lose them
+}
+
+func (f *faults) add(err error) {
+	if err != nil {
+		f.all = append(f.all, err)
+	}
+}
+
+func (f *faults) Error() string {
+	texts := make([]string, len(f.all))
+	for i, err := range f.all {
+		texts[i] = err.Error()
+	}
+	return strings.Join(texts, "; ")
+}
+
+// read gives the server of an entry. What can't be used has all the reasons in
+// Err, and beside that as much of the entry as fits into a Server: whoever mends
+// it has to see what else there is.
 func (f format) read(name, source string, raw json.RawMessage) Server {
-	s := Server{Name: name, Source: source}
-	fail := func(err error) Server {
-		s.Err = err
-		return s
-	}
-	o, err := api.ParseObject(raw)
-	if err != nil {
-		return fail(errors.New("its entry is not a JSON object"))
-	}
-	kind, err := text(o, fieldType)
-	if err != nil {
-		return fail(err)
-	}
-	if s.Command, err = text(o, fieldCommand); err != nil {
-		return fail(err)
-	}
-	if s.URL, err = text(o, fieldURL); err != nil {
-		return fail(err)
-	}
-	if s.Kind, err = kindOf(kind, s); err != nil {
-		return fail(err)
-	}
-	// What is of the other kind means nothing, and isn't looked at.
-	if s.Kind == Local {
-		s.URL = ""
-		s.Args, err = list(o, fieldArgs)
-		if err == nil {
-			s.Env, err = texts(o, fieldEnv)
-		}
+	s, bad := f.parse(raw)
+	s.Name, s.Source = name, source
+	if len(bad.all) > 0 {
+		s.Err = bad
 	} else {
-		s.Command = ""
-		s.Headers, err = texts(o, fieldHeaders)
-		if err == nil {
-			s.OAuth, err = readOAuth(o.Get(fieldOAuth))
-		}
+		s.Err = s.check()
 	}
-	if err != nil {
-		return fail(err)
-	}
-	enabled, err := value(o, fieldEnabled, true, "true or false")
-	if err != nil {
-		return fail(err)
-	}
-	s.Off = !enabled
-	if s.Timeout, err = f.timeout(o); err != nil {
-		return fail(err)
-	}
-	s.Err = s.check()
 	return s
 }
 
-func readOAuth(raw json.RawMessage) (OAuth, error) {
+func (f format) parse(raw json.RawMessage) (s Server, bad *faults) {
+	bad = &faults{}
+	o, err := api.ParseObject(raw)
+	if err != nil {
+		bad.add(errors.New("its entry is not a JSON object"))
+		return s, bad
+	}
+	kind, err := text(o, fieldType)
+	bad.add(err)
+	s.Command, err = text(o, fieldCommand)
+	bad.add(err)
+	s.URL, err = text(o, fieldURL)
+	bad.add(err)
+	s.Kind, err = kindOf(kind, s)
+	bad.add(err)
+	// What is of the other kind means nothing, and isn't looked at. If nobody knows
+	// the kind both may matter.
+	if s.Kind == Remote {
+		s.Command = ""
+	} else {
+		s.Args = list(o, fieldArgs, bad)
+		s.Env = texts(o, fieldEnv, bad)
+	}
+	if s.Kind == Local {
+		s.URL = ""
+	} else {
+		s.Headers = texts(o, fieldHeaders, bad)
+		s.OAuth = readOAuth(o.Get(fieldOAuth), bad)
+	}
+	enabled, err := value(o, fieldEnabled, true, "true or false")
+	bad.add(err)
+	s.Off = !enabled
+	s.Timeout, err = f.timeout(o)
+	bad.add(err)
+	return s, bad
+}
+
+// keeps says no to a server that would take the place of something in the entry
+// which nobody could show.
+func (f format) keeps(old json.RawMessage, s Server) error {
+	if old == nil {
+		return nil
+	}
+	is, bad := f.parse(old)
+	for _, field := range bad.lost {
+		given := map[string]bool{
+			fieldArgs: len(s.Args) > 0, fieldEnv: len(s.Env) > 0, fieldHeaders: len(s.Headers) > 0, fieldOAuth: s.OAuth != OAuth{},
+		}[field]
+		if !given && (is.Kind == s.Kind || is.Kind == "") {
+			return fmt.Errorf("the %s in its entry can't be read and would be lost: mend it in the file, or give another", field)
+		}
+	}
+	return nil
+}
+
+func readOAuth(raw json.RawMessage, bad *faults) OAuth {
 	var a OAuth
 	if raw == nil || string(raw) == "null" {
-		return a, nil
+		return a
 	}
 	o, err := api.ParseObject(raw)
 	if err != nil {
-		return a, fmt.Errorf("its %s has to be an object", fieldOAuth)
+		bad.add(fmt.Errorf("its %s has to be an object", fieldOAuth))
+		bad.lost = append(bad.lost, fieldOAuth)
+		return a
+	}
+	within := func(err error) {
+		if err != nil {
+			bad.add(fmt.Errorf("in its %s: %w", fieldOAuth, err))
+		}
 	}
 	for _, f := range a.texts() {
 		if *f.value, err = text(o, f.name); err != nil {
-			return OAuth{}, fmt.Errorf("in its %s: %w", fieldOAuth, err)
+			*f.value = asText(o.Get(f.name))
 		}
+		within(err)
 	}
-	if a.CallbackPort, err = value(o, fieldPort, 0, "a whole number"); err != nil {
-		return OAuth{}, fmt.Errorf("in its %s: %w", fieldOAuth, err)
-	}
-	return a, nil
+	a.CallbackPort, err = value(o, fieldPort, 0, "a whole number")
+	within(err)
+	return a
 }
 
 // writeOAuth puts it into the object that is there. nil is for an empty one.
@@ -184,45 +228,67 @@ func value[T any](o api.Object, name string, or T, what string) (T, error) {
 
 func text(o api.Object, name string) (string, error) { return value(o, name, "", "a text") }
 
-func list(o api.Object, name string) ([]string, error) {
+// asText shows a value that has to be a text and is none, as the number of a port
+// in env.
+func asText(raw json.RawMessage) string {
+	if raw == nil || string(raw) == "null" {
+		return ""
+	}
+	return string(raw)
+}
+
+func list(o api.Object, name string, bad *faults) []string {
 	raws, err := value[[]json.RawMessage](o, name, nil, "a list of texts")
-	if err != nil || len(raws) == 0 {
-		return nil, err
+	if err != nil {
+		bad.add(err)
+		if one, err := text(o, name); err == nil {
+			return []string{one}
+		}
+		bad.lost = append(bad.lost, name)
+		return nil
+	}
+	if len(raws) == 0 {
+		return nil
 	}
 	all := make([]string, len(raws))
 	for i, raw := range raws {
 		if string(raw) == "null" || json.Unmarshal(raw, &all[i]) != nil {
-			return nil, fmt.Errorf("item %d of its %s has to be a text", i+1, name)
+			bad.add(fmt.Errorf("item %d of its %s has to be a text", i+1, name))
+			all[i] = asText(raw)
 		}
 	}
-	return all, nil
+	return all
 }
 
-func texts(o api.Object, name string) (map[string]string, error) {
-	var all map[string]string
+func texts(o api.Object, name string, bad *faults) map[string]string {
 	raw := o.Get(name)
 	if raw == nil || string(raw) == "null" {
-		return all, nil
+		return nil
 	}
 	fields, err := api.ParseObject(raw)
 	if err != nil {
-		return nil, fmt.Errorf("its %s has to be an object with texts", name)
+		bad.add(fmt.Errorf("its %s has to be an object with texts", name))
+		bad.lost = append(bad.lost, name)
+		return nil
 	}
+	var all map[string]string
 	for _, f := range fields {
 		var one string
 		if string(f.Value) == "null" || json.Unmarshal(f.Value, &one) != nil {
-			return nil, fmt.Errorf("the value of %s in its %s has to be a text", start(f.Name), name)
+			bad.add(fmt.Errorf("the value of %s in its %s has to be a text", start(f.Name), name))
+			one = asText(f.Value)
 		}
 		if all == nil {
 			all = map[string]string{}
 		}
 		all[f.Name] = one
 	}
-	return all, nil
+	return all
 }
 
 // write puts a server into the entry that is there, or a new one. What it
-// doesn't know stays, and so does the order.
+// doesn't know stays, and so does the order. What is of the other kind goes only
+// if the kind has changed: else a Server doesn't show that it is there.
 func (f format) write(old json.RawMessage, s Server) (json.RawMessage, error) {
 	o, err := api.ParseObject(old)
 	if err != nil { // there is none, or nothing that could be kept
@@ -242,19 +308,25 @@ func (f format) write(old json.RawMessage, s Server) (json.RawMessage, error) {
 	}
 	err = nil
 
+	before, _ := f.parse(old)
+	changed := before.Kind != s.Kind
 	// Without a type others take an entry for a program. One that says the same
 	// in another way stays.
 	kind, bad := text(o, fieldType)
 	if is, unknown := kindOf(kind, Server{}); bad != nil || unknown != nil || is != s.Kind {
 		put(fieldType, s.Kind, s.Kind != Local)
 	}
-	put(fieldCommand, s.Command, s.Kind == Local)
-	put(fieldArgs, s.Args, len(s.Args) > 0)
-	put(fieldEnv, sameOrder(o.Get(fieldEnv), s.Env), len(s.Env) > 0)
-	put(fieldURL, s.URL, s.Kind == Remote)
-	put(fieldHeaders, sameOrder(o.Get(fieldHeaders), s.Headers), len(s.Headers) > 0)
-	oauth := writeOAuth(o.Get(fieldOAuth), s.OAuth)
-	put(fieldOAuth, oauth, s.Kind == Remote && len(oauth) > 0)
+	if s.Kind == Local || changed {
+		put(fieldCommand, s.Command, s.Kind == Local)
+		put(fieldArgs, s.Args, len(s.Args) > 0)
+		put(fieldEnv, sameOrder(o.Get(fieldEnv), s.Env), len(s.Env) > 0)
+	}
+	if s.Kind == Remote || changed {
+		put(fieldURL, s.URL, s.Kind == Remote)
+		put(fieldHeaders, sameOrder(o.Get(fieldHeaders), s.Headers), len(s.Headers) > 0)
+		oauth := writeOAuth(o.Get(fieldOAuth), s.OAuth)
+		put(fieldOAuth, oauth, s.Kind == Remote && len(oauth) > 0)
+	}
 	if on, bad := value(o, fieldEnabled, true, ""); bad != nil || on == s.Off {
 		put(fieldEnabled, false, s.Off)
 	}

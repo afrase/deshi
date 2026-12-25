@@ -115,6 +115,10 @@ func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
 // name. What else is in the file stays, also in the server's entry what this
 // version doesn't know. Its Source and its Err don't count. Every open chat has
 // it from its next message on. With another address the user has to sign in again.
+//
+// One with an Err can be mended that way: give the server back with what is wrong
+// put right. If the entry has something that MCPServer can't show, and nothing is
+// given in its place, nothing is saved and the error says what it is.
 func (h *Harness) SaveMCPServer(server MCPServer) error {
 	defer h.serversChanged()
 	server.Err = nil

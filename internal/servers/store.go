@@ -74,7 +74,7 @@ func (s *Store) servers(f format, source string, entries api.Object) []Server {
 }
 
 // Save adds a server, or changes the one of its name. Nothing else in the file
-// changes.
+// changes. It fails if something would be lost that List could not show.
 func (s *Store) Save(server Server) error {
 	if err := s.checkName(server.Name); err != nil {
 		return err
@@ -83,7 +83,11 @@ func (s *Store) Save(server Server) error {
 		return fmt.Errorf("the server %q can't be saved: %w", server.Name, err)
 	}
 	return s.change(func(entries api.Object) (api.Object, error) {
-		raw, err := ownFormat.write(entries.Get(server.Name), server)
+		old := entries.Get(server.Name)
+		if err := ownFormat.keeps(old, server); err != nil {
+			return nil, fmt.Errorf("the server %q can't be saved: %w", server.Name, err)
+		}
+		raw, err := ownFormat.write(old, server)
 		return entries.With(server.Name, raw), err
 	})
 }
