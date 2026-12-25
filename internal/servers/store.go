@@ -88,6 +88,30 @@ func (s *Store) Save(server Server) error {
 	})
 }
 
+// Turn turns a server on or off. Nothing else in its entry changes, so it works
+// for one that can't be used too.
+func (s *Store) Turn(name string, on bool) error {
+	return s.change(func(entries api.Object) (api.Object, error) {
+		raw := entries.Get(name)
+		if raw == nil {
+			return nil, noServer(name)
+		}
+		entry, err := api.ParseObject(raw)
+		if err != nil {
+			return nil, fmt.Errorf("the entry of the server %q is not a JSON object", start(name))
+		}
+		if on {
+			entry = slices.DeleteFunc(entry, func(f api.Field) bool { return f.Name == fieldEnabled })
+		} else {
+			entry = entry.With(fieldEnabled, json.RawMessage("false"))
+		}
+		raw, err = api.Encode(entry)
+		return entries.With(name, raw), err
+	})
+}
+
+func noServer(name string) error { return fmt.Errorf("there is no server %q", start(name)) }
+
 // checkToSave is stricter than what a file may have: a field of the other kind
 // would be lost without a word.
 func (s Server) checkToSave() error {
@@ -110,7 +134,7 @@ func (s Server) checkToSave() error {
 func (s *Store) Remove(name string) error {
 	return s.change(func(entries api.Object) (api.Object, error) {
 		if entries.Get(name) == nil {
-			return nil, fmt.Errorf("there is no server %q", start(name))
+			return nil, noServer(name)
 		}
 		left := slices.DeleteFunc(entries, func(e api.Field) bool { return e.Name == name })
 		return left, s.forget(name)

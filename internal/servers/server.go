@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -76,6 +77,18 @@ var separators = strings.NewReplacer("-", "", "_", "", ".", "", " ", "")
 
 // folded is the same for names that people and models would take for one.
 func folded(name string) string { return separators.Replace(strings.ToLower(name)) }
+
+// Runs says whether a server that was started as s is what other asks for too. A
+// timeout is only for those who wait for it.
+func (s Server) Runs(other Server) bool {
+	return s.Name == other.Name && s.Source == other.Source && s.Kind == other.Kind && s.Off == other.Off &&
+		s.Command == other.Command && slices.Equal(s.Args, other.Args) && maps.Equal(s.Env, other.Env) &&
+		s.URL == other.URL && maps.Equal(s.Headers, other.Headers) && s.Err == nil && other.Err == nil
+}
+
+// Alike says whether two names differ in no more than their case and their
+// separators, so that people and models would take one for the other.
+func Alike(a, b string) bool { return folded(a) == folded(b) }
 
 // start keeps a text of a file short enough for an error.
 func start(text string) string {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -390,6 +391,57 @@ func TestTwoPrograms(t *testing.T) {
 	for i, tools := range kept {
 		if tools == nil {
 			t.Errorf("the tools of %s are gone", all[i].Name)
+		}
+	}
+}
+
+func TestTurn(t *testing.T) {
+	s := newStore(t)
+	write(t, s.Path(), `{"mcpServers":{"oven":{"command":"oven","doors":2},"bad":{"url":7},"list":[]}}`)
+	must(t, s.Turn("oven", false))
+	must(t, s.Turn("bad", false))
+	if got := squeezed(t, s.Path()); got != `{"mcpServers":{"oven":{"command":"oven","doors":2,"enabled":false},"bad":{"url":7,"enabled":false},"list":[]}}` {
+		t.Errorf("off: %s", got)
+	}
+	if all := listed(t, s); !all[0].Off {
+		t.Errorf("got %+v", all[0])
+	}
+	must(t, s.Turn("oven", true))
+	must(t, s.Turn("oven", true))
+	if got := squeezed(t, s.Path()); got != `{"mcpServers":{"oven":{"command":"oven","doors":2},"bad":{"url":7,"enabled":false},"list":[]}}` {
+		t.Errorf("on again: %s", got)
+	}
+	wantError(t, s.Turn("mill", true), `there is no server "mill"`)
+	wantError(t, s.Turn("list", true), `the entry of the server "list" is not a JSON object`)
+}
+
+func TestAlike(t *testing.T) {
+	if !Alike("Garden-Shop", "garden_shop") || Alike("garden", "gardens") {
+		t.Error("names are not told apart as they should be")
+	}
+}
+
+func TestRuns(t *testing.T) {
+	oven := Server{Name: "oven", Kind: Local, Command: "oven", Args: []string{"-hot"}, Env: map[string]string{"KEY": "a"}, URL: "u", Headers: map[string]string{"X": "a"}}
+	same := oven
+	same.Timeout, same.Args = time.Second, slices.Clone(oven.Args)
+	if !oven.Runs(same) {
+		t.Error("another timeout is another server")
+	}
+	for name, change := range map[string]func(*Server){
+		"source":    func(s *Server) { s.Source = "x" },
+		"kind":      func(s *Server) { s.Kind = Remote },
+		"command":   func(s *Server) { s.Command = "x" },
+		"arguments": func(s *Server) { s.Args = nil },
+		"env":       func(s *Server) { s.Env = map[string]string{"KEY": "b"} },
+		"url":       func(s *Server) { s.URL = "x" },
+		"headers":   func(s *Server) { s.Headers = map[string]string{"X": "b"} },
+		"error":     func(s *Server) { s.Err = errTimeout },
+	} {
+		other := oven
+		change(&other)
+		if oven.Runs(other) {
+			t.Errorf("another %s is the same server", name)
 		}
 	}
 }
