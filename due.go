@@ -20,16 +20,20 @@ type news struct {
 
 // known is what the path has told the model, as far as it can become wrong.
 type known struct {
-	running map[string]bool // commands that run
-	folder  string          // where commands run
-	leftOut bool            // commands or calls ran in a part that is gone, and nobody has said so
+	running map[string]bool       // commands that run
+	folder  string                // where commands run
+	leftOut bool                  // commands or calls ran in a part that is gone, and nobody has said so
+	servers map[string]log.Server // the tool servers
 }
 
 // knownOn reads it off the log. The model has the folder from the system
 // text, which names the one that the first chat of a line of forks began in.
 func knownOn(records []log.Record) known {
 	s, _ := records[0].Body.(log.Session)
-	k := known{running: map[string]bool{}, folder: firstFolder(s), leftOut: s.From != nil && s.From.Commands}
+	k := known{
+		running: map[string]bool{}, folder: firstFolder(s), leftOut: s.From != nil && s.From.Commands,
+		servers: map[string]log.Server{},
+	}
 	for _, r := range view.Path(records) {
 		switch b := r.Body.(type) {
 		case log.Result:
@@ -40,6 +44,7 @@ func knownOn(records []log.Record) known {
 			k.hear(b.Told)
 		case log.Compact:
 			clear(k.running)
+			clear(k.servers)
 			k.folder = firstFolder(s)
 			k.hear(b.Told)
 		case log.Rewind:
@@ -75,6 +80,13 @@ func (k *known) hear(told *log.Told) {
 	}
 	k.folder = cmp.Or(told.Folder, k.folder)
 	k.leftOut = k.leftOut && !told.LeftOut
+	for name, server := range told.Servers {
+		if server == nil {
+			delete(k.servers, name)
+		} else {
+			k.servers[name] = *server
+		}
+	}
 }
 
 // due compares what the path has told the model with what is so now. Nothing

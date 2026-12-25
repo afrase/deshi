@@ -122,3 +122,29 @@ func TestDueAfterARewindAndInAFork(t *testing.T) {
 		}
 	}
 }
+
+// What the model knows of the tool servers is what it was told last, on this
+// path and since the last compaction.
+func TestKnownServers(t *testing.T) {
+	oven, mill := &log.Server{Entry: "a1", Tools: "b1"}, &log.Server{Entry: "a2", Tools: "b2"}
+	tell := func(servers map[string]*log.Server) log.Input { return log.Input{Told: &log.Told{Servers: servers}} }
+	both := tell(map[string]*log.Server{"oven": oven, "mill": mill})
+	less := tell(map[string]*log.Server{"oven": nil, "mill": {Entry: "a2", Tools: "b3"}})
+	for name, c := range map[string]struct {
+		bodies []log.Body
+		want   map[string]log.Server
+	}{
+		"nothing":               {[]log.Body{log.Input{Text: "Bake"}}, map[string]log.Server{}},
+		"two":                   {[]log.Body{both, log.Input{Text: "Bake"}}, map[string]log.Server{"oven": *oven, "mill": *mill}},
+		"one gone, one changed": {[]log.Body{both, less}, map[string]log.Server{"mill": {Entry: "a2", Tools: "b3"}}},
+		"that was cut":          {[]log.Body{both, less, log.Rewind{To: 2}}, map[string]log.Server{"oven": *oven, "mill": *mill}},
+		"a compaction": {
+			[]log.Body{both, log.Compact{Told: &log.Told{Servers: map[string]*log.Server{"oven": oven}}}}, map[string]log.Server{"oven": *oven},
+		},
+	} {
+		records := with(nil, slices.Concat([]log.Body{log.Session{}}, c.bodies)...)
+		if got := knownOn(records).servers; !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
