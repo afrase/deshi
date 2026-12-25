@@ -192,3 +192,32 @@ func TestAMessageDuringACall(t *testing.T) {
 		t.Errorf("got\n%s", got)
 	}
 }
+
+// If the program dies between the records of the question and of what stands
+// behind it, the model must not read that the latter may have run.
+func TestACrashBehindAQuestion(t *testing.T) {
+	for name, call := range map[string]string{
+		"answered": `{"server":"shop","tool":"ask","arguments":{}}`,
+		"not put":  `{"server":"shop","tool":"ask"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, fake.Reply{uses(call), fake.Command{Command: "touch never"}}, fake.Reply{fake.Text("Fine.")})
+			c := b.create()
+			server := newOven(nil)
+			server.name, server.tools = "shop", []Tool{{Name: "ask", Asks: true}}
+			c.Serve(server)
+			c.asks("Tidy up")
+			b.must(c.Close(t.Context()))
+			path := filepath.Join(c.dir, "log.jsonl")
+			whole, err := os.ReadFile(path)
+			b.must(err)
+			before, _, _ := strings.Cut(string(whole), `"k":"result","call":"c2"`)
+			b.must(os.WriteFile(path, []byte(before), 0o600)) // the rest of that line is void
+			s, err := b.Open(t.Context(), c.id)
+			b.must(err)
+			if got := script(b.watch(s).history()); !strings.HasSuffix(got, "\nresult c2 not run [not run: the call before it is a question to the user]\nend interrupted") {
+				t.Errorf("got\n%s", got)
+			}
+		})
+	}
+}

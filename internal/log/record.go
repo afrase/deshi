@@ -257,6 +257,9 @@ type Result struct {
 	Images []Image `json:"images,omitempty"` // the model gets them after the results
 	// Named are images that only Text names.
 	Named []string `json:"named,omitempty"`
+	// Asks says that the call was a question to the user, put or not. What stands
+	// behind it in the reply doesn't run.
+	Asks bool `json:"asks,omitempty"`
 	// Out is the output file if there is no Command record to name it, as for
 	// a list of a server's tools.
 	Out string `json:"out,omitempty"`

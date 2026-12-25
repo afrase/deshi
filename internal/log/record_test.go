@@ -105,9 +105,9 @@ var samples = []struct {
 		`"k":"result","call":"c1","how":"ended","exit":0,"ms":3200,"bytes":812,"left":true,"text":"rye\n[exit 0, 3.2 s]"}`,
 	},
 	{
-		Result{Call: "c2", How: HowEnded, Text: "[done]", Failed: true, Images: []Image{{File: "img/ab.png", Type: "image/png", Bytes: 9}}, Out: "out/c2.txt"},
+		Result{Call: "c2", How: HowEnded, Text: "[done]", Failed: true, Images: []Image{{File: "img/ab.png", Type: "image/png", Bytes: 9}}, Asks: true, Out: "out/c2.txt"},
 		`"k":"result","call":"c2","how":"ended","text":"[done]","failed":true,` +
-			`"images":[{"file":"img/ab.png","type":"image/png","bytes":9}],"out":"out/c2.txt"}`,
+			`"images":[{"file":"img/ab.png","type":"image/png","bytes":9}],"asks":true,"out":"out/c2.txt"}`,
 	},
 	{Ended{Call: "c1", How: HowStopped, Exit: new(143), Took: 9}, `"k":"ended","call":"c1","how":"stopped","exit":143,"ms":9}`},
 	{

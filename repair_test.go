@@ -53,6 +53,7 @@ func TestTheBooksOfCallsToServers(t *testing.T) {
 	made[1].Bad, made[1].Input = "[", nil
 	asked := log.Command{Call: "c1", Server: "oven", Tool: "bake", Out: "out/c1.txt"}
 	const closed = "not run [not run: the program was closed]\n"
+	const behind = "not run [not run: the call before it is a question to the user]\n"
 	for name, c := range map[string]struct {
 		calls  []log.Call
 		bodies []log.Body
@@ -64,6 +65,12 @@ func TestTheBooksOfCallsToServers(t *testing.T) {
 		"after it had answered":       {calls, []log.Body{asked, log.Result{Call: "c1", How: log.HowEnded, Text: "[done]"}}, "result c2 " + closed + "result c3 " + closed},
 		"after nobody could say what became of one": {
 			[]log.Call{calls[0], calls[2]}, []log.Body{asked, log.Result{Call: "c1", How: log.HowUnknown, Text: "[broke off]"}}, "result c3 unknown " + shell.CutOff + "\n",
+		},
+		"behind a question": {
+			calls, []log.Body{asked, log.Result{Call: "c1", How: log.HowEnded, Text: "No.", Asks: true}}, "result c2 " + behind + "result c3 " + behind,
+		},
+		"and a second crash there": {
+			calls, []log.Body{asked, log.Result{Call: "c1", How: log.HowEnded, Text: "No.", Asks: true}, log.Result{Call: "c2", How: log.HowNotRun}}, "result c3 " + behind,
 		},
 		"after the last one": {
 			calls[:1], []log.Body{asked, log.Result{Call: "c1", How: log.HowEnded, Text: "[done]", Images: []log.Image{{File: "img/a.png", Type: "image/png"}}}}, "",

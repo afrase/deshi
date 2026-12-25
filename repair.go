@@ -18,6 +18,7 @@ type books struct {
 	reply   log.Reply     // the one they are of, or the last of the turn
 	asked   string        // the last call that was on its way to a tool server
 	behind  bool          // a command before them went to the background
+	asks    bool          // a call before them was a question to the user
 	crashed bool          // one before them has got its result after the crash
 	last    bool          // nothing was asked of the model after reply
 	request int64         // the try that got no answer; 0 for none
@@ -62,8 +63,8 @@ func (b *books) read(r log.Record) {
 			b.reply, b.last = log.Reply{Stop: log.StopEnd}, true
 		}
 	case log.Reply:
-		b.request, b.reply, b.last, b.behind, b.crashed = 0, body, true, false, false
-		b.open = body.Calls
+		b.request, b.reply, b.last = 0, body, true
+		b.open, b.behind, b.asks, b.crashed = body.Calls, false, false, false
 	case log.Command:
 		if body.Server != "" { // it has no process to look for
 			b.asked = body.Call
@@ -75,6 +76,7 @@ func (b *books) read(r log.Record) {
 			b.open = b.open[1:]
 		}
 		b.behind = b.behind || body.How == log.HowRunning
+		b.asks = b.asks || body.Asks
 		// What became of a call to a server may be unknown without a crash too,
 		// and those after it run then.
 		cutOff := body.How == log.HowUnknown && (body.Call != b.asked || body.Text == shell.CutOff)
@@ -174,6 +176,8 @@ func (s *Session) results(b *books, stuck [][]int) []log.Body {
 			r.Text = useless(c, b.tools)
 		case b.behind:
 			r.Text = shell.NotRunBehind
+		case b.asks:
+			r.Text = notRunAsked
 		case b.crashed || c.Call != b.firstRun():
 			r.Text = notRun(log.EndInterrupted)
 		case c.Tool != "" && c.Call != b.asked: // the record comes before the server is asked

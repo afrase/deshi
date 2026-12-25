@@ -207,6 +207,7 @@ func (s *Session) started(c *command) {
 func (s *Session) ran(c *command, r log.Result) {
 	t := s.turn
 	t.busy, t.command = false, nil
+	r.Asks = t.asks
 	s.answer(r)
 	running, behind := r.How == log.HowRunning, ""
 	if running || r.Left {
@@ -217,7 +218,7 @@ func (s *Session) ran(c *command, r log.Result) {
 	switch {
 	case running:
 		behind = shell.NotRunBehind
-	case t.asks:
+	case r.Asks:
 		behind = notRunAsked
 	}
 	t.asks = false
