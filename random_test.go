@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -56,6 +57,7 @@ type player struct {
 	before  map[int64]past // how it was before each rewind
 	options log.Options
 	sent    map[string][]string // the last request to each model, as long as nothing before it may change
+	taken   map[string][]string // the same of those that got a reply
 	running []string            // commands in the background
 	turns   int
 	images  int
@@ -72,7 +74,7 @@ func newPlayer(t *testing.T, seed uint64) *player {
 	t.Helper()
 	l, first, err := log.Create(t.TempDir(), log.Session{
 		Folder: "/src/bakery", System: "You bake.",
-		Tool: log.Tool{Name: "bash", Schema: []byte(`{"type":"object"}`)},
+		Tools: []log.Tool{{Name: "bash", Schema: []byte(`{"type":"object"}`)}, {Name: "mcp", Schema: []byte(`{"type":"object"}`)}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +82,7 @@ func newPlayer(t *testing.T, seed uint64) *player {
 	p := &player{
 		t: t, server: fake.New(), log: l,
 		rng:    rand.New(rand.NewPCG(seed, 0)), //nolint:gosec // it has to give the same again
-		before: map[int64]past{}, sent: map[string][]string{},
+		before: map[int64]past{}, sent: map[string][]string{}, taken: map[string][]string{},
 	}
 	t.Cleanup(func() {
 		if err := p.log.Close(); err != nil {
@@ -191,6 +193,9 @@ func (p *player) step() string {
 	if p.chance(12) {
 		return p.shrink()
 	}
+	if drop := view.Unseen(p.records); len(drop) > 0 && p.chance(40) {
+		return p.withoutPictures(drop)
+	}
 	p.server.Add(p.answer())
 	request := p.add(log.Request{Bytes: 1, For: log.ForTurn}).N
 	reply, err := p.send(p.build(p.records))
@@ -200,6 +205,7 @@ func (p *player) step() string {
 	if isBroken(err) && p.chance(50) { // the user pressed Stop just then
 		if reply.Text != "" {
 			p.add(log.Reply{Request: request, By: p.by(), Cut: true, Text: reply.Text})
+			p.taken[p.options.Model] = p.sent[p.options.Model]
 		}
 		return log.EndStopped
 	}
@@ -238,10 +244,23 @@ func (p *player) answer() fake.Step {
 			if p.chance(30) {
 				parts = append(parts, fake.Thinking(p.words()))
 			}
-			parts = append(parts, fake.Command{Command: "echo " + p.words()})
+			parts = append(parts, p.call())
 		}
 	}
 	return parts // may be empty, as real ones are at times
+}
+
+func (p *player) call() fake.Part {
+	switch n := p.rng.IntN(100); {
+	case n < 60:
+		return fake.Command{Command: "echo " + p.words()}
+	case n < 90:
+		return fake.Call{Tool: "mcp", Arguments: fmt.Sprintf(`{"server": "oven", "arguments": {"z": %d.0, "a": "<☘>"}}`, p.rng.IntN(1000))}
+	case n < 95:
+		return fake.Call{Tool: "mcp", Arguments: `["oven"]`}
+	default:
+		return fake.Call{Tool: "show", Arguments: `{"command":"ls"}`}
+	}
 }
 
 // send checks a request against the last one to the same model.
@@ -252,7 +271,11 @@ func (p *player) send(req view.Request) (log.Reply, error) {
 		p.t.Fatalf("a request changed what was sent before:\n%q\n%q", last, now)
 	}
 	p.sent[p.options.Model] = now
-	return call(p.t, p.server, p.options.Model, req)
+	reply, err := call(p.t, p.server, p.options.Model, req)
+	if err == nil {
+		p.taken[p.options.Model] = now
+	}
+	return reply, err
 }
 
 func (p *player) build(records []log.Record) view.Request {
@@ -274,12 +297,16 @@ func (p *player) reply(request int64, r log.Reply) string {
 	p.add(r)
 	stopped := false
 	for _, c := range r.Calls {
-		if stopped || c.Bad != "" || r.Stop == log.StopRefusal {
+		if stopped || useless(c, p.records[0].Body.(log.Session).Offered()) != "" || r.Stop == log.StopRefusal {
 			p.add(log.Result{Call: c.Call, How: log.HowNotRun, Text: "[not run]"})
 			continue
 		}
 		stopped = p.chance(10)
-		p.command(c, stopped)
+		if c.Tool != "" {
+			p.serve(c)
+		} else {
+			p.command(c, stopped)
+		}
 	}
 	switch {
 	case r.Stop == log.StopRefusal:
@@ -315,12 +342,52 @@ func (p *player) command(c log.Call, stopped bool) {
 	p.add(r)
 }
 
+// serve does what a call to a tool server leaves in the log. A mere look at
+// what there is asks no server, but may be long enough for a file.
+func (p *player) serve(c log.Call) {
+	r := log.Result{Call: c.Call, How: log.HowEnded, Bytes: 4, Text: p.words() + "[done]"}
+	out := "out/" + c.Call + ".txt"
+	if p.chance(30) {
+		r.Out = out
+	} else {
+		p.add(log.Command{Call: c.Call, Server: "oven", Tool: "bake", Start: time.Now(), Out: out})
+		r.Images, r.Failed = p.pictures(), p.chance(20)
+	}
+	p.add(r)
+}
+
 func (p *player) compact() {
 	p.add(log.Compact{
 		By: log.CompactByUser, How: log.CompactModel, Text: view.Note("summary", nil, p.words()),
 		Files: p.files(), Images: p.pictures(),
 	})
+	p.changed()
+}
+
+// changed says that what was sent before may be another now.
+func (p *player) changed() {
 	clear(p.sent)
+	clear(p.taken)
+}
+
+// withoutPictures leaves out what a server didn't take. What got a reply before
+// stays as it was, with all its thinking.
+func (p *player) withoutPictures(drop []log.Drop) string {
+	request := p.add(log.Request{Bytes: 1, For: log.ForTurn}).N
+	p.add(log.Void{Request: request, Error: log.Error{Kind: "refused", Status: 400}})
+	body := log.Shrink{New: true, Why: "400", Drop: drop, Before: 2, After: 1}
+	request = p.add(log.Request{Bytes: 1, For: log.ForTurn}).N
+	p.sent = maps.Clone(p.taken)
+	p.server.Add(fake.Reply{fake.Thinking(p.words()), fake.Text(p.words())})
+	reply, err := p.send(p.build(with(p.records, body)))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	p.add(body)
+	if left := view.Unseen(p.records); left != nil {
+		p.t.Fatalf("these pictures are left: %+v", left)
+	}
+	return p.reply(request, reply)
 }
 
 // shrink tries a smaller request. It is logged only if it got a reply.
@@ -340,6 +407,7 @@ func (p *player) shrink() string {
 		case log.Compact:
 			dropImages(r.N, b.Images)
 		case log.Result:
+			dropImages(r.N, b.Images)
 			if p.chance(50) {
 				drop = append(drop, log.Drop{N: r.N, Text: "[an output was here]"})
 			}
@@ -362,7 +430,7 @@ func (p *player) shrink() string {
 		return "" // nothing has changed: the next request is checked against the last
 	}
 	p.server.Add(fake.Reply{fake.Thinking(p.words()), fake.Text(p.words()), fake.Command{Command: "ls"}})
-	clear(p.sent)
+	p.changed()
 	reply, err := p.send(req)
 	if err != nil {
 		p.t.Fatal(err)
@@ -437,7 +505,7 @@ func (p *player) goBack(r log.Rewind, path []log.Record) {
 	was := past{p.path, p.upcoming(p.records), p.options.Model}
 	p.path = path
 	p.before[p.add(r).N] = was
-	clear(p.sent)
+	p.changed()
 }
 
 // undo takes back the last rewind that counts.
