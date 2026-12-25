@@ -70,20 +70,9 @@ func (u *userServer) offers() offer {
 	return u.offer
 }
 
-// Call is callAlive for those who don't care for signs of life.
-func (u *userServer) Call(ctx context.Context, tool string, arguments json.RawMessage) (ToolResult, error) {
-	return u.callAlive(ctx, tool, arguments, func() {})
-}
-
-func (u *userServer) silence() time.Duration {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return cmp.Or(u.entry.Timeout, maxSilence)
-}
-
-// callAlive sends a call once at most. An error that is a notRunError says that
+// Call sends a call once at most. An error that is a notRunError says that
 // nothing was done.
-func (u *userServer) callAlive(ctx context.Context, tool string, arguments json.RawMessage, alive func()) (ToolResult, error) {
+func (u *userServer) Call(ctx context.Context, tool string, arguments json.RawMessage) (ToolResult, error) {
 	over := u.use()
 	defer over()
 	var result client.Result
@@ -92,14 +81,21 @@ func (u *userServer) callAlive(ctx context.Context, tool string, arguments json.
 		if err != nil {
 			return ToolResult{}, notRunError{err}
 		}
-		u.begin()
-		result, err = conn.Call(ctx, tool, arguments, alive)
+		if err = conn.Ready(ctx); err == nil {
+			u.begin()
+			// The limits are for the server, not for what comes before it.
+			within, alive := u.s.h.clock.watch(ctx, u.silence())
+			result, err = conn.Call(within, tool, arguments, alive)
+		}
 		if err == nil {
 			break
 		}
 		wrong, ok := errors.AsType[*client.Error](err)
 		if !ok || !wrong.NotRun {
 			return ToolResult{}, err
+		}
+		if late, ok := errors.AsType[noAnswerError](err); ok {
+			return ToolResult{}, notRunError{&serverError{u.Name(), " did not take the call: " + late.Error(), err}}
 		}
 		ended := false
 		select {
@@ -128,6 +124,12 @@ func (u *userServer) callAlive(ctx context.Context, tool string, arguments json.
 		}
 	}
 	return r, nil
+}
+
+func (u *userServer) silence() time.Duration {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return cmp.Or(u.entry.Timeout, maxSilence)
 }
 
 // knows says whether the model has called the server before, as its log has it.
@@ -222,6 +224,7 @@ func (u *userServer) retire(conn *client.Client) {
 	if u.conn == conn {
 		u.conn, u.ending = nil, conn
 	}
+	conn.End()
 }
 
 // connect gives the connection that there is, or makes one.
@@ -242,19 +245,23 @@ func (u *userServer) connect(ctx context.Context) (*client.Client, error) {
 	if conn := u.current(); conn != nil {
 		return conn, nil
 	}
+	u.mu.Lock()
+	entry, before := u.entry, []<-chan struct{}{u.after}
+	if u.ending != nil {
+		u.ending.End()
+		before = append(before, u.ending.Ended())
+	}
+	u.mu.Unlock()
 	// Two at once could be in each other's way, as over a port.
-	if u.after != nil {
+	for _, gone := range before {
+		if gone == nil {
+			continue
+		}
 		select {
-		case <-u.after:
+		case <-gone:
 		case <-ctx.Done():
 			return nil, u.calledOff(ctx)
 		}
-	}
-	u.mu.Lock()
-	entry, ending := u.entry, u.ending
-	u.mu.Unlock()
-	if ending != nil {
-		ending.Close()
 	}
 	conn, err := u.s.h.connect(ctx, entry, u.s.h.config.Env(u.s.id), u.s.first.Folder, func() { u.changed() })
 	if err != nil {

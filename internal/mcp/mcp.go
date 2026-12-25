@@ -217,9 +217,15 @@ func (c *Client) Done() <-chan struct{} { return c.ctx.Done() }
 // returns when nothing is left of it, which takes a few seconds if the program
 // doesn't end by itself. It may be called again.
 func (c *Client) Close() {
-	c.finish(errClosed)
+	c.End()
 	<-c.ended
 }
+
+// End is Close for those who don't wait for it.
+func (c *Client) End() { c.finish(errClosed) }
+
+// Ended is closed when nothing is left of the connection.
+func (c *Client) Ended() <-chan struct{} { return c.ended }
 
 // finish begins to end the connection. Only the first call does anything.
 func (c *Client) finish(why error) {

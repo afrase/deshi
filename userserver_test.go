@@ -535,7 +535,48 @@ func TestTheKeysOfServers(t *testing.T) {
 	}
 }
 
-var _ limited = (*userServer)(nil)
+// A connection that was given up over a sign-in ends at once, though nobody may
+// need the server again.
+func TestAConnectionThatIsGivenUp(t *testing.T) {
+	b := larder(t, nil)
+	c := b.create()
+	entry, _, _ := address(t, "shop", mcptest.Script{})
+	u := newUserServer(c.Session, entry, "")
+	defer u.close()
+	_, err := u.reach(t.Context(), "")
+	b.must(err)
+	conn := u.current()
+	u.retire(conn)
+	select {
+	case <-conn.Ended():
+	case <-time.After(20 * time.Second):
+		t.Error("it is still there")
+	}
+}
+
+// A call has no limit before the server can have got it: what it would say of
+// such a call would be wrong.
+func TestACallThatWaitsForAStart(t *testing.T) {
+	b := larder(t, nil)
+	c := b.create()
+	entry, journal := program(t, "shop", mcptest.Script{Mute: "initialize"})
+	u := newUserServer(c.Session, entry, "")
+	defer u.close()
+	ctx, cancel := context.WithCancel(t.Context())
+	failed := make(chan error, 1)
+	go func() {
+		_, err := u.Call(ctx, "echo", []byte(`{}`))
+		failed <- err
+	}()
+	journal.Wait(t, "initialize", 1)
+	if waits := b.time.asked(); len(waits) > 0 {
+		t.Errorf("it waits %s", waits)
+	}
+	cancel()
+	if _, ok := errors.AsType[notRunError](<-failed); !ok {
+		t.Error("it may have been done")
+	}
+}
 
 // A server that is given up while a call waits for its start is not started.
 func TestAServerThatIsGivenUp(t *testing.T) {

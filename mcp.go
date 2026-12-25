@@ -72,7 +72,7 @@ func (s *Session) consult(call log.Call) {
 		if !began {
 			return
 		}
-		r := s.carryOut(ctx, cancel, t, call.Call, e)
+		r := s.carryOut(ctx, t, call.Call, e)
 		s.report(t, func() { s.ran(nil, r) })
 	}, func(err error) {
 		if s.turn == t {
@@ -198,7 +198,7 @@ func (s *Session) asked(call log.Call, e *errand, cancel context.CancelCauseFunc
 
 // carryOut calls the tool. It is never called twice, so what came of a call that
 // broke off nobody can say.
-func (s *Session) carryOut(ctx context.Context, cancel context.CancelCauseFunc, t *turn, call string, e *errand) log.Result {
+func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand) log.Result {
 	began := time.Now()
 	type answer struct {
 		ToolResult
@@ -206,7 +206,7 @@ func (s *Session) carryOut(ctx context.Context, cancel context.CancelCauseFunc, 
 		shots []shot
 	}
 	came, err := away(ctx, s, func() (answer, error) {
-		result, err := s.callOf(e.server, cancel)(ctx, e.tool.Name, e.arguments)
+		result, err := e.server.Call(ctx, e.tool.Name, e.arguments)
 		if err != nil {
 			return answer{}, err
 		}
@@ -222,12 +222,14 @@ func (s *Session) carryOut(ctx context.Context, cancel context.CancelCauseFunc, 
 		last += ". " + came.lost
 	}
 	last += "]"
-	late, isLate := errors.AsType[noAnswerError](context.Cause(ctx))
+	late, isLate := errors.AsType[noAnswerError](err)
 	undone, isUndone := errors.AsType[notRunError](err)
 	switch {
 	case err == nil:
 	case ctx.Err() == nil && isUndone:
 		r.How, last = log.HowNotRun, notCalled("%s", wordsOf(undone)).last
+	case ctx.Err() == nil && isLate:
+		r.How, last = log.HowStopped, fmt.Sprintf("[%s. %s]", late.Error(), maybeDone)
 	case ctx.Err() == nil:
 		r.How = log.HowUnknown
 		last = fmt.Sprintf("[broke off after %.1f s: %s. %s]", took.Seconds(), wordsOf(err), maybeDone)
@@ -236,8 +238,6 @@ func (s *Session) carryOut(ctx context.Context, cancel context.CancelCauseFunc, 
 	case errors.Is(err, errNotBegun):
 		r.How = log.HowNotRun
 		s.report(t, func() { last = notRun(t.end.How) })
-	case isLate:
-		r.How, last = log.HowStopped, fmt.Sprintf("[%s. %s]", late.Error(), maybeDone)
 	default:
 		r.How = log.HowStopped
 		s.report(t, func() { last = stoppedCall(took, t.end) })

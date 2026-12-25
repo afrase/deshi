@@ -69,7 +69,7 @@ func once(next sdk.MethodHandler) sdk.MethodHandler {
 // only one with NotRun means that nothing was done: the call is never sent
 // again.
 func (c *Client) Call(ctx context.Context, tool string, arguments json.RawMessage, alive func()) (Result, error) {
-	if err := c.free(ctx); err != nil {
+	if err := c.Ready(ctx); err != nil {
 		return Result{}, err
 	}
 	wait, cancel := c.during(ctx)
@@ -116,9 +116,10 @@ func (c *Client) Call(ctx context.Context, tool string, arguments json.RawMessag
 	return Result{}, c.told(wrong)
 }
 
-// free returns when a call can go to the server. After one that was given up it
-// first has to be known that the server still answers.
-func (c *Client) free(ctx context.Context) error {
+// Ready returns when a call can go to the server. After one that was given up it
+// first has to be known that the server still answers. Call does that too, but
+// this is no part of the time that the server takes. The error is an *Error.
+func (c *Client) Ready(ctx context.Context) error {
 	c.mu.Lock()
 	checking := c.checking
 	c.mu.Unlock()
