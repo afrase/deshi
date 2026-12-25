@@ -17,7 +17,7 @@ func (s *Server) listModels(w http.ResponseWriter) {
 	models := s.models
 	s.mu.Unlock()
 	if models == nil {
-		writeProblem(w, &problem{http.StatusNotFound, "not_found_error", "Not found", ""})
+		writeProblem(w, &problem{status: http.StatusNotFound, kind: "not_found_error", message: "Not found"})
 		return
 	}
 	data := []object{}
@@ -41,7 +41,7 @@ func (s *Server) listMessagesModels(w http.ResponseWriter, r *http.Request) {
 	models := s.models
 	s.mu.Unlock()
 	if models == nil {
-		writeProblem(w, &problem{http.StatusNotFound, "not_found_error", "Not found", ""})
+		writeProblem(w, &problem{status: http.StatusNotFound, kind: "not_found_error", message: "Not found"})
 		return
 	}
 	page, more := pageOf(models, r.URL.Query())

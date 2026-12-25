@@ -13,11 +13,11 @@ import (
 	"strings"
 )
 
-// problem is a refusal in the form of Anthropic's API.
+// problem is a refusal. Each API has a form for it.
 type problem struct {
 	status        int
 	kind, message string
-	code          string // of the error's details; "" for none
+	code, param   string // "" for none
 }
 
 func (p *problem) Error() string { return fmt.Sprintf("%d %s: %s", p.status, p.kind, p.message) }
@@ -89,7 +89,11 @@ type conversation struct {
 	showsThinking bool
 	images        int
 	imageBytes    int
-	calls         map[string]bool // every id of a call; true while it has no result
+
+	wantsReasoning bool   // in a form that can come back
+	needs          string // an item of reasoning that waits for the one it belongs to
+
+	calls map[string]bool // every id of a call; true while it has no result
 
 	refusal error // a silent model doesn't take a field of it
 	refuses Step  // what to answer then; nil: the refusal
@@ -106,7 +110,7 @@ func checkMessagesHeader(header http.Header) error {
 // server says which.
 func checkKey(header http.Header, name string) error {
 	if name == "" && header.Get("X-Api-Key") == "" && header.Get("Authorization") == "" || name != "" && header.Get(name) == "" {
-		return &problem{http.StatusUnauthorized, "authentication_error", "a key is required", ""}
+		return &problem{status: http.StatusUnauthorized, kind: "authentication_error", message: "a key is required"}
 	}
 	return nil
 }

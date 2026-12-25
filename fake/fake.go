@@ -1,6 +1,7 @@
 // Package fake is a model server for tests. It plays a script and checks
 // each request as strictly as a real server would, or more. It speaks
-// Anthropic Messages.
+// Anthropic Messages and OpenAI Responses, each at its own path, and a script
+// says nothing of which.
 //
 //	s := fake.New(
 //		fake.Reply{fake.Thinking("Look first."), fake.Command{Command: "make test"}},
@@ -15,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -116,8 +116,16 @@ type Model struct {
 	Adaptive       bool
 	Efforts        []string
 	// APIs are the ends of the paths that take the model, as "messages". Another
-	// answers 404. nil is all of them, and then the list says nothing of it.
+	// answers as Elsewhere says. nil is all of them, and then the list says
+	// nothing of it.
 	APIs []string
+	// Elsewhere answers over an API that doesn't take the model. It is no step
+	// of the script. nil is a 404 that says there is no such model.
+	Elsewhere Step
+	// Lacks has the names of fields that the server doesn't know for this model,
+	// as "cache_control" or "reasoning.summary". A request with one is refused,
+	// which is no violation. Refuses may say how.
+	Lacks []string
 	// Silent leaves all but the id and the name out of the list. The model
 	// still takes only what the fields above say, but to send it more is no
 	// violation then: nobody could know.
@@ -155,6 +163,7 @@ type Server struct {
 	session    string
 	keyHeader  string
 	root       string
+	apis       []string
 	info       []Info
 	requests   []Request
 	violations []string
@@ -227,6 +236,14 @@ func (s *Server) SetRoot(root string) {
 	s.root = root
 }
 
+// SetAPIs names the only APIs that the server has, by the ends of their paths.
+// Where another would be it answers 404, which is no violation.
+func (s *Server) SetAPIs(names ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.apis = names
+}
+
 // Requests gives all requests so far, those that were refused too.
 func (s *Server) Requests() []Request {
 	s.mu.Lock()
@@ -252,14 +269,17 @@ func (s *Server) Changed() []int {
 	var before []byte
 	n := 0
 	for _, r := range s.Requests() {
-		if !strings.HasSuffix(r.Path, "/v1/messages") {
+		if !strings.HasSuffix(r.Path, "/messages") && !strings.HasSuffix(r.Path, "/responses") {
 			continue
 		}
 		n++
 		if !bytes.HasPrefix(r.Body, before) {
 			changed = append(changed, n)
 		}
-		before = bytes.TrimSuffix(r.Body, []byte("]}]}")) // more may come in the last message
+		var ok bool
+		if before, ok = bytes.CutSuffix(r.Body, []byte("]}]}")); !ok { // more may come in the last message
+			before = bytes.TrimSuffix(r.Body, []byte("]}"))
+		}
 	}
 	return changed
 }
@@ -272,7 +292,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{r.URL.Path, r.Header.Clone(), body})
-	number, session, keyHeader, root := len(s.requests), s.session, s.keyHeader, s.root
+	number, session, keyHeader, root, apis := len(s.requests), s.session, s.keyHeader, s.root, s.apis
 	s.mu.Unlock()
 	w.Header().Set("Request-Id", fmt.Sprintf("req_%d", number))
 	if err := checkSession(r, session); err != nil {
@@ -289,14 +309,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch api := path.Base(r.URL.Path); {
+	api := wireOf(r.URL.Path)
+	switch {
 	case r.Method == http.MethodGet && at(r.URL.Path, root, "/models") && r.Header.Get("Anthropic-Version") == "":
 		s.listModels(w)
 	case r.Method == http.MethodGet && at(r.URL.Path, root, "/models"):
 		s.listMessagesModels(w, r)
-	case r.Method == http.MethodPost && at(r.URL.Path, root, "/messages"):
-		s.messages(w, r, number, body)
-	case api == "models" || api == "messages": // with another root
+	case r.Method == http.MethodPost && api != nil && at(r.URL.Path, root, "/"+api.name) && (apis == nil || slices.Contains(apis, api.name)):
+		s.converse(w, r, number, body, api)
+	case api != nil || strings.HasSuffix(r.URL.Path, "/models"): // with another root, or for another server
 		http.NotFound(w, r)
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, string(InfoGroups)):
 		s.modelInfo(w, r, InfoGroups)
@@ -327,9 +348,9 @@ func (s *Server) next() (Step, bool) {
 }
 
 // callID gives each call an id of its own.
-func (s *Server) callID() string {
+func (s *Server) callID(kind string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
-	return fmt.Sprintf("toolu_%02d", s.calls)
+	return fmt.Sprintf("%s_%02d", kind, s.calls)
 }

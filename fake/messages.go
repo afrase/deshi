@@ -3,89 +3,12 @@ package fake
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 )
 
-// messages answers POST /v1/messages.
-func (s *Server) messages(w http.ResponseWriter, r *http.Request, number int, body []byte) {
-	s.mu.Lock()
-	limits, models := s.limits, s.models
-	s.mu.Unlock()
-	// Something in front of the real server says this, before it has read
-	// the request.
-	if limits.Bytes > 0 && len(body) > limits.Bytes {
-		writeProblem(w, &problem{
-			status: http.StatusRequestEntityTooLarge, kind: "request_too_large",
-			message: "Request exceeds the maximum allowed number of bytes.",
-		})
-		return
-	}
-	c, err := checkMessages(r.Header, body, models)
-	if err != nil {
-		s.violation(number, err.Error())
-		writeProblem(w, err)
-		return
-	}
-	tokens := (len(body) - c.imageBytes) / 4
-	if c.refusal != nil {
-		if c.refuses == nil {
-			writeProblem(w, c.refusal)
-		} else {
-			s.answer(w, r, number, tokens, c, c.refuses)
-		}
-		return
-	}
-	if err := limits.check(c, tokens); err != nil {
-		writeProblem(w, err)
-		return
-	}
-	step, ok := s.next()
-	if !ok {
-		err := invalid("the script has no step left")
-		s.violation(number, err.Error())
-		writeProblem(w, err)
-		return
-	}
-	s.answer(w, r, number, tokens, c, step)
-}
-
-// answer plays a step.
-func (s *Server) answer(w http.ResponseWriter, r *http.Request, number, tokens int, c *conversation, step Step) {
-	switch step := step.(type) {
-	case HTTPError:
-		for name, values := range step.Header {
-			w.Header()[http.CanonicalHeaderKey(name)] = values
-		}
-		w.WriteHeader(step.Status)
-		_, _ = w.Write([]byte(step.Body)) // a client that went away is no matter
-	case Reply:
-		w.Header().Set("Content-Type", "text/event-stream")
-		m := messagesStream{events: events{w}, talk: c, newID: s.callID, gone: r.Context().Done(), output: 1}
-		m.play(step, number, tokens)
-	}
-}
-
-func (l Limits) check(c *conversation, tokens int) error {
-	p := problem{status: http.StatusBadRequest, kind: "invalid_request_error", code: l.Code}
-	switch {
-	case l.Tokens > 0 && tokens > l.Tokens:
-		p.message = fmt.Sprintf("prompt is too long: %d tokens > %d maximum", tokens, l.Tokens)
-	case l.Images > 0 && c.images > l.Images:
-		p.message = fmt.Sprintf("messages: too many images: %d > %d maximum", c.images, l.Images)
-	default:
-		return nil
-	}
-	return &p
-}
-
 func writeProblem(w http.ResponseWriter, err error) {
-	p, ok := errors.AsType[*problem](err)
-	if !ok {
-		p = &problem{http.StatusInternalServerError, "api_error", err.Error(), ""}
-	}
+	p := problemOf(err)
 	inner := object{"type": p.kind, "message": p.message}
 	if p.code != "" {
 		inner["details"] = object{"error_code": p.code}
@@ -93,30 +16,12 @@ func writeProblem(w http.ResponseWriter, err error) {
 	writeJSON(w, p.status, object{"type": "error", "error": inner, "request_id": w.Header().Get("Request-Id")})
 }
 
-func writeJSON(w http.ResponseWriter, status int, body object) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(mustJSON(body))
-}
-
-type object map[string]any
-
-// events writes server-sent events. A client that goes away is seen by the
-// request's context, so a failed write is no matter.
-type events struct{ w http.ResponseWriter }
-
-func (e events) send(kind string, data object) {
-	data["type"] = kind
-	_, _ = fmt.Fprintf(e.w, "event: %s\ndata: %s\n\n", kind, mustJSON(data))
-	_ = http.NewResponseController(e.w).Flush()
-}
-
 // messagesStream plays one Reply.
 type messagesStream struct {
 	events
 
 	talk   *conversation
-	newID  func() string
+	newID  func(kind string) string
 	gone   <-chan struct{}
 	index  int
 	end    func() // ends the open block; nil if none is open
@@ -126,6 +31,11 @@ type messagesStream struct {
 var messagesStops = map[Stop]string{
 	End: "end_turn", ToolUse: "tool_use", Length: "max_tokens",
 	Window: "model_context_window_exceeded", Refusal: "refusal",
+}
+
+func playMessages(s *Server, e events, talk *conversation, gone <-chan struct{}, parts Reply, number, tokens int) {
+	m := messagesStream{events: e, talk: talk, newID: s.callID, gone: gone, output: 1}
+	m.play(parts, number, tokens)
 }
 
 func (m *messagesStream) play(parts Reply, number, tokens int) {
@@ -231,7 +141,7 @@ func (m *messagesStream) thinking(text string) {
 }
 
 func (m *messagesStream) call(name, arguments string) {
-	block := object{"type": "tool_use", "id": m.newID(), "name": name, "input": object{}}
+	block := object{"type": "tool_use", "id": m.newID("toolu"), "name": name, "input": object{}}
 	m.begin(block, func() {
 		// What is no object comes back as an empty one.
 		var input map[string]any
@@ -244,21 +154,4 @@ func (m *messagesStream) call(name, arguments string) {
 		m.delta(object{"type": "input_json_delta", "partial_json": piece})
 	}
 	m.output += len(arguments)/4 + 1
-}
-
-func mustJSON(v any) json.RawMessage {
-	data, err := json.Marshal(v)
-	if err != nil {
-		panic(err) // the values are made here
-	}
-	return data
-}
-
-// pieces cuts text into the few characters that come at a time.
-func pieces(text string) []string {
-	var out []string
-	for piece := range slices.Chunk([]rune(text), 7) {
-		out = append(out, string(piece))
-	}
-	return out
 }
