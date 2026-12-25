@@ -59,6 +59,7 @@ type player struct {
 	sent    map[string][]string // the last request to each model, as long as nothing before it may change
 	taken   map[string][]string // the same of those that got a reply
 	running []string            // commands in the background
+	offers  []offer             // of the servers
 	turns   int
 	images  int
 }
@@ -74,7 +75,7 @@ func newPlayer(t *testing.T, seed uint64) *player {
 	t.Helper()
 	l, first, err := log.Create(t.TempDir(), log.Session{
 		Folder: "/src/bakery", System: "You bake.",
-		Tools: []log.Tool{{Name: "bash", Schema: []byte(`{"type":"object"}`)}, {Name: "mcp", Schema: []byte(`{"type":"object"}`)}},
+		Tools: tools(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -154,7 +155,38 @@ func (p *player) input() log.Input {
 	if p.chance(20) {
 		in.Notes = []string{view.Note("continue", nil, "Go on.")}
 	}
+	if p.chance(30) {
+		p.offers = nil
+	}
+	for len(p.offers) == 0 || p.chance(30) {
+		o := offer{name: fmt.Sprintf("oven%d", p.rng.IntN(4)), about: p.words(), listed: p.chance(80)}
+		if !slices.ContainsFunc(p.offers, func(other offer) bool { return other.name == o.name }) {
+			p.offers = append(p.offers, o)
+		}
+	}
+	p.tell(&in)
 	return in
+}
+
+// tell adds what is new of the servers, and checks that the model then knows
+// them as they are.
+func (p *player) tell(in *log.Input) {
+	p.t.Helper()
+	note, told := serversNote(knownOn(p.records).servers, p.offers, maxNote)
+	if note == "" {
+		return
+	}
+	in.Notes, in.Told = append([]string{note}, in.Notes...), &log.Told{Servers: told}
+	known := knownOn(with(p.records, *in)).servers
+	for _, o := range p.offers {
+		if state, ok := known[o.name]; !ok || o.listed && state != o.told() {
+			p.t.Fatalf("the model knows %+v of %+v", state, o)
+		}
+		delete(known, o.name)
+	}
+	if len(known) > 0 {
+		p.t.Fatalf("the model still knows %+v", known)
+	}
 }
 
 func (p *player) files() []log.File {
