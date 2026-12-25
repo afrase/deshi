@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -130,20 +129,46 @@ func (c Connection) check() error {
 		return errors.New("the longest silence can't be below zero")
 	}
 	for id, l := range c.Limits {
-		if id == "" || l.Window < 0 || l.Output < 0 {
-			return fmt.Errorf("the limits of the model %q are not usable", id)
+		if id == "" {
+			return errors.New("there are limits for a model without an id")
+		}
+		if l.Window < 0 || l.Output < 0 {
+			return fmt.Errorf("the model %q: a limit can't be below zero", id)
 		}
 	}
 	for id, m := range c.Models {
-		if err := m.API.check(); err != nil {
-			return fmt.Errorf("the model %q: %w", id, err)
+		if id == "" {
+			return errors.New("something is said of a model without an id")
 		}
-		if id == "" || m.NoEffort && len(m.Efforts) > 0 || slices.ContainsFunc(m.Efforts, notAWord) {
-			return fmt.Errorf("the efforts of the model %q are not usable", id)
+		if err := m.check(); err != nil {
+			return fmt.Errorf("the model %q: %w", id, err)
 		}
 	}
 	return nil
 }
+
+func (m Said) check() error {
+	if err := m.API.check(); err != nil {
+		return err
+	}
+	if m.NoEffort && len(m.Efforts) > 0 {
+		return errors.New("no_effort says that it takes none, and there is a list of efforts beside it: only one of the two can be right")
+	}
+	for i, e := range m.Efforts {
+		switch {
+		case e == "":
+			return fmt.Errorf("effort %d of its list is empty", i+1)
+		case len(e) > maxEffort:
+			return fmt.Errorf("effort %d of its list is longer than %d bytes", i+1, maxEffort)
+		case strings.ContainsFunc(e, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }):
+			return fmt.Errorf("effort %d of its list has a space or a control character in it: it has to be one word", i+1)
+		}
+	}
+	return nil
+}
+
+// maxEffort is far longer than any word for one.
+const maxEffort = 64
 
 // check takes "" too, for an API that is left open.
 func (a API) check() error {
@@ -153,10 +178,6 @@ func (a API) check() error {
 	default:
 		return fmt.Errorf("the API %q is not known: it is messages, responses or chat", a)
 	}
-}
-
-func notAWord(effort string) bool {
-	return effort == "" || len(effort) > 64 || strings.ContainsFunc(effort, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
 
 // origin is the scheme, host and port that a key goes to. The scheme

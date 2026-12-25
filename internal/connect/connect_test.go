@@ -166,6 +166,27 @@ func TestRefused(t *testing.T) {
 	must(t, s.Save(good))
 }
 
+// People write this part of the file by hand, and one mistake in it makes the
+// connection unusable. So each is named.
+func TestWhatIsWrongWithAModel(t *testing.T) {
+	s, _ := newStore(t)
+	for entry, want := range map[string]string{
+		`"models": {"rye": {"efforts": ["low"], "no_effort": true}}`:                   `the model "rye": no_effort says`,
+		`"models": {"rye": {"efforts": ["low", "very high"]}}`:                         `the model "rye": effort 2 of its list has a space`,
+		`"models": {"rye": {"efforts": [""]}}`:                                         `the model "rye": effort 1 of its list is empty`,
+		`"models": {"rye": {"efforts": ["` + strings.Repeat("a", maxEffort+1) + `"]}}`: `the model "rye": effort 1 of its list is longer than 64 bytes`,
+		`"models": {"": {"efforts": ["low"]}}`:                                         "a model without an id",
+		`"models": {"rye": {"api": "telex"}}`:                                          `the model "rye": the API "telex" is not known`,
+		`"limits": {"": {"window": 9}}`:                                                "a model without an id",
+		`"limits": {"rye": {"window": -9}}`:                                            `the model "rye": a limit can't be below zero`,
+	} {
+		write(t, s, `{"connections": [{"name": "bakery", "url": "https://oven.example", `+entry+`}]}`)
+		if _, err := s.Get("bakery"); err == nil || !strings.Contains(err.Error(), "can't be used: ") || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", entry, err)
+		}
+	}
+}
+
 // A key goes to the host it was given for and to no other.
 func TestKeyStaysWithItsHost(t *testing.T) {
 	s, keys := newStore(t)
