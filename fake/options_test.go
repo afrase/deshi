@@ -113,3 +113,42 @@ func TestModelListNeedsItsHeaders(t *testing.T) {
 		t.Errorf("%d %s, violations %q", w.Code, w.Body, s.Violations())
 	}
 }
+
+// A reply is of a chat and the model list is of none.
+func TestTheSessionHeader(t *testing.T) {
+	s := New(Reply{Text("Hi")}, Reply{Text("Hi")}, Reply{Text("Hi")})
+	s.SetModels(Model{ID: "baker-1", Adaptive: true})
+	url := serve(t, s)
+	ask := func(method, session string) int {
+		path, body := "/v1/models", ""
+		if method == http.MethodPost {
+			path, body = "/v1/messages", request(hello)
+		}
+		r, err := http.NewRequest(method, url+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header = http.Header{"X-Api-Key": {"k"}, "Anthropic-Version": {"2026-10-21"}, "X-Loaf": {session}}
+		return read(t, do(t, r)).code //nolint:bodyclose // read closes it
+	}
+	if a, b := ask(http.MethodPost, ""), ask(http.MethodGet, "l1"); a != http.StatusOK || b != http.StatusOK {
+		t.Errorf("a server that doesn't look answers %d and %d", a, b)
+	}
+	s.SetSessionHeader("x-loaf")
+	for _, c := range []struct {
+		method, session string
+		want            int
+	}{
+		{http.MethodPost, "l1", http.StatusOK},
+		{http.MethodPost, "", http.StatusBadRequest},
+		{http.MethodGet, "", http.StatusOK},
+		{http.MethodGet, "l1", http.StatusBadRequest},
+	} {
+		if got := ask(c.method, c.session); got != c.want {
+			t.Errorf("%s with %q: got %d", c.method, c.session, got)
+		}
+	}
+	if v := s.Violations(); len(v) != 2 {
+		t.Errorf("violations %q", v)
+	}
+}

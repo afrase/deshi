@@ -105,6 +105,20 @@ func checkMessagesHeader(header http.Header) error {
 	return nil
 }
 
+// checkSession checks the header that says which chat a request is of, "" for
+// none.
+func checkSession(r *http.Request, name string) error {
+	sent := name != "" && r.Header.Get(name) != ""
+	switch {
+	case name == "" || sent == (r.Method == http.MethodPost):
+		return nil
+	case sent:
+		return invalid("%s: this request is of no chat", name)
+	default:
+		return invalid("%s: header is required", name)
+	}
+}
+
 // checkMessages checks a whole request. Of a model in the list it also
 // knows what the model takes.
 func checkMessages(header http.Header, body []byte, models []Model) (*conversation, error) {

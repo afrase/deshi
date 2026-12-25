@@ -133,6 +133,7 @@ type Server struct {
 	steps      []Step
 	models     []Model
 	limits     Limits
+	session    string
 	requests   []Request
 	violations []string
 	calls      int
@@ -163,6 +164,15 @@ func (s *Server) SetLimits(l Limits) {
 	s.limits = l
 }
 
+// SetSessionHeader names the header that has to say which chat a request for a
+// reply is of. A request for the model list is of none, so it is wrong there.
+// Without a name the server doesn't look.
+func (s *Server) SetSessionHeader(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.session = name
+}
+
 // Requests gives all requests so far, those that were refused too.
 func (s *Server) Requests() []Request {
 	s.mu.Lock()
@@ -187,9 +197,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{r.URL.Path, r.Header.Clone(), body})
-	number := len(s.requests)
+	number, session := len(s.requests), s.session
 	s.mu.Unlock()
 	w.Header().Set("Request-Id", fmt.Sprintf("req_%d", number))
+	if err := checkSession(r, session); err != nil {
+		s.violation(number, err.Error())
+		writeProblem(w, err)
+		return
+	}
 
 	switch {
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/v1/models"):
