@@ -113,13 +113,13 @@ func TestAForkGoesOnAsTheFirstChatWould(t *testing.T) {
 func TestAForkOfAnOldChat(t *testing.T) {
 	b := newBakery(t, nil, slices.Repeat([]fake.Step{fake.Reply{fake.Thinking("Hm"), fake.Text("Yes.")}}, 3)...)
 	c := b.create()
-	c.asks("Bake")
 	b.must(c.Close(t.Context()))
 	path := filepath.Join(c.dir, "log.jsonl")
 	data, err := os.ReadFile(path)
 	b.must(err)
 	first, rest, _ := strings.Cut(string(data), "\n")
-	old := strings.TrimSuffix(strings.Replace(strings.Replace(first, `"v":2`, `"v":1`, 1), `"tools":[`, `"tool":`, 1), "]}") + "}"
+	old, _, _ := strings.Cut(strings.Replace(strings.Replace(first, `"v":2`, `"v":1`, 1), `"tools":[`, `"tool":`, 1), `,{"name":"mcp"`)
+	old += "}"
 	b.must(os.WriteFile(path, []byte(old+"\n"+rest), 0o600))
 
 	s, err := b.Open(t.Context(), c.id)
@@ -128,6 +128,7 @@ func TestAForkOfAnOldChat(t *testing.T) {
 		t.Fatalf("the old first line is %+v", s.first)
 	}
 	c = b.watch(s)
+	c.asks("Bake")
 	fork := c.fork(0, "")
 	c.asks("And here?")
 	fork.asks("And here?")

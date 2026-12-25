@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
@@ -29,6 +30,8 @@ type Session struct {
 	over  chan struct{} // closed when it does nothing any more
 	live  live
 	shut  sync.Once // guards the start of closing
+
+	servers atomic.Pointer[[]served] // that the host gave, sorted by name; nil: none yet
 
 	// The log is open, and its records are in memory, only while there is
 	// something to do. A quiet chat holds neither.

@@ -434,11 +434,16 @@ func (s *Session) next() {
 	for len(t.calls) > 0 && t.end == nil {
 		c := t.calls[0]
 		why := useless(c, s.first.Offered())
-		if why == "" {
+		switch {
+		case why != "":
+			s.answer(log.Result{Call: c.Call, How: log.HowNotRun, Text: why})
+			continue
+		case c.Tool == mcp:
+			s.consult(c)
+		default:
 			s.launch(c)
-			return
 		}
-		s.answer(log.Result{Call: c.Call, How: log.HowNotRun, Text: why})
+		return
 	}
 	if t.end != nil {
 		s.finish()

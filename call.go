@@ -55,8 +55,12 @@ func seconds(wait string) int {
 // for one that can. After a crash it has to be the same.
 func useless(c log.Call, tools []log.Tool) string {
 	switch {
-	case c.Tool != "" && !slices.ContainsFunc(tools, func(t log.Tool) bool { return t.Name == c.Tool }):
-		return fmt.Sprintf("[not run: there is no tool %q]", brief(c.Tool))
+	case c.Tool != "" && !has(tools, c.Tool):
+		hint := ""
+		if has(tools, mcp) {
+			hint = ". For a server's tool call mcp"
+		}
+		return fmt.Sprintf("[not run: there is no tool %q%s]", brief(c.Tool), hint)
 	case c.Bad == "":
 		return ""
 	case c.Tool == "":
@@ -64,4 +68,8 @@ func useless(c log.Call, tools []log.Tool) string {
 	default:
 		return shell.NotRunArguments(c.Bad, "are not a JSON object")
 	}
+}
+
+func has(tools []log.Tool, name string) bool {
+	return slices.ContainsFunc(tools, func(t log.Tool) bool { return t.Name == name })
 }

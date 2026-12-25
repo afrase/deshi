@@ -24,17 +24,10 @@ import (
 // as after a crash, and opens it.
 func (b *bakery) written(bodies ...log.Body) *chat {
 	b.t.Helper()
-	return b.writtenWith(tools(), bodies...)
-}
-
-// writtenWith is that for a chat that has other tools.
-func (b *bakery) writtenWith(tools []log.Tool, bodies ...log.Body) *chat {
-	b.t.Helper()
 	c := b.create()
 	b.must(c.Close(b.t.Context()))
 	records := readLog(b.t, c.dir)
 	first := records[0].Body.(log.Session)
-	first.Tools = tools
 	l, _, err := log.Create(b.sessions(), first)
 	b.must(err)
 	for _, body := range append([]log.Body{records[1].Body}, bodies...) {
@@ -46,11 +39,6 @@ func (b *bakery) writtenWith(tools []log.Tool, bodies ...log.Body) *chat {
 	s, err := b.Open(b.t.Context(), filepath.Base(l.Dir()))
 	b.must(err)
 	return b.watch(s)
-}
-
-// serving are the tools of a chat that can call servers.
-func serving() []log.Tool {
-	return append(tools(), log.Tool{Name: "mcp", Schema: []byte(`{"type":"object"}`)})
 }
 
 // A call to a tool server that was cut off may have been done, and one that
@@ -81,14 +69,14 @@ func TestTheBooksOfCallsToServers(t *testing.T) {
 			calls[:1], []log.Body{asked, log.Result{Call: "c1", How: log.HowEnded, Text: "[done]", Images: []log.Image{{File: "img/a.png", Type: "image/png"}}}}, "",
 		},
 		"what can't run is no call that ran": {
-			made, nil, "result c1 not run [not run: there is no tool \"show\"]\nresult c2 not run [not run: the arguments were not valid JSON: []\n" +
+			made, nil, "result c1 not run [not run: there is no tool \"show\". For a server's tool call mcp]\nresult c2 not run [not run: the arguments were not valid JSON: []\n" +
 				"result c3 unknown " + shell.CutOff + "\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil, fake.Reply{fake.Text("Here.")})
 			reply := log.Reply{Stop: log.StopToolUse, Text: "Yes.", Calls: c.calls}
-			chat := b.writtenWith(serving(), append([]log.Body{log.Turn{Turn: 1}, log.Input{Text: "Bake"}, log.Request{For: log.ForTurn}, reply}, c.bodies...)...)
+			chat := b.written(append([]log.Body{log.Turn{Turn: 1}, log.Input{Text: "Bake"}, log.Request{For: log.ForTurn}, reply}, c.bodies...)...)
 			b.must(os.WriteFile(filepath.Join(chat.dir, "img", "a.png"), []byte("a loaf"), 0o600))
 			if got := script(chat.history()); !strings.HasSuffix(got, "\n"+c.want+"end interrupted") || strings.Contains(got, "ended c1") {
 				t.Errorf("got\n%s", got)

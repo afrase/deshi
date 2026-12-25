@@ -72,6 +72,16 @@ func tools() []log.Tool {
 		Schema: json.RawMessage(`{"type":"object",` +
 			`"properties":{"command":{"type":"string"},"wait":{"type":"integer","description":"Seconds. Default 120."}},` +
 			`"required":["command"],"additionalProperties":false}`),
+	}, {
+		Name: mcp,
+		Description: "Uses the tool servers that the servers notes name. " +
+			"With `server` alone it lists that server's tools. " +
+			"With `tool` too it explains that tool and its arguments. " +
+			"With `arguments` too it calls the tool.",
+		Schema: json.RawMessage(`{"type":"object",` +
+			`"properties":{"server":{"type":"string"},"tool":{"type":"string"},` +
+			`"arguments":{"type":"object","description":"The tool's own arguments; {} if it takes none."}},` +
+			`"required":["server"],"additionalProperties":false}`),
 	}}
 }
 

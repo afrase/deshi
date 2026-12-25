@@ -1,0 +1,227 @@
+package deshi
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/shell"
+	"github.com/afrase/deshi/internal/view"
+)
+
+// mcp is the one tool for all tools of servers. Those come and go, but the list
+// of tools in a request can't change without making earlier reasoning invalid.
+// So the model learns of them in notes, and from this tool itself.
+const mcp = "mcp"
+
+// errand is a call that is to go to a server.
+type errand struct {
+	server    served
+	tool      string
+	arguments json.RawMessage
+}
+
+// finding is what a call gets for which no server's tool is called: what it
+// looked up, or why it can't be done. last says how it went.
+type finding struct{ how, text, last string }
+
+func notCalled(format string, args ...any) finding {
+	return finding{how: log.HowNotRun, last: "[not run: " + fmt.Sprintf(format, args...) + "]"}
+}
+
+// consult does a call of the tool mcp, all in a goroutine of its own. It
+// returns as soon as the turn is halted, whatever the server does then.
+//
+//nolint:contextcheck // a call outlives the one that began the turn
+func (s *Session) consult(call log.Call) {
+	t := s.turn
+	ctx, cancel := context.WithCancel(context.Background())
+	// It can't go on in the background, so a message waits for it.
+	t.busy, t.command, t.cancel, t.handOver = true, nil, cancel, func() {}
+	s.work(func() {
+		defer cancel()
+		e, found := s.lookUp(ctx, call.Input)
+		if ctx.Err() != nil {
+			s.report(t, s.calledOff)
+			return
+		}
+		if e == nil {
+			r := log.Result{Call: call.Call, How: found.how, Bytes: int64(len(found.text))}
+			r.Text, r.Out = s.keepText(call.Call, found.text, found.last, share(t.options.Window))
+			s.report(t, func() { s.ran(nil, r) })
+			return
+		}
+		began := false
+		s.report(t, func() { began = s.asked(call, e) })
+		if !began {
+			return
+		}
+		r := s.carryOut(ctx, t, call.Call, e)
+		s.report(t, func() { s.ran(nil, r) })
+	}, func(err error) {
+		if s.turn == t {
+			s.broke(err)
+		}
+	})
+}
+
+// lookUp reads what a call wants. The errand is nil if there is nothing to ask a server for.
+//
+// Without arguments a tool is explained and never called: a model that leaves
+// them out gets what it needs, and nothing has happened.
+func (s *Session) lookUp(ctx context.Context, input json.RawMessage) (*errand, finding) {
+	var asked struct {
+		Server, Tool string
+		Arguments    json.RawMessage
+	}
+	if err := json.Unmarshal(input, &asked); err != nil {
+		return nil, notCalled("`server` and `tool` have to be names")
+	}
+	servers := s.serving()
+	i := slices.IndexFunc(servers, func(server served) bool { return server.name == asked.Server })
+	if i < 0 {
+		names := make([]string, len(servers))
+		for i, server := range servers {
+			names[i] = oneLine(server.name)
+		}
+		return nil, notCalled("there is no server %q. There are: %s", brief(asked.Server), cmp.Or(strings.Join(names, ", "), "none"))
+	}
+	server := servers[i]
+	has, err := s.offerOf(ctx, server)
+	if err != nil {
+		return nil, notCalled("%s gave no list of its tools: %s", oneLine(server.name), wordsOf(err))
+	}
+	if asked.Tool == "" {
+		return nil, finding{log.HowEnded, has.whole(), "[to have one explained, give its name as `tool`]"}
+	}
+	i = slices.IndexFunc(has.tools, func(t Tool) bool { return t.Name == asked.Tool })
+	if i < 0 {
+		return nil, notCalled("%s has no tool %q. It has: %s", oneLine(has.name), brief(asked.Tool), has.names(maxNames))
+	}
+	tool := has.tools[i]
+	explained := tool.explained(has.name)
+	arguments, given := argumentsOf(asked.Arguments)
+	var why string
+	switch lacks := missing(tool.Schema, arguments); {
+	case !given:
+		return nil, explained
+	case arguments == nil:
+		why = "`arguments` is not a JSON object"
+	case len(lacks) == 1:
+		why = fmt.Sprintf("%q is missing", lacks[0])
+	case len(lacks) > 1:
+		why = fmt.Sprintf("these are missing: %q", lacks)
+	default:
+		return &errand{server, tool.Name, arguments}, finding{}
+	}
+	return nil, finding{log.HowNotRun, explained.text, notCalled("%s", why).last}
+}
+
+// argumentsOf gives those of a call, nil if they are no JSON object. Some models
+// write the object as a text. given is false for null and for an empty text too.
+func argumentsOf(received json.RawMessage) (arguments json.RawMessage, given bool) {
+	var text string
+	if json.Unmarshal(received, &text) == nil { // null too
+		received = json.RawMessage(text)
+	}
+	if len(received) == 0 {
+		return nil, false
+	}
+	if _, err := api.ParseObject(received); err != nil {
+		return nil, true
+	}
+	return received, true
+}
+
+// asked logs that a server is about to be asked, or says no if the turn has
+// ended meanwhile.
+func (s *Session) asked(call log.Call, e *errand) bool {
+	t := s.turn
+	if t.end == nil {
+		err := s.add(log.Command{
+			Call: call.Call, Server: e.server.name, Tool: e.tool, Out: outputFile(call.Call),
+			Start: time.Now().UTC().Truncate(time.Millisecond),
+		})
+		if err == nil {
+			return true
+		}
+		s.halt(log.EndFailed, notWritten(err))
+	}
+	s.calledOff()
+	return false
+}
+
+// carryOut calls the tool. It is never called twice, so what came of a call that
+// broke off nobody can say.
+func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand) log.Result {
+	began := time.Now()
+	came, err := away(ctx, s, func() (ToolResult, error) { return e.server.Call(ctx, e.tool, e.arguments) })
+	took := time.Since(began)
+	r := log.Result{Call: call, How: log.HowEnded, Took: took.Milliseconds(), Failed: came.Failed, Bytes: int64(len(came.Text))}
+	last := fmt.Sprintf("[done in %.1f s]", took.Seconds())
+	switch {
+	case err != nil && ctx.Err() != nil:
+		r.How = log.HowStopped
+		s.report(t, func() { last = stoppedCall(took, t.end) })
+	case err != nil:
+		r.How = log.HowUnknown
+		last = fmt.Sprintf("[broke off after %.1f s: %s. %s]", took.Seconds(), wordsOf(err), maybeDone)
+	case came.Failed:
+		last = fmt.Sprintf("[the tool reported an error, %.1f s]", took.Seconds())
+	}
+	r.Text, _ = s.keepText(call, came.Text, last, share(t.options.Window))
+	return r
+}
+
+const maybeDone = "It may or may not have been done"
+
+// stoppedCall is what the model reads of a call that was going on when its turn
+// was halted.
+func stoppedCall(took time.Duration, end *log.End) string {
+	by := " by the user"
+	why := whyStopped(shell.Result{How: shell.Stopped}, end)
+	if why != "" {
+		by, why = "", ": "+why
+	}
+	return fmt.Sprintf("[stopped%s after %.1f s%s. %s]", by, took.Seconds(), why, maybeDone)
+}
+
+func outputFile(call string) string { return filepath.Join("out", call+".txt") }
+
+// keepText writes all of a text to the call's output file, and gives what the
+// model gets: at most so many bytes, with the line that says how it went as the
+// last one. Without a text there is no file.
+func (s *Session) keepText(call, text, last string, limit int) (shown, file string) {
+	if strings.TrimSpace(text) == "" {
+		return last, ""
+	}
+	file = outputFile(call)
+	if err := writeNew(filepath.Join(s.dir, file), text); err != nil {
+		s.h.config.Log.Warn("the output of a call could not be kept", "chat", s.id, "call", call, "error", err)
+		last = strings.TrimSuffix(last, "]") + ". Not all of its output was kept]"
+	}
+	shown = shell.Cut(text, view.Shown(file), limit-len(last)-1) // and a newline
+	return strings.TrimSuffix(shown, "\n") + "\n" + last, file
+}
+
+// writeNew never opens an old file: another chat may share that one.
+func writeNew(path, text string) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // a path of ours
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(text)
+	return errors.Join(err, f.Close())
+}
+
+// wordsOf is what an error of a server says, in one line that isn't too long.
+func wordsOf(err error) string { return strings.TrimSuffix(start(oneLine(err.Error()), 500), ".") }

@@ -58,10 +58,10 @@ func TestUseless(t *testing.T) {
 	}{
 		"":                                  {log.Call{Command: "ls"}, both},
 		`[not run: there is no tool "mcp"]`: {log.Call{Tool: "mcp"}, both[:1]},
-		`[not run: there is no tool "a \"b\" c"]`:                {log.Call{Tool: "a\n\"b\"\nc", Bad: "{"}, both},
-		`[not run: the arguments have no command: {"cmd":"ls"}]`: {log.Call{Bad: `{"cmd":"ls"}`}, both},
-		`[not run: the arguments are not a JSON object: ["ls"]]`: {log.Call{Tool: "mcp", Bad: `["ls"]`}, both},
-		`[not run: the arguments were not valid JSON: {]`:        {log.Call{Tool: "mcp", Bad: `{`}, both},
+		`[not run: there is no tool "a \"b\" c". For a server's tool call mcp]`: {log.Call{Tool: "a\n\"b\"\nc", Bad: "{"}, both},
+		`[not run: the arguments have no command: {"cmd":"ls"}]`:                {log.Call{Bad: `{"cmd":"ls"}`}, both},
+		`[not run: the arguments are not a JSON object: ["ls"]]`:                {log.Call{Tool: "mcp", Bad: `["ls"]`}, both},
+		`[not run: the arguments were not valid JSON: {]`:                       {log.Call{Tool: "mcp", Bad: `{`}, both},
 	} {
 		if got := useless(c.call, c.tools); got != want {
 			t.Errorf("got  %s\nwant %s", got, want)
@@ -98,8 +98,8 @@ func TestAToolThatIsNotThere(t *testing.T) {
 		t.Error("it ran as a command")
 	}
 	got := told(c.closeAndCompare())
-	want := "reply tool_use\nresult c1 not run [not run: there is no tool \"show\"]\ncommand\nresult c2 ended rye\n[exit 0, T s]\n" +
-		"result c3 not run [not run: there is no tool \"a_b\"]\nrequest\nreply end Rye.\n"
+	want := "reply tool_use\nresult c1 not run [not run: there is no tool \"show\". For a server's tool call mcp]\ncommand\nresult c2 ended rye\n[exit 0, T s]\n" +
+		"result c3 not run [not run: there is no tool \"a_b\". For a server's tool call mcp]\nrequest\nreply end Rye.\n"
 	if !strings.Contains(got, want) {
 		t.Errorf("got\n%s", got)
 	}
