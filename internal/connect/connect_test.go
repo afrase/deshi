@@ -720,6 +720,7 @@ func TestTheAPIInAPublicList(t *testing.T) {
 		"the server does":        {Connection{}, []API{Messages}, nil, []API{Messages, Chat, Responses}, FromServer},
 		"the server lists some":  {Connection{}, []API{Responses, Chat}, nil, []API{Chat, Responses, Messages}, FromServer},
 		"a turn has shown it":    {Connection{}, nil, map[API]Found{Chat: no}, []API{Responses, Messages, Chat}, FromRefusal},
+		"and took it elsewhere":  {Connection{}, nil, map[API]Found{Responses: no, Messages: {}}, []API{Messages, Chat, Responses}, FromRefusal},
 		"another one is refused": {Connection{}, nil, map[API]Found{Responses: no}, []API{Chat, Messages, Responses}, FromCatalog},
 	} {
 		l := Listing{

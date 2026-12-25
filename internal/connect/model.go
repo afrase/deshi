@@ -43,7 +43,8 @@ func (l Listing) public(id string) Public {
 
 // APIsFor gives the APIs to ask a model over, the likeliest first, and who says
 // so of that one. If the user does, there are no others. What a public list says
-// only decides where the server leaves it open.
+// only decides where the server leaves it open, in what it lists and in what it did:
+// an API that it took the model over after it had refused another is a sure one.
 func (l Listing) APIsFor(c Connection, id string) ([]API, Source) {
 	if said := cmp.Or(c.Models[id].API, c.API); said != "" {
 		return []API{said}, FromUser
@@ -52,21 +53,29 @@ func (l Listing) APIsFor(c Connection, id string) ([]API, Source) {
 	if i := l.index(id); i >= 0 {
 		listed = l.Models[i].APIs
 	}
-	apis, public := slices.Clone(Order), l.public(id).API
-	refused := func(a API) bool { return l.Found[id][a].No }
+	apis, public, found := slices.Clone(Order), l.public(id).API, l.Found[id]
+	refused := func(a API) bool { return found[a].No }
+	moved := slices.ContainsFunc(apis, refused)
+	took := func(a API) bool {
+		_, known := found[a]
+		return moved && known && !refused(a)
+	}
 	slices.SortStableFunc(apis, func(a, b API) int {
 		return cmp.Or(
 			first(!refused(a), !refused(b)),
 			first(slices.Contains(listed, a), slices.Contains(listed, b)),
+			first(took(a), took(b)),
 			first(a == public, b == public),
 		)
 	})
 	switch {
 	case slices.Contains(listed, apis[0]):
 		return apis, FromServer
+	case took(apis[0]):
+		return apis, FromRefusal
 	case apis[0] == public:
 		return apis, FromCatalog
-	case slices.ContainsFunc(apis, refused):
+	case moved:
 		return apis, FromRefusal
 	default:
 		return apis, FromNobody
