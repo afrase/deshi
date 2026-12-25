@@ -447,7 +447,7 @@ func (p *player) shrink() string {
 		}
 	}
 	if p.chance(50) {
-		drop, _ = view.Halve(p.records)
+		drop, _ = view.Halve(p.records, p.chance(30))
 	}
 	body := log.Shrink{Why: "413", Drop: drop, Before: 2, After: 1}
 	request := p.add(log.Request{Bytes: 1, For: log.ForTurn}).N

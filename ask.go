@@ -23,8 +23,9 @@ type Answer struct {
 //
 // A busy server is asked again as in a turn. If it refuses the request, that is
 // tried again without new pictures and what the server never said that the
-// model takes, and once without half of the old images and outputs. An error of
-// the server is an *Error, and beside it the Answer has the usage so far.
+// model takes, and once without half of the old images and outputs, or without
+// all old images if it names those. An error of the server is an *Error, and
+// beside it the Answer has the usage so far.
 func (s *Session) Ask(ctx context.Context, text string) (Answer, error) {
 	if strings.TrimSpace(text) == "" {
 		return Answer{}, errors.New("the question is empty")
@@ -153,7 +154,7 @@ func (q *inquiry) remedy(failure *log.Error, tokens int64) bool {
 	if !refused(failure) || q.half != nil {
 		return false
 	}
-	drop, ok := q.halve(q.records)
+	drop, ok := q.halve(q.records, failure)
 	if ok {
 		q.half = &log.Shrink{Drop: drop}
 	}

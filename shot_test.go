@@ -133,3 +133,53 @@ func TestAModelWithoutPictures(t *testing.T) {
 	}
 	b.checkPrefixesBut(3, 5)
 }
+
+// A chat with pictures that a model has seen moves to one that takes none.
+func TestMovingToAModelWithoutPictures(t *testing.T) {
+	image, yes := badRequest("This model takes no image input"), fake.Reply{fake.Text("Yes.")}
+	for name, c := range map[string]struct {
+		do    func(*chat)
+		steps []fake.Step
+		want  string
+	}{
+		"a message": {func(c *chat) { c.asks("And now?") }, []fake.Step{image, yes, yes}, "4 0 0"},
+		"a summary": {func(c *chat) { c.compact("", false); c.ends(3) }, []fake.Step{image, yes, yes}, "4 0 0"},
+		"a question": {
+			func(c *chat) {
+				_, err := c.Ask(t.Context(), "Well?")
+				c.b.must(err)
+			},
+			[]fake.Step{image, yes, image, yes}, "4 0 4 0", // nothing is written down
+		},
+		"with a picture": {
+			func(c *chat) {
+				c.b.must(c.Send(t.Context(), Prompt{Text: "And this?", Images: []Image{{Type: "image/png", Data: []byte("bun")}}}))
+				if end := c.ends(3); end.How != "failed" {
+					t.Errorf("it ended as %+v", end)
+				}
+			},
+			[]fake.Step{image, image, image, yes}, "5 1 5 0",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, yes)
+			first := b.create()
+			b.must(first.Send(t.Context(), Prompt{Text: "Look", Images: []Image{{Type: "image/png", Data: []byte("loaf")}}}))
+			first.ends(1)
+			first.Serve(newOven(func(context.Context, string) (ToolResult, error) {
+				return ToolResult{Images: []Image{png("a"), png("b"), png("c")}}, nil
+			}))
+			b.server.Add(fake.Reply{fake.Thinking("Hm"), uses(`{"server":"oven","tool":"clean","arguments":{}}`)}, yes)
+			first.asks("Look there too")
+			before := len(b.posts())
+			b.must(first.SetOptions(t.Context(), Options{Connection: "work", Model: "gardener-1"}))
+			b.server.Add(c.steps...)
+			c.do(first)
+			first.asks("Go on")
+			if got := looks(b.posts()[before:]); got != c.want {
+				t.Errorf("the requests had %s, not %s", got, c.want)
+			}
+			first.closeAndCompare()
+		})
+	}
+}

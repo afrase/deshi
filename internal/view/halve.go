@@ -15,11 +15,13 @@ func Shown(file string) string { return "$DESHI_CHAT/" + file }
 
 // Halve gives what to take out of a chat that the server refused: the oldest
 // images until at most half of their bytes are left, and the same of the
-// calls' outputs. The images of the newest message stay.
+// calls' outputs. With noImages the server has refused images as such, so all of
+// them go. Those of the newest message stay in any case, as the user can take
+// that one back.
 //
 // ok says whether the request would be another one then. It may be that also
 // with nothing to take out, since a shrink leaves out the reasoning before it.
-func Halve(records []log.Record) (drop []log.Drop, ok bool) {
+func Halve(records []log.Record, noImages bool) (drop []log.Drop, ok bool) {
 	path, by := sent(records), pickedBy(records)
 	dropped, shrunk := drops(path)
 	newest := newestMessage(path)
@@ -50,7 +52,14 @@ func Halve(records []log.Record) (drop []log.Drop, ok bool) {
 		default:
 		}
 	}
-	drop = slices.Concat(half(images), half(outputs))
+	if noImages {
+		for _, w := range images {
+			drop = append(drop, w.drop)
+		}
+	} else {
+		drop = half(images)
+	}
+	drop = append(drop, half(outputs)...)
 	return drop, ok || len(drop) > 0
 }
 

@@ -175,9 +175,14 @@ func (a *attempt) says(failure *log.Error, words ...string) bool {
 // halve is view.Halve for the chat as it was refused. The size and something
 // else may both be wrong, so what was no help before the halving is tried once
 // more.
-func (a *attempt) halve(records []log.Record) ([]log.Drop, bool) {
+//
+// If the failure speaks of images, half of them would be refused again: the
+// chat may have moved to a model that knows none. A server that has begun to
+// answer takes them, though.
+func (a *attempt) halve(records []log.Record, failure *log.Error) ([]log.Drop, bool) {
 	a.guessed, a.tried = false, false
-	return view.Halve(with(records, a.leftOut(nil)...))
+	noImages := !a.begun && ErrorKind(failure.Kind) == KindRefused && a.says(failure, "image")
+	return view.Halve(with(records, a.leftOut(nil)...), noImages)
 }
 
 // compacted is for a chat that was made shorter in between: of what was left

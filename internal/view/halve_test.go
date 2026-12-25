@@ -70,7 +70,7 @@ func TestHalve(t *testing.T) {
 			slices.Concat([]log.Body{say("Bake")}, ran("c1", 900), []log.Body{log.Compact{Text: "So far"}}), "", false,
 		},
 	} {
-		drop, ok := Halve(chat(c.bodies...))
+		drop, ok := Halve(chat(c.bodies...), false)
 		var got []string
 		for _, d := range drop {
 			word := strconv.FormatInt(d.N, 10)
@@ -83,7 +83,20 @@ func TestHalve(t *testing.T) {
 			t.Errorf("%s: got %q, %v", name, got, ok)
 		}
 	}
-	drop, _ := Halve(chat(slices.Concat([]log.Body{log.Input{Images: []log.Image{image("a", 9)}}, say("Bake")}, ran("c1", 900))...))
+	// Without images all of them go but the newest message's, and of the outputs half.
+	drop, ok := Halve(chat(slices.Concat(
+		[]log.Body{log.Input{Images: []log.Image{image("a", 9), image("b", 9)}}}, ran("c1", 900), ran("c2", 900),
+		[]log.Body{ask("Yes", "c3", "c3"), seen("c3", "c"), log.Input{Images: []log.Image{image("d", 9)}}},
+	)...), true)
+	var got []string
+	for _, d := range drop {
+		got = append(got, d.Text)
+	}
+	if all := strings.Join(got, " "); !ok || len(got) != 4 || !strings.Contains(all, "a.png") || !strings.Contains(all, "b.png") ||
+		!strings.Contains(all, "c.png") || !strings.Contains(all, "c1.txt") {
+		t.Errorf("without images %q are taken out", got)
+	}
+	drop, _ = Halve(chat(slices.Concat([]log.Body{log.Input{Images: []log.Image{image("a", 9)}}, say("Bake")}, ran("c1", 900))...), false)
 	if len(drop) != 2 || drop[0].Text != `[an image was taken out to save room. It is in "$DESHI_CHAT/img/a.png"]` ||
 		drop[1].Text != "[this output was taken out to save room. All of it is in \"$DESHI_CHAT/out/c1.txt\"]\n[exit 0]" {
 		t.Errorf("got %+v", drop)
