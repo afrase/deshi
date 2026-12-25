@@ -23,7 +23,7 @@ func Shown(file string) string { return "$DESHI_CHAT/" + file }
 // with nothing to take out, since a shrink leaves out the reasoning before it.
 func Halve(records []log.Record, noImages bool) (drop []log.Drop, ok bool) {
 	path, by := sent(records), pickedBy(records)
-	dropped, shrunk := drops(path)
+	dropped, shrunk, _ := drops(path)
 	newest := newestMessage(path)
 	files := map[string]string{} // the output file of each call
 	var images, outputs []weight

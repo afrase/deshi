@@ -10,7 +10,7 @@ import (
 // that no reply has seen yet.
 func Unseen(records []log.Record) []log.Drop {
 	path := sent(records)
-	dropped, _ := drops(path)
+	dropped, _, _ := drops(path)
 	var unseen []log.Drop
 	for _, r := range path {
 		switch b := r.Body.(type) {

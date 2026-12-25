@@ -398,3 +398,32 @@ func TestImagesSayWhichResultTheyBelongTo(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+// Of what was taken out depends which reasoning has to go: if it was nothing, the
+// server didn't take back any.
+func TestWhichReasoningIsLeftOut(t *testing.T) {
+	raw := answer("Yes")
+	raw.Raw = []byte(`{"role":"assistant","content":"Yes"}`)
+	drop := log.Shrink{Drop: []log.Drop{{N: 3, Text: "-"}}}
+	for name, c := range map[string]struct {
+		shrinks             []log.Body
+		noReasoning, forget bool
+	}{
+		"nothing happened":       {nil, false, false},
+		"something was left out": {[]log.Body{drop}, true, false},
+		"only the reasoning":     {[]log.Body{log.Shrink{}}, true, true},
+		"and then more":          {[]log.Body{log.Shrink{}, drop}, true, true},
+		"new images":             {[]log.Body{log.Shrink{New: true}}, false, false},
+	} {
+		req, err := Build(chat(slices.Concat([]log.Body{say("Bake"), raw}, c.shrinks, []log.Body{say("Thanks"), raw, say("Bye")})...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := req.Messages[1].Reply; r.NoReasoning != c.noReasoning || r.Forget != c.forget {
+			t.Errorf("%s: got %+v", name, r)
+		}
+		if r := req.Messages[3].Reply; r.NoReasoning || r.Forget {
+			t.Errorf("%s: a later one is %+v", name, r)
+		}
+	}
+}
