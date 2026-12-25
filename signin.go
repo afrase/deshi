@@ -50,11 +50,7 @@ func (h *Harness) SignIn(ctx context.Context, folder, name string, open func(add
 	}
 	refused, err := h.challenge(ctx, server)
 	if err == nil {
-		var challenge []string
-		if refused != nil {
-			challenge = refused.Challenge
-		}
-		err = account.SignIn(ctx, challenge, func(address string) error {
+		err = account.SignIn(ctx, refused.Challenge, func(address string) error {
 			err := errFault
 			h.protect("", func() { err = open(address) })
 			return err
@@ -67,7 +63,7 @@ func (h *Harness) SignIn(ctx context.Context, folder, name string, open func(add
 		return fmt.Errorf("you are signed in to %s, but %w", name, err)
 	case ctx.Err() != nil:
 		return context.Cause(ctx)
-	case errors.Is(err, signin.ErrNone) && refused == nil:
+	case errors.Is(err, signin.ErrNone) && refused.Status == 0:
 		return &serverError{name, " lets everybody in, and has no sign-in", err}
 	case errors.Is(err, signin.ErrNone): // it may want a key, and say so
 		return fmt.Errorf("the sign-in to %s failed: %w%s", name, err, itSays(refused.Said))
@@ -119,17 +115,17 @@ func (h *Harness) toSignIn(folder, name string) (servers.Server, error) {
 }
 
 // challenge asks a server for nothing in particular without a token, to hear how
-// it refuses that. nil means that it doesn't.
-func (h *Harness) challenge(ctx context.Context, server servers.Server) (refused *client.Error, err error) {
+// it refuses that. Without a Status it doesn't.
+func (h *Harness) challenge(ctx context.Context, server servers.Server) (refused client.Error, err error) {
 	conn, err := client.Connect(ctx, configFor(server))
 	if err == nil {
 		conn.Close()
-		return nil, nil
+		return client.Error{}, nil
 	}
 	if wrong, ok := errors.AsType[*client.Error](err); ok && (wrong.WantsSignIn() || wrong.Status == http.StatusForbidden) {
-		return wrong, nil
+		return *wrong, nil
 	}
-	return nil, err
+	return client.Error{}, err
 }
 
 // account gives the sign-in to a server, which was filled. All chats share it.
@@ -200,7 +196,7 @@ func (h *Harness) ownAccount(name string) (*signin.Account, error) {
 	all, _ := h.servers.List() // whoever changes the file says what is wrong with it
 	i := slices.IndexFunc(all, func(s servers.Server) bool { return s.Name == name })
 	if i < 0 || all[i].Kind == servers.Local || all[i].URL == "" {
-		return nil, nil
+		return nil, nil //nolint:nilnil // that there is none is no error
 	}
 	return h.accountOf(all[i])
 }

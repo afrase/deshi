@@ -157,7 +157,7 @@ func (w *web) RoundTrip(req *http.Request) (resp *http.Response, err error) {
 	}()
 	if id, ok := replyTo(req); ok {
 		defer w.sieve.answered(id)
-		return w.reply(req)
+		return w.reply(req) //nolint:contextcheck // the SDK's is never done
 	}
 	d := deliveryOf(req.Context())
 	req = req.Clone(req.Context())

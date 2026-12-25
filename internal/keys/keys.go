@@ -59,8 +59,8 @@ func (s *Store) Get(ctx context.Context, account string) (key []byte, err error)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if key = s.knows(account); key != nil {
-		return key, nil
+	if known := s.knows(account); known != nil {
+		return known, nil
 	}
 	err = s.call(ctx, func(ctx context.Context) error {
 		if key = s.knows(account); key != nil { // another was faster

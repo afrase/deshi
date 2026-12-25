@@ -347,7 +347,7 @@ func TestASignInShowsNoKey(t *testing.T) {
 			return
 		}
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = fmt.Fprintf(w, `{"error": "busy", "error_description": "%s and %s are over their limit"}`, r.Header.Get("X-Gateway-Key"), r.URL.Query().Get("key"))
+		_, _ = fmt.Fprintf(w, `{"error": "busy", "error_description": "%s and %s are over their limit"}`, r.Header.Get("X-Gateway-Key"), r.URL.Query().Get("key")) //nolint:gosec // no browser sees it
 	})
 	b.must(b.SaveMCPServer(MCPServer{
 		Name: "shop", Kind: MCPRemote, URL: serve(t, gateway) + "?key=barley", Headers: map[string]string{"X-Gateway-Key": "sunflower"},
@@ -365,7 +365,7 @@ func TestAKeyThatIsNoGood(t *testing.T) {
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = fmt.Fprintf(w, `{"error": "the key %s%s ran out in May"}`, r.Header.Get("X-Shop-Key"), r.URL.Query().Get("key"))
+		_, _ = fmt.Fprintf(w, `{"error": "the key %s%s ran out in May"}`, r.Header.Get("X-Shop-Key"), r.URL.Query().Get("key")) //nolint:gosec // no browser sees it
 	})
 	shop := MCPServer{Name: "shop", Kind: MCPRemote, URL: serve(t, mux)}
 	for _, keyed := range []func(*MCPServer){

@@ -81,8 +81,7 @@ func serve(script Script) int {
 	c := newCore(script, write)
 	stop := c.listen(out.send)
 	defer stop()
-	var mu sync.Mutex
-	cancels := map[string]context.CancelFunc{}
+	running := calls{cancels: map[string]context.CancelFunc{}}
 	in := bufio.NewReader(os.Stdin)
 	listed := false
 	for {
@@ -99,13 +98,7 @@ func serve(script Script) int {
 			panic(err)
 		}
 		if m.Method == "notifications/cancelled" {
-			var params struct{ RequestID json.RawMessage }
-			_ = json.Unmarshal(m.Params, &params) // then it is of no request
-			mu.Lock()
-			if cancel := cancels[string(params.RequestID)]; cancel != nil {
-				cancel()
-			}
-			mu.Unlock()
+			running.cancel(m)
 			continue
 		}
 		if m.ID == nil {
@@ -115,10 +108,23 @@ func serve(script Script) int {
 		if script.Flood != "" && listed && m.Method == "" {
 			select {} // it reads no more
 		}
-		ctx, cancel := context.WithCancel(context.Background())
-		mu.Lock()
-		cancels[string(m.ID)] = cancel
-		mu.Unlock()
-		go c.handle(ctx, m, out)
+		go c.handle(running.begin(m), m, out)
+	}
+}
+
+// calls are what the client may call off, by the number of the request.
+type calls struct{ cancels map[string]context.CancelFunc }
+
+func (c calls) begin(m message) context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	c.cancels[string(m.ID)] = cancel
+	return ctx
+}
+
+func (c calls) cancel(m message) {
+	var params struct{ RequestID json.RawMessage }
+	_ = json.Unmarshal(m.Params, &params) // then it is of no request
+	if cancel := c.cancels[string(params.RequestID)]; cancel != nil {
+		cancel()
 	}
 }

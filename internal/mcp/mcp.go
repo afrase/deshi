@@ -163,7 +163,8 @@ func (c *Client) begin(ctx context.Context) *Error {
 	ctx, cancel := c.during(ctx)
 	defer cancel()
 	// The SDK closes what it could not begin, and that waits for the server too.
-	defer context.AfterFunc(ctx, c.server.leave)()
+	stop := context.AfterFunc(ctx, c.server.leave)
+	defer stop()
 	client := sdk.NewClient(&sdk.Implementation{Name: c.config.Client, Version: c.config.Version}, &sdk.ClientOptions{
 		// None of what a server could ask of a client.
 		Capabilities:   &sdk.ClientCapabilities{},

@@ -137,8 +137,8 @@ func (f *finder) argument(arg string, hinted bool) {
 func (f *finder) words(arg string) {
 	hinted := false // the word before announced a key
 	for _, word := range strings.FieldsFunc(arg, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("\"'`,;(){}[]<>", r) }) {
-		if at := strings.Index(word, "://"); at >= 0 {
-			f.address(word[strings.LastIndexByte(word[:at], '=')+1:]) // as in --url=https://...
+		if before, _, ok := strings.Cut(word, "://"); ok {
+			f.address(word[strings.LastIndexByte(before, '=')+1:]) // as in --url=https://...
 			hinted = false
 			continue
 		}

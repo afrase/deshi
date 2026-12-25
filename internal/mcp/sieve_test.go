@@ -99,8 +99,8 @@ func TestFloodOfMessages(t *testing.T) {
 				}
 				runtime.GC()
 				runtime.ReadMemStats(&after)
-				if more := int64(after.HeapAlloc) - int64(before.HeapAlloc); more > 20<<20 {
-					t.Errorf("%d MiB are kept", more>>20)
+				if after.HeapAlloc > before.HeapAlloc+20<<20 {
+					t.Errorf("%d MiB are kept", (after.HeapAlloc-before.HeapAlloc)>>20)
 				}
 				v.closes(t)
 			})
