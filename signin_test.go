@@ -1,6 +1,7 @@
 package deshi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -217,6 +218,29 @@ func TestTheAddressChanges(t *testing.T) {
 	b.must(b.SaveMCPServer(moved))
 	if s := b.states()[0]; s.How != MCPNeedsSignIn || s.SignedIn {
 		t.Errorf("after it was deleted: %+v", s)
+	}
+}
+
+// An entry that is saved as JSON is one like any other.
+func TestAnEntryIsSaved(t *testing.T) {
+	b := larder(t, nil, fake.Reply{echoes("shop", "rye")}, yes)
+	entry, _, _ := guarded(t, "shop", mcptest.Rules{})
+	moved, _, _ := guarded(t, "shop", mcptest.Rules{})
+	b.must(b.SaveMCPServer(entry))
+	b.must(b.SignIn(t.Context(), "", "shop", browser))
+	c := b.create()
+	b.must(b.SaveMCPEntry("shop", json.RawMessage(`{"url": "`+entry.URL+`", "note": 1}`)))
+	c.asks("Bake")
+	if got := c.result("c1"); !strings.HasPrefix(got, "rye\n") {
+		t.Errorf("got %q", got)
+	}
+	if s := b.states()[0]; s.How != MCPOK || !strings.Contains(string(s.Server.Entry()), `"note": 1`) {
+		t.Errorf("got %+v", s)
+	}
+	b.must(b.SaveMCPEntry("shop", json.RawMessage(`{"url": "`+moved.URL+`"}`)))
+	b.must(b.SaveMCPEntry("shop", json.RawMessage(`{"url": "`+entry.URL+`"}`)))
+	if s := b.states()[0]; s.How != MCPNeedsSignIn || s.SignedIn {
+		t.Errorf("after it was elsewhere: %+v", s)
 	}
 }
 

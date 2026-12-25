@@ -58,6 +58,10 @@ func one(t *testing.T, f format, entry string) Server {
 
 func wantServers(t *testing.T, got, want []Server) {
 	t.Helper()
+	got = slices.Clone(got)
+	for i := range got {
+		got[i].entry = nil
+	}
 	if g, w := fmt.Sprintf("%#v", got), fmt.Sprintf("%#v", want); g != w {
 		t.Errorf("got  %s\nwant %s", g, w)
 	}
@@ -206,6 +210,39 @@ func TestAnEntryIsMended(t *testing.T) {
 		`"well":{"command":"well","url":"https://a.example","headers":5}}}`
 	if got := squeezed(t, s.Path()); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// An entry can be changed as it is written, with what isn't known here.
+func TestEntryAsJSON(t *testing.T) {
+	s := newStore(t)
+	write(t, s.Path(), `{"mcpServers": {"shed": {"command": 5, "why": "<b>"}, "oven": {"command": "oven", "note": 1}}, "after": [1]}`)
+	if got := string(listed(t, s)[0].Entry()); got != "{\n  \"command\": 5,\n  \"why\": \"<b>\"\n}" {
+		t.Errorf("got %s", got)
+	}
+	if got := (Server{}).Entry(); got != nil {
+		t.Errorf("of no file: %s", got)
+	}
+	must(t, s.SaveEntry("shed", json.RawMessage(`{"command": "shed", "since": "<May>"}`)))
+	must(t, s.SaveEntry("pond", json.RawMessage(`{"url": "https://pond.example", "enabled": false}`)))
+	want := `{"mcpServers":{"shed":{"command":"shed","since":"<May>"},"oven":{"command":"oven","note":1},` +
+		`"pond":{"url":"https://pond.example","enabled":false}},"after":[1]}`
+	if got := squeezed(t, s.Path()); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	for entry, words := range map[string]string{
+		"":                          "line 1 is not JSON",
+		"{\n\"command\": oven}":     `the server "oven" can't be saved: line 2 is not JSON`,
+		`["oven"]`:                  "its entry is not a JSON object",
+		`{"command": ""}`:           "it has no command",
+		`{"command": "a"} {}`:       "line 1 is not JSON",
+		`{"url": "` + madeUp + `"}`: "has to begin with https://",
+	} {
+		wantError(t, s.SaveEntry("oven", json.RawMessage(entry)), words)
+	}
+	wantError(t, s.SaveEntry("pantry", json.RawMessage(`{"command": "a"}`)), "is taken by the program itself")
+	if got := squeezed(t, s.Path()); got != want {
+		t.Errorf("then  %s", got)
 	}
 }
 

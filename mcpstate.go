@@ -2,6 +2,7 @@ package deshi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,9 +17,9 @@ type (
 	// down: in the user's own file, mcp.json in Config.Home, or in the .mcp.json of
 	// a project. ${NAME} in it stands for a variable of the environment.
 	//
-	// All values are there as they are in the file. People type keys into Env and
-	// Headers, and into Args and URL too, so a program that shows them has to hide
-	// what may be one.
+	// All values are there as they are in the file, and Entry gives the file's own
+	// JSON. People type keys into Env and Headers, and into Args and URL too, so
+	// a program that shows them has to hide what may be one.
 	MCPServer = servers.Server
 	// MCPKind is how a server is reached.
 	MCPKind = servers.Kind
@@ -122,13 +123,28 @@ func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
 func (h *Harness) SaveMCPServer(server MCPServer) error {
 	defer h.serversChanged()
 	server.Err = nil
-	before, _ := h.ownAccount(server.Name)
-	if err := h.servers.Save(server); err != nil {
+	return h.changeServer(server.Name, func() error { return h.servers.Save(server) })
+}
+
+// SaveMCPEntry is SaveMCPServer for an entry as JSON, as it stands beside a name
+// in the file: {"command": "...", "args": [...]}. It takes the place of the whole
+// entry of that name, so what isn't in it any more is gone. MCPServer.Entry gives
+// the one that there is. One that could not be used isn't saved.
+func (h *Harness) SaveMCPEntry(name string, entry json.RawMessage) error {
+	defer h.serversChanged()
+	return h.changeServer(name, func() error { return h.servers.SaveEntry(name, entry) })
+}
+
+// changeServer forgets the sign-in to a server that has another address after the
+// change.
+func (h *Harness) changeServer(name string, change func() error) error {
+	before, _ := h.ownAccount(name)
+	if err := change(); err != nil {
 		return err
 	}
 	// If a variable of the address isn't set now, that says nothing of the sign-in.
-	if after, err := h.ownAccount(server.Name); err == nil && before != nil && before != after {
-		h.forgetSignIn(before, server.Name)
+	if after, err := h.ownAccount(name); err == nil && before != nil && before != after {
+		h.forgetSignIn(before, name)
 	}
 	return nil
 }

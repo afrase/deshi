@@ -92,6 +92,22 @@ func (s *Store) Save(server Server) error {
 	})
 }
 
+// SaveEntry puts an entry as somebody wrote it in place of the one of that name,
+// or adds it. Nothing of the old one stays. It has to be one that can be used.
+func (s *Store) SaveEntry(name string, entry json.RawMessage) error {
+	if err := s.checkName(name); err != nil {
+		return err
+	}
+	err := checkJSON(entry)
+	if err == nil {
+		err = ownFormat.read(name, s.Path(), entry).Err
+	}
+	if err != nil {
+		return fmt.Errorf("the server %q can't be saved: %w", name, err)
+	}
+	return s.change(func(entries api.Object) (api.Object, error) { return entries.With(name, entry), nil })
+}
+
 // Turn turns a server on or off. Nothing else in its entry changes, so it works
 // for one that can't be used too.
 func (s *Store) Turn(name string, on bool) error {
@@ -206,11 +222,7 @@ func parse(r io.Reader, most int64) (whole, entries api.Object, err error) {
 		return nil, nil, fmt.Errorf("it is larger than %d KB", most>>10)
 	}
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // some editors put it there
-	var valid json.RawMessage
-	if err := json.Unmarshal(data, &valid); err != nil {
-		if at, ok := errors.AsType[*json.SyntaxError](err); ok {
-			return nil, nil, fmt.Errorf("line %d is not JSON: %w", bytes.Count(data[:min(at.Offset, int64(len(data)))], []byte("\n"))+1, err)
-		}
+	if err := checkJSON(data); err != nil {
 		return nil, nil, err
 	}
 	if whole, err = api.ParseObject(data); err != nil {
@@ -227,6 +239,16 @@ func parse(r io.Reader, most int64) (whole, entries api.Object, err error) {
 		return nil, nil, fmt.Errorf("%q in it is not a JSON object", fieldAll)
 	}
 	return whole, entries, nil
+}
+
+// checkJSON says in which line something is wrong.
+func checkJSON(data []byte) error {
+	var valid json.RawMessage
+	err := json.Unmarshal(data, &valid)
+	if at, ok := errors.AsType[*json.SyntaxError](err); ok {
+		return fmt.Errorf("line %d is not JSON: %w", bytes.Count(data[:min(at.Offset, int64(len(data)))], []byte("\n"))+1, err)
+	}
+	return err
 }
 
 // misplaced says whether a file has servers where nobody looks for them: at its

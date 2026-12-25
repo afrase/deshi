@@ -4,7 +4,9 @@
 package servers
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -50,7 +52,19 @@ type Server struct {
 	// fields have what could be read, a number where a text belongs as that text.
 	Err error
 
-	filled []string // the values of variables that Fill has put in
+	filled []string        // the values of variables that Fill has put in
+	entry  json.RawMessage // what it was read from
+}
+
+// Entry is the JSON object that the server was read from, with the fields that
+// aren't known here, or nil if it is of no file. It may have keys in it, as the
+// file does.
+func (s Server) Entry() json.RawMessage {
+	var b bytes.Buffer
+	if json.Indent(&b, s.entry, "", "  ") != nil {
+		return nil
+	}
+	return b.Bytes()
 }
 
 // OAuth is what the user says of the sign-in to a Remote server. Most servers

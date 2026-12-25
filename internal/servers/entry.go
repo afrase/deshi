@@ -72,7 +72,7 @@ func (f *faults) Error() string {
 // it has to see what else there is.
 func (f format) read(name, source string, raw json.RawMessage) Server {
 	s, bad := f.parse(raw)
-	s.Name, s.Source = name, source
+	s.Name, s.Source, s.entry = name, source, raw
 	if len(bad.all) > 0 {
 		s.Err = bad
 	} else {
