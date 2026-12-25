@@ -86,6 +86,15 @@ func TestProgramEndsWithItsInput(t *testing.T) {
 	p.Stop() // and once more
 }
 
+// The system tells of more bits than a shell shows.
+func TestProgramWithANegativeExitCode(t *testing.T) {
+	p := startProgram(t, `exec perl -MPOSIX -e 'POSIX::_exit(-2)'`)
+	within(t, p.Exited(), "the program never ended")
+	if code, signal := p.Exit(); code != 254 || signal != 0 {
+		t.Errorf("exit %d, signal %d", code, signal)
+	}
+}
+
 func TestProgramTakesItsChildrenWithIt(t *testing.T) {
 	// One child has a group of its own, as npx and others make them.
 	p := startProgram(t, `set -m; sleep 60 </dev/null >/dev/null 2>&1 & echo $!; read line; exit 0`)

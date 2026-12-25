@@ -29,7 +29,7 @@ func waitExit(pid int) (exit, signal int) {
 		}
 		switch info.code {
 		case childExited:
-			return int(info.status), 0
+			return int(info.status) & 0xff, 0 // macOS gives all bits of a negative one
 		case childKilled, childDumped:
 			return 128 + int(info.status), int(info.status)
 		}
