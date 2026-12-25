@@ -29,7 +29,7 @@ func shownModels(models []Model) string {
 	for _, m := range models {
 		adaptive, _ := json.Marshal(m.Adaptive)
 		efforts, _ := json.Marshal(m.Efforts)
-		all = append(all, fmt.Sprintf("%s %d/%d %s %s", m.ID, m.Window, m.Output, adaptive, efforts))
+		all = append(all, fmt.Sprintf("%s %d/%d %s|%s", m.ID, m.Window, m.Output, adaptive, efforts))
 	}
 	return strings.Join(all, "\n")
 }
@@ -41,28 +41,28 @@ func TestComplete(t *testing.T) {
 	for name, c := range map[string]struct {
 		path, entries, want string
 	}{
-		"nested":                   {deployments, nested(`"max_input_tokens":200000,"max_output_tokens":8000`), "200000/8000 null null"},
-		"flat":                     {groups, flat(`"max_input_tokens":200000.0,"max_output_tokens":8000.0`), "200000/8000 null null"},
-		"flat without a group":     {groups, `{"model_name":"loaf","max_input_tokens":200000}`, "200000/0 null null"},
-		"strings":                  {deployments, nested(`"max_input_tokens":"200000","max_output_tokens":" 8e3 "`), "200000/8000 null null"},
-		"nulls":                    {deployments, nested(`"max_input_tokens":null,"max_output_tokens":null,"supports_reasoning":null`), "0/0 null null"},
-		"no numbers":               {deployments, nested(`"max_input_tokens":"many","max_output_tokens":[1],"supports_reasoning":{"low":1}`), "0/0 null null"},
-		"no sensible ones":         {deployments, nested(`"max_input_tokens":-200000,"max_output_tokens":1e300`), "0/0 null null"},
-		"only the output":          {deployments, nested(`"max_output_tokens":8000`), "0/8000 null null"},
-		"odd entries beside it":    {deployments, `null,7,"loaf",[],{"model_name":7},{"model_name":"loaf","model_info":"big"},` + nested(`"max_input_tokens":200000`), "200000/0 null null"},
-		"of another model":         {deployments, `{"model_name":"oven/*","model_info":{"max_input_tokens":200000,"supports_reasoning":false}}`, "0/0 null null"},
-		"the label of another":     {groups, `{"model_group":"bun","model_name":"loaf","max_input_tokens":200000}`, "0/0 null null"},
-		"several deployments":      {deployments, nested(`"max_input_tokens":200000,"max_output_tokens":4000`) + "," + nested(`"max_input_tokens":100000,"max_output_tokens":8000`) + "," + nested(`"max_input_tokens":null`), "100000/4000 null null"},
-		"tiny":                     {deployments, nested(`"max_input_tokens":100,"max_output_tokens":1`), "0/0 null null"},
-		"one of them tiny":         {deployments, nested(`"max_input_tokens":1`) + "," + nested(`"max_input_tokens":200000`), "200000/0 null null"},
-		"small":                    {deployments, nested(`"max_input_tokens":8192,"max_output_tokens":1024`), "8192/1024 null null"},
-		"a reply fills the window": {deployments, nested(`"max_input_tokens":32768,"max_output_tokens":32768`), "32768/8192 null null"},
-		"it doesn't reason":        {deployments, nested(`"supports_reasoning":false`), "0/0 false []"},
-		"it reasons":               {deployments, nested(`"supports_reasoning":true`), "0/0 null null"},
-		"only one of them does":    {deployments, nested(`"supports_reasoning":false`) + "," + nested(`"supports_reasoning":true`), "0/0 null null"},
-		"no in words":              {deployments, nested(`"supports_reasoning":"false"`), "0/0 null null"},
-		"a group doesn't reason":   {groups, flat(`"max_input_tokens":200000,"supports_reasoning":false`), "200000/0 false []"},
-		"a group nobody knows":     {groups, flat(`"max_input_tokens":null,"supports_reasoning":false`), "0/0 null null"},
+		"nested":                   {deployments, nested(`"max_input_tokens":200000,"max_output_tokens":8000`), "200000/8000 null|null"},
+		"flat":                     {groups, flat(`"max_input_tokens":200000.0,"max_output_tokens":8000.0`), "200000/8000 null|null"},
+		"flat without a group":     {groups, `{"model_name":"loaf","max_input_tokens":200000}`, "200000/0 null|null"},
+		"strings":                  {deployments, nested(`"max_input_tokens":"200000","max_output_tokens":" 8e3 "`), "200000/8000 null|null"},
+		"nulls":                    {deployments, nested(`"max_input_tokens":null,"max_output_tokens":null,"supports_reasoning":null`), "0/0 null|null"},
+		"no numbers":               {deployments, nested(`"max_input_tokens":"many","max_output_tokens":[1],"supports_reasoning":{"low":1}`), "0/0 null|null"},
+		"no sensible ones":         {deployments, nested(`"max_input_tokens":-200000,"max_output_tokens":1e300`), "0/0 null|null"},
+		"only the output":          {deployments, nested(`"max_output_tokens":8000`), "0/8000 null|null"},
+		"odd entries beside it":    {deployments, `null,7,"loaf",[],{"model_name":7},{"model_name":"loaf","model_info":"big"},` + nested(`"max_input_tokens":200000`), "200000/0 null|null"},
+		"of another model":         {deployments, `{"model_name":"oven/*","model_info":{"max_input_tokens":200000,"supports_reasoning":false}}`, "0/0 null|null"},
+		"the label of another":     {groups, `{"model_group":"bun","model_name":"loaf","max_input_tokens":200000}`, "0/0 null|null"},
+		"several deployments":      {deployments, nested(`"max_input_tokens":200000,"max_output_tokens":4000`) + "," + nested(`"max_input_tokens":100000,"max_output_tokens":8000`) + "," + nested(`"max_input_tokens":null`), "100000/4000 null|null"},
+		"tiny":                     {deployments, nested(`"max_input_tokens":100,"max_output_tokens":1`), "0/0 null|null"},
+		"one of them tiny":         {deployments, nested(`"max_input_tokens":1`) + "," + nested(`"max_input_tokens":200000`), "200000/0 null|null"},
+		"small":                    {deployments, nested(`"max_input_tokens":8192,"max_output_tokens":1024`), "8192/1024 null|null"},
+		"a reply fills the window": {deployments, nested(`"max_input_tokens":32768,"max_output_tokens":32768`), "32768/8192 null|null"},
+		"it doesn't reason":        {deployments, nested(`"supports_reasoning":false`), "0/0 false|[]"},
+		"it reasons":               {deployments, nested(`"supports_reasoning":true`), "0/0 null|null"},
+		"only one of them does":    {deployments, nested(`"supports_reasoning":false`) + "," + nested(`"supports_reasoning":true`), "0/0 null|null"},
+		"no in words":              {deployments, nested(`"supports_reasoning":"false"`), "0/0 null|null"},
+		"a group doesn't reason":   {groups, flat(`"max_input_tokens":200000,"supports_reasoning":false`), "200000/0 false|[]"},
+		"a group nobody knows":     {groups, flat(`"max_input_tokens":null,"supports_reasoning":false`), "0/0 null|null"},
 	} {
 		models := []Model{{ID: "loaf"}}
 		var asked []string
@@ -90,11 +90,11 @@ func TestCompleteOnlyAdds(t *testing.T) {
 		want, asked string
 	}{
 		{nil, "", ""},
-		{[]Model{said}, "loaf 200000/8000 true [\"low\"]", ""},
-		{[]Model{said, {ID: "bun"}}, "loaf 200000/8000 true [\"low\"]\nbun 100000/0 null null", "/v1/model/info"},
+		{[]Model{said}, "loaf 200000/8000 true|[\"low\"]", ""},
+		{[]Model{said, {ID: "bun"}}, "loaf 200000/8000 true|[\"low\"]\nbun 100000/0 null|null", "/v1/model/info"},
 		{
 			[]Model{{ID: "loaf", Window: 200_000}, {ID: "bun"}, {ID: "rye"}},
-			"loaf 200000/4000 false []\nbun 100000/0 null null\nrye 300000/0 null null", "/v1/model/info /model_group/info",
+			"loaf 200000/4000 false|[]\nbun 100000/0 null|null\nrye 300000/0 null|null", "/v1/model/info /model_group/info",
 		},
 	} {
 		var asked []string
@@ -115,7 +115,7 @@ func TestCompleteOfNothing(t *testing.T) {
 		models := []Model{{ID: "loaf", Output: 8000}}
 		var asked []string
 		gateway(&asked, map[string]string{"/v1/model/info": answer, "/model_group/info": answer}).Complete(t.Context(), http.Header{}, models)
-		if got := shownModels(models); got != "loaf 0/8000 null null" || len(asked) != 2 {
+		if got := shownModels(models); got != "loaf 0/8000 null|null" || len(asked) != 2 {
 			t.Errorf("%s: got %s after %q", answer, got, asked)
 		}
 	}
@@ -139,7 +139,7 @@ func TestCompleteEndsSoon(t *testing.T) {
 			})
 			began, models := time.Now(), []Model{{ID: "loaf"}}
 			c.Complete(t.Context(), http.Header{}, models)
-			if took := time.Since(began); took != infoWait || shownModels(models) != "loaf 0/0 null null" {
+			if took := time.Since(began); took != infoWait || shownModels(models) != "loaf 0/0 null|null" {
 				t.Errorf("%s: %s after %s", name, shownModels(models), took)
 			}
 		})
