@@ -197,7 +197,7 @@ func TestKeyStaysInside(t *testing.T) {
 			hidden(fmt.Sprintf("%v %+v", err, err))
 		}
 	}
-	if err := s.Set(t.Context(), "bakery", []byte(strings.Repeat(madeUp, 400))); err == nil || !strings.Contains(err.Error(), "too long") {
+	if err := s.Set(t.Context(), "bakery", []byte(strings.Repeat(madeUp, 4000))); err == nil || !strings.Contains(err.Error(), "too long") {
 		t.Errorf("a key that is too long: %.200v", err)
 	} else {
 		hidden(err.Error())

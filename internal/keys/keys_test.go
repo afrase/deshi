@@ -39,7 +39,7 @@ func roundTrip(t *testing.T, fresh func() *Store) {
 	t.Helper()
 	const account = `bakery https://oven.example:443`
 	wantNone(t, fresh(), account)
-	for _, key := range []string{madeUp, "00ff", "base64:", "a\nb\x00\xff", strings.Repeat("rye", 800)} {
+	for _, key := range []string{madeUp, "00ff", "base64:", "a\nb\x00\xff", strings.Repeat("rye", 6000), strings.Repeat("oat", 5000), strings.Repeat("rye", 800)} {
 		writer := fresh()
 		mustSet(t, writer, account, key)
 		wantKey(t, writer, account, key)

@@ -37,13 +37,16 @@ type Store struct {
 	service string            // what the items are kept under
 	turn    chan struct{}     // holds a token while a call runs
 	known   map[string][]byte // by account
+	// unkept has the accounts whose known key the system could not keep, and
+	// what it had at that time as far as is known, or nil for nothing.
+	unkept map[string][]byte
 }
 
 // New gives the store with this program's keys.
 func New() *Store { return open("deshi") }
 
 func open(service string) *Store {
-	return &Store{service: service, turn: make(chan struct{}, 1), known: map[string][]byte{}}
+	return &Store{service: service, turn: make(chan struct{}, 1), known: map[string][]byte{}, unkept: map[string][]byte{}}
 }
 
 // Get reads the key of an account, or gives ErrNotFound.
@@ -65,7 +68,7 @@ func (s *Store) Get(ctx context.Context, account string) (key []byte, err error)
 // Set keeps a key for an account, in place of the one before.
 func (s *Store) Set(ctx context.Context, account string, key []byte) error {
 	return s.call(ctx, func(ctx context.Context) error {
-		delete(s.known, account)
+		s.drop(account)
 		if err := set(ctx, s.service, account, key); err != nil {
 			return err
 		}
@@ -77,12 +80,18 @@ func (s *Store) Set(ctx context.Context, account string, key []byte) error {
 // Delete removes the key of an account. That there is none is no error.
 func (s *Store) Delete(ctx context.Context, account string) error {
 	return s.call(ctx, func(ctx context.Context) error {
-		delete(s.known, account)
+		s.drop(account)
 		if err := remove(ctx, s.service, account); !errors.Is(err, ErrNotFound) {
 			return err
 		}
 		return nil
 	})
+}
+
+// drop is for a caller whose turn it is.
+func (s *Store) drop(account string) {
+	delete(s.known, account)
+	delete(s.unkept, account)
 }
 
 // call does one thing at a time with the system's store, so that ten chats

@@ -34,6 +34,8 @@ var (
 // not plain ASCII as hex, and a plain key can look like hex too.
 const encoded = "base64:"
 
+func encode(key []byte) string { return encoded + base64.StdEncoding.EncodeToString(key) }
+
 // maxLine is the longest line the tool reads, its newline included. It
 // would run the rest of a longer one as another command.
 const maxLine = 4095
@@ -45,44 +47,62 @@ func systemGet(ctx context.Context, service, account string) ([]byte, error) {
 	return find(ctx, service, account)
 }
 
-func find(ctx context.Context, service, account string) ([]byte, error) {
-	out, err := security(ctx, nil, "find-generic-password", "-s", service, "-a", account, "-w")
-	if err != nil {
-		return nil, err
-	}
-	text, ok := strings.CutPrefix(strings.TrimSuffix(string(out), "\n"), encoded)
-	key, err := base64.StdEncoding.DecodeString(text)
-	if !ok || err != nil {
-		return nil, errors.New("the keychain has something else in the key's place: set the key again")
-	}
-	return key, nil
-}
-
 // systemSet reads the key back, because the tool can fail and still exit 0.
 func systemSet(ctx context.Context, service, account string, key []byte) error {
 	if err := usable(ctx); err != nil {
 		return err
 	}
-	line, err := commandLine("add-generic-password", "-U", "-s", service, "-a", account,
-		"-l", service+": "+account, "-w", encoded+base64.StdEncoding.EncodeToString(key))
+	fits, err := room(service, account)
 	if err != nil {
 		return err
 	}
-	if _, err := security(ctx, line, "-i"); err != nil {
+	if len(key) > fits {
+		return setParts(ctx, service, account, key)
+	}
+	if err := setOne(ctx, service, account, encode(key)); err != nil {
 		return err
 	}
-	kept, err := find(ctx, service, account)
+	if err := kept(ctx, service, account, key); err != nil {
+		return err
+	}
+	dropParts(ctx, service, account, "")
+	return nil
+}
+
+func kept(ctx context.Context, service, account string, key []byte) error {
+	found, err := find(ctx, service, account)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
-	if !bytes.Equal(kept, key) {
+	if !bytes.Equal(found, key) {
 		return errors.New("the keychain did not keep the key")
 	}
 	return nil
 }
 
+func setOne(ctx context.Context, service, account, value string) error {
+	line, err := setLine(service, account, value)
+	if err != nil {
+		return err
+	}
+	_, err = security(ctx, line, "-i")
+	return err
+}
+
+func setLine(service, account, value string) ([]byte, error) {
+	return commandLine("add-generic-password", "-U", "-s", service, "-a", account, "-l", service+": "+account, "-w", value)
+}
+
 // systemRemove works on a locked keychain too.
 func systemRemove(ctx context.Context, service, account string) error {
+	err := removeOne(ctx, service, account)
+	if err == nil || errors.Is(err, ErrNotFound) {
+		dropParts(ctx, service, account, "")
+	}
+	return err
+}
+
+func removeOne(ctx context.Context, service, account string) error {
 	_, err := security(ctx, nil, "delete-generic-password", "-s", service, "-a", account)
 	return err
 }
