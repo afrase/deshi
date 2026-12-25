@@ -20,7 +20,7 @@ type attempt struct {
 	options log.Options
 	logged  log.Options  // as the log has them, without Refused
 	before  *log.Options // to go back to if a guess was wrong; nil: none was made
-	guessed bool         // a guess was wrong, so there are no more of them
+	guessed bool         // a guess was wrong, so there are no more of them for this chat
 	forget  *log.Shrink  // the model's own thinking is left out too; nil: it isn't
 	begun   bool         // the server has begun to answer with these options, so it takes them
 }
@@ -149,12 +149,21 @@ func names(failure *log.Error, model string, words ...string) bool {
 // or nil. Half of it is without the thinking too.
 func (a *attempt) shrink(half *log.Shrink) *log.Shrink { return cmp.Or(half, a.forget) }
 
-// halve is view.Halve for the chat as it was refused.
+// halve is view.Halve for the chat as it was refused. The size and a field may
+// both be wrong, so what was no help before the halving is tried once more.
 func (a *attempt) halve(records []log.Record) ([]log.Drop, bool) {
 	if a.forget != nil {
 		records = with(records, *a.forget)
 	}
+	a.guessed = false
 	return view.Halve(records)
+}
+
+// compacted is for a chat that was made shorter in between: of what was left
+// out only what a server has named still is.
+func (a *attempt) compacted() {
+	a.goBack()
+	a.guessed, a.forget = false, nil
 }
 
 // mayBeAField says whether a failure that no more tries will mend may be about

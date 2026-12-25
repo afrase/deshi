@@ -207,7 +207,7 @@ func TestThinkingThatIsOnlyCarried(t *testing.T) {
 // A chat that is long for the silent model it moves to, behind a gateway that
 // refuses a field, the size, or both.
 func TestAFieldAndTheSize(t *testing.T) {
-	const thinking = "thinking is not supported"
+	const thinking, bad = "thinking is not supported", "Bad request"
 	for name, c := range map[string]struct {
 		window int64
 		says   func(what string, large bool) (int, string)
@@ -228,6 +228,39 @@ func TestAFieldAndTheSize(t *testing.T) {
 			},
 			"TE 413 | TE half 400 | E half ok", "TE 413 | TE half 400 | E half ok", "options shrink",
 		},
+		"both in the same words": {
+			0, func(what string, large bool) (int, string) {
+				if large {
+					return 400, bad
+				}
+				return refuses(400, bad, "T")(what, 0)
+			},
+			"TE 400 | E 400 | 400 | TE half 400 | E half ok", "TE 400 | E 400 | 400 | TE half 400 | E half ok", "options shrink",
+		},
+		"the same for both fields": {
+			0, func(what string, large bool) (int, string) {
+				if large {
+					return 400, bad
+				}
+				return refuses(400, bad, "TE")(what, 0)
+			},
+			"TE 400 | E 400 | 400 | TE half 400 | E half 400 | half ok",
+			"TE 400 | E 400 | 400 | TE half 400 | E half 400 | half ok", "options shrink",
+		},
+		"half is too much as well": {
+			0, func(what string, large bool) (int, string) {
+				switch {
+				case large:
+					return 413, "too large"
+				case strings.Contains(what, "half"):
+					return 400, bad
+				default:
+					return refuses(400, bad, "T")(what, 0)
+				}
+			},
+			"TE 413 | TE half 400 | E half 400 | half 400 | TE anew 400 | E anew ok",
+			"TE 413 | TE half 400 | E half 400 | half 400", "compact options",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b, g := gated(t)
@@ -244,7 +277,7 @@ func TestAFieldAndTheSize(t *testing.T) {
 			says := func(what string, size int) (int, string) { return c.says(what, size > most) }
 
 			g.set(says)
-			if answer, err := chat.Ask(t.Context(), question); err != nil || answer.Text != "Yes." {
+			if answer, err := chat.Ask(t.Context(), question); (answer.Text == "Yes.") != strings.HasSuffix(c.asked, "ok") {
 				t.Errorf("got %+v, %v", answer, err)
 			}
 			if got := g.requests(); got != c.asked {

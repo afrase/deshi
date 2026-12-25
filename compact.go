@@ -244,7 +244,8 @@ func (s *Session) compacted(how string, reply log.Reply) {
 		s.halt(log.EndFailed, notWritten(err))
 		return
 	}
-	t.summary, t.trial, t.forget, t.full = nil, nil, nil, false
+	t.compacted()
+	t.summary, t.trial, t.full = nil, nil, false
 	if c.By == log.CompactByUser || t.end != nil {
 		s.halt(log.EndDone, nil)
 		return
