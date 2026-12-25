@@ -53,9 +53,9 @@ type Config struct {
 	// picture as it is.
 	Fit func(Image) (Image, error)
 	// Catalog is the address of a public list of models, as ModelsDev. It says what
-	// servers leave out of theirs. Refresh fetches it at most once a day. The request
-	// says nothing of the user or the models, and it is never part of a turn. "" is for
-	// no list: nothing is fetched, and a copy that is there isn't used.
+	// servers leave out of theirs. Refresh fetches it if the copy is over a day old. The
+	// request says nothing of the user or the models, and it is never part of a turn. ""
+	// is for no list: nothing is fetched, and a copy that is there isn't used.
 	Catalog string
 }
 

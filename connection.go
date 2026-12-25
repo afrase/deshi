@@ -109,8 +109,10 @@ func (h *Harness) models(c Connection) ([]Model, error) {
 // than a quarter of the window. If nothing comes of it the list stands as it is.
 //
 // With Config.Catalog the public list is fetched beside it, if the copy is over a
-// day old. Refresh waits a few seconds for that at most and never fails for it. If
-// it takes longer it still goes on, and Models has what comes of it.
+// day old, and not again for some minutes if that fails. Refresh never fails for it,
+// and waits for it only if there is no copy at all, a few seconds at most. If it
+// takes longer it still goes on, and Models has what comes of it. WaitForCatalog is
+// for a program that ends before that.
 func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, error) {
 	c, err := h.connections.Get(connection)
 	if err != nil {
@@ -122,9 +124,6 @@ func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, erro
 	}
 	settle := h.fetchCatalog(ctx)
 	listed, err := conn.List(ctx)
-	if e, ok := errors.AsType[*api.Error](err); ok && e.Kind == api.NotFound {
-		settle() // the user types the ids then, and a program may end now
-	}
 	if err != nil {
 		return nil, public(err)
 	}

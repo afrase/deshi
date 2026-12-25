@@ -1,11 +1,13 @@
 package deshi
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -178,7 +180,7 @@ func TestManyRefreshesFetchOnce(t *testing.T) {
 	list := newLibrary(t)
 	b := newBakery(t, list.use)
 	b.forgets()
-	waits, before := list.hold(), list.asked.Load()
+	waits, before, seen := list.hold(), list.asked.Load(), len(b.server.Requests())
 	b.time.stop()
 	var all sync.WaitGroup
 	for range 8 {
@@ -188,10 +190,10 @@ func TestManyRefreshesFetchOnce(t *testing.T) {
 			}
 		})
 	}
-	// Each waits for it then, as the first Refresh did.
-	for end := time.Now().Add(20 * time.Second); len(b.time.asked()) < 9; time.Sleep(time.Millisecond) {
+	// The public list is asked for before the server is.
+	for end := time.Now().Add(20 * time.Second); len(b.server.Requests()) < seen+8; time.Sleep(time.Millisecond) {
 		if time.Now().After(end) {
-			t.Fatal("not all of them wait")
+			t.Fatal("not all of them have asked the server")
 		}
 	}
 	if _, err := b.Models("work"); err != nil {
@@ -203,6 +205,71 @@ func TestManyRefreshesFetchOnce(t *testing.T) {
 		t.Errorf("it was fetched %d times", n)
 	}
 	b.time.run()
+}
+
+// refreshes is a Refresh that nothing may hold up, on a clock that stands.
+func (b *bakery) refreshes() {
+	b.t.Helper()
+	b.time.stop()
+	defer b.time.run()
+	ctx, cancel := context.WithTimeout(b.t.Context(), 5*time.Second)
+	defer cancel()
+	_, err := b.Refresh(ctx, "work")
+	b.must(err)
+	b.must(ctx.Err())
+}
+
+// All together wait for one request no longer than one would, and nobody does if there
+// is an old copy.
+func TestNobodyWaitsForThePublicListAgain(t *testing.T) {
+	list := newLibrary(t)
+	b := newBakery(t, list.use)
+	b.forgets()
+	list.hold()
+	if _, err := b.Refresh(t.Context(), "work"); err != nil { // its wait is over at once
+		t.Fatal(err)
+	}
+	b.refreshes()
+
+	list.waits.Store(nil)
+	b = newBakery(t, list.use)
+	b.must(b.WaitForCatalog(t.Context()))
+	files, err := filepath.Glob(filepath.Join(b.config.Home, "catalog-*.json"))
+	b.must(err)
+	data, err := os.ReadFile(files[0])
+	b.must(err)
+	b.must(os.WriteFile(files[0], regexp.MustCompile(`"asked":"\d+`).ReplaceAll(data, []byte(`"asked":"2020`)), 0o600))
+	waits, before := list.hold(), list.asked.Load()
+	b.refreshes()
+	close(waits)
+	b.must(b.WaitForCatalog(t.Context()))
+	if n := list.asked.Load() - before; n != 1 {
+		t.Errorf("the old one was asked for again %d times", n)
+	}
+}
+
+// If it fails nobody tries again for a while.
+func TestAPublicListThatFails(t *testing.T) {
+	list := newLibrary(t)
+	list.text = "<html>"
+	b := newBakery(t, list.use)
+	for range 3 {
+		if _, err := b.Refresh(t.Context(), "work"); err != nil {
+			t.Error(err)
+		}
+		if err := b.WaitForCatalog(t.Context()); err == nil {
+			t.Error("nobody is told that it failed")
+		}
+	}
+	if n := list.asked.Load(); n != 1 {
+		t.Errorf("it was asked for %d times", n)
+	}
+	b.fetching.failed = b.fetching.failed.Add(-catalogPause)
+	b.refreshes()
+	b.fetched()
+	if n := list.asked.Load(); n != 2 {
+		t.Errorf("later it was asked for %d times", n)
+	}
 }
 
 // The server's list is there and the public one takes its time. Refresh doesn't
