@@ -101,6 +101,7 @@ func (*web) words() string { return "" }
 // stay follows a redirect only to the same server and with the same method. A
 // request has the user's keys in its headers and may have anything in its body.
 func stay(req *http.Request, via []*http.Request) error {
+	req.Header.Del("Referer") // it may have a key in it, and a log would show it
 	first := via[0]
 	err := error(nil)
 	switch {

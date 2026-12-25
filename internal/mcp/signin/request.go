@@ -79,6 +79,7 @@ func (a *agent) safe(address string) error {
 // follow lets only a request for metadata be redirected. The others have a code
 // or a token in them.
 func (a *agent) follow(req *http.Request, via []*http.Request) error {
+	req.Header.Del("Referer") // the address before may have a key in it
 	if via[0].Method != http.MethodGet {
 		return http.ErrUseLastResponse
 	}

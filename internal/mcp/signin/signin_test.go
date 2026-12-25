@@ -347,3 +347,29 @@ func TestTheDoor(t *testing.T) {
 		t.Errorf("it was asked for %q", b.journal.Lines())
 	}
 }
+
+// A host that sends a request for metadata elsewhere doesn't take along where it
+// came from: there may be a key in the server's address.
+func TestARedirectTellsNoAddress(t *testing.T) {
+	came := make(chan http.Header, 10)
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		came <- r.Header.Clone()
+		http.NotFound(w, r)
+	}))
+	defer other.Close()
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/login", http.StatusFound)
+	}))
+	defer host.Close()
+	b := newBakery(t, mcptest.Rules{})
+	b.url = host.URL + "/mcp?key=" + mcptest.Crumb
+	b.fails(b.program(nil), opens, "it offers no sign-in")
+	if len(came) == 0 {
+		t.Error("nobody was sent on")
+	}
+	for range len(came) {
+		if h := <-came; strings.Contains(fmt.Sprint(h), mcptest.Crumb) || h.Get("Referer") != "" {
+			t.Errorf("the other one got %v", h)
+		}
+	}
+}
