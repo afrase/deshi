@@ -2,7 +2,6 @@ package shell
 
 import (
 	"bufio"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -71,7 +70,7 @@ func within(t *testing.T, done <-chan struct{}, what string) {
 
 func TestProgramEndsWithItsInput(t *testing.T) {
 	p := startProgram(t, `read line; echo "$LOAF $line"; cat; exit 4`)
-	if _, err := io.WriteString(p.in, "bread\n"); err != nil {
+	if _, err := p.in.WriteString("bread\n"); err != nil {
 		t.Fatal(err)
 	}
 	if got := p.line(t); got != "rye bread" {
@@ -97,7 +96,7 @@ func TestProgramTakesItsChildrenWithIt(t *testing.T) {
 	if err := unix.Kill(child, 0); err != nil {
 		t.Fatal("the child never ran:", err)
 	}
-	_, _ = io.WriteString(p.in, "go\n")
+	_, _ = p.in.WriteString("go\n")
 	within(t, p.Gone(), "the program never ended")
 	if q, ok := readProcess(child); ok && q.live {
 		t.Error("its child lives on")
