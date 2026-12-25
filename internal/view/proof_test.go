@@ -18,6 +18,9 @@ func TestProven(t *testing.T) {
 	cutText.Text = "Ye"
 	summary := log.Compact{Request: 7, By: log.CompactByUser, Text: "So far"}
 
+	higher, thinking := baker, baker
+	higher.Effort, thinking.Adaptive = "high", true
+
 	effort, all := Proof{Effort: true}, Proof{Effort: true, Thinking: true, Carries: true}
 	thought := Proof{Effort: true, Carries: true}
 	for name, c := range map[string]struct {
@@ -38,7 +41,11 @@ func TestProven(t *testing.T) {
 		"a compaction":                 {[]log.Body{say("Bake"), answer("Yes"), summary}, effort},
 		"one with thinking in it":      {[]log.Body{say("Bake"), thinks, summary}, Proof{Effort: true, Thinking: true}},
 		"a plain one":                  {[]log.Body{say("Bake"), log.Compact{How: log.CompactPlain}}, Proof{}},
-		"picked again":                 {[]log.Body{say("Bake"), thinks, say("Thanks"), thinks, baker}, Proof{Carries: true}},
+		"picked again":                 {[]log.Body{say("Bake"), thinks, say("Thanks"), thinks, baker}, Proof{Thinking: true, Carries: true}},
+		"another effort":               {[]log.Body{say("Bake"), thinks, say("Thanks"), thinks, higher}, Proof{Thinking: true, Carries: true}},
+		"asked to think from then on":  {[]log.Body{say("Bake"), thinks, say("Thanks"), thinks, thinking}, Proof{Carries: true}},
+		"and then another effort":      {[]log.Body{say("Bake"), thinks, say("Thanks"), thinks, thinking, higher}, Proof{Carries: true}},
+		"another model and back":       {[]log.Body{say("Bake"), thinks, say("Thanks"), thinks, gardener, baker}, Proof{Carries: true}},
 		"and answered then":            {[]log.Body{say("Bake"), thinks, baker, say("Thanks"), answer("Bye")}, all},
 		"another model's":              {[]log.Body{say("Bake"), elsewhere, say("Thanks"), answer("Bye")}, effort},
 		"another model":                {[]log.Body{say("Bake"), thinks, say("Thanks"), thinks, gardener}, Proof{}},

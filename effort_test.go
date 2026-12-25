@@ -207,3 +207,27 @@ func TestAskWithoutAnEffort(t *testing.T) {
 		})
 	}
 }
+
+// Another effort says nothing against thinking that the server has taken back
+// before. If it is refused, the chat goes on thinking.
+func TestAnotherEffortKeepsTheThinking(t *testing.T) {
+	thinks := fake.Reply{fake.Thinking("Hm"), fake.Text("Baked.")}
+	b, g := gated(t, thinks, thinks, thinks, thinks)
+	c := b.createSilent("high")
+	c.say("Bake")
+	c.ends(1)
+	c.say("Bake more")
+	c.ends(2)
+	b.must(c.SetOptions(t.Context(), Options{Connection: "work", Model: "loaf", Effort: "max"}))
+	g.set(refuses(400, "Bad request", "E"))
+	c.say("Slice it")
+	c.ends(3)
+	c.say("Wrap it")
+	c.ends(4)
+	if got, want := g.requests(), "TEs 400 | 2 x Ts ok"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if n := count[Shrunk](c.closeAndCompare(), nil); n != 0 {
+		t.Error("the thinking was taken out")
+	}
+}

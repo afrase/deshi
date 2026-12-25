@@ -7,7 +7,7 @@ import (
 	"github.com/afrase/deshi/internal/log"
 )
 
-// Proof is what the server has shown since the model was picked last.
+// Proof is what the server has shown of the options that were picked last.
 type Proof struct {
 	Effort   bool // it answered a request, so it takes the effort
 	Thinking bool // it answered one that had the model's own thinking in it
@@ -18,15 +18,15 @@ type Proof struct {
 //
 // The first answer proves nothing about thinking. A gateway that translates
 // may give thinking without a signature, and refuse it when it comes back.
+//
+// Another effort has to be proven anew, but what was shown of thinking stays.
 func Proven(records []log.Record) Proof {
-	last, _, _ := picked(records)
+	effort, thinking := since(records)
 	by := pickedBy(records)
 	var p Proof
 	answered := func(n int64) {
-		if n > last.N {
-			p.Effort = true
-			p.Thinking = p.Thinking || p.Carries
-		}
+		p.Effort = p.Effort || n > effort
+		p.Thinking = p.Thinking || n > thinking && p.Carries
 	}
 	for _, r := range Path(records) {
 		switch b := r.Body.(type) {
@@ -48,6 +48,22 @@ func Proven(records []log.Record) Proof {
 		}
 	}
 	return p
+}
+
+// since gives the records after which an answer counts: for the effort the last
+// options, for thinking the last that changed the model or whether it is asked
+// to think.
+func since(records []log.Record) (effort, thinking int64) {
+	var was log.Options
+	for _, r := range records {
+		if o, ok := r.Body.(log.Options); ok {
+			if thinking == 0 || o.API != was.API || o.URL != was.URL || o.Model != was.Model || o.Adaptive != was.Adaptive {
+				thinking = r.N
+			}
+			effort, was = r.N, o
+		}
+	}
+	return effort, thinking
 }
 
 // leftOut says that a reply is never sent back. No server takes an empty
