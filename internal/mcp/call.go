@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -213,10 +215,42 @@ func resultOf(answer *sdk.CallToolResult) Result {
 		}
 	}
 	result.Text = strings.Join(texts, "\n")
-	if strings.TrimSpace(result.Text) == "" && answer.StructuredContent != nil {
-		result.Text = string(encode(answer.StructuredContent))
+	switch data := answer.StructuredContent; {
+	case data == nil:
+	case strings.TrimSpace(result.Text) == "":
+		result.Text = string(encode(data))
+	case !repeats(texts, data):
+		// A server should give the same as text. One that gives a summary there has
+		// the rest only here.
+		result.Text += "\n" + string(encode(data))
 	}
 	return result
+}
+
+// repeats says whether texts have all that is in data. Some libraries wrap what
+// a tool gives into an object with the one field result, and make a text of each
+// item of a list.
+func repeats(texts []string, data any) bool {
+	same := func(text string, data any) bool {
+		if one, ok := data.(string); ok && one == text {
+			return true
+		}
+		var read any
+		d := json.NewDecoder(strings.NewReader(text))
+		d.UseNumber() // as the SDK has read data
+		return d.Decode(&read) == nil && !d.More() && reflect.DeepEqual(read, data)
+	}
+	if slices.ContainsFunc(texts, func(text string) bool { return same(text, data) }) || same(strings.Join(texts, "\n"), data) {
+		return true
+	}
+	switch data := data.(type) {
+	case map[string]any:
+		inner, ok := data["result"]
+		return len(data) == 0 || ok && len(data) == 1 && repeats(texts, inner)
+	case []any:
+		return slices.EqualFunc(texts, data, same)
+	}
+	return false
 }
 
 // linkText names a file that the server has, for whoever can get it.

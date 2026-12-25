@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/sys/unix"
 
 	"github.com/afrase/deshi/internal/mcp/mcptest"
@@ -247,6 +248,45 @@ func TestResults(t *testing.T) {
 		}
 		if n := v.journal.Count("call " + tool); n != 1 {
 			t.Errorf("%s came %d times", tool, n)
+		}
+	}
+}
+
+// What a server gives as data comes too, unless the text says the same.
+func TestStructuredContent(t *testing.T) {
+	const rows = `{"rows":["tulip",9007199254740993]}`
+	for _, c := range []struct {
+		data  string
+		texts []string
+		want  string
+	}{
+		{rows, []string{"Found 2 rows."}, "Found 2 rows.\n" + rows},
+		{rows, []string{`{ "rows": ["tulip", 9007199254740993] }`}, `{ "rows": ["tulip", 9007199254740993] }`},
+		{rows, []string{"Found:", rows}, "Found:\n" + rows},
+		{`{"rows":2}`, []string{`{"rows":2} or so`}, `{"rows":2} or so` + "\n" + `{"rows":2}`},
+		{`{"result":"a loaf"}`, []string{"a loaf"}, "a loaf"},
+		{`{"result":"a\nb"}`, []string{"a", "b"}, "a\nb"},
+		{`{"result":3}`, []string{"3"}, "3"},
+		{`{"result":["a",{"b":1}]}`, []string{"a", `{"b": 1}`}, "a\n{\"b\": 1}"},
+		{`{"result":["a","c"]}`, []string{"a", "b"}, "a\nb\n" + `{"result":["a","c"]}`},
+		{`{"result":"a loaf","weight":2}`, []string{"a loaf"}, "a loaf\n" + `{"result":"a loaf","weight":2}`},
+		{`{}`, []string{"done"}, "done"},
+		{rows, []string{" "}, rows},
+	} {
+		var content []map[string]string
+		for _, text := range c.texts {
+			content = append(content, map[string]string{"type": "text", "text": text})
+		}
+		raw, err := json.Marshal(map[string]any{"content": content, "structuredContent": json.RawMessage(c.data)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var answer sdk.CallToolResult
+		if err := json.Unmarshal(raw, &answer); err != nil {
+			t.Fatal(err)
+		}
+		if got := resultOf(&answer).Text; got != c.want {
+			t.Errorf("%s beside %q gives\n%s", c.data, c.texts, got)
 		}
 	}
 }
