@@ -14,26 +14,29 @@ import (
 	"github.com/afrase/deshi"
 )
 
-// mcpServers lists the MCP servers for a chat in the current folder, or checks
-// them.
+// mcpServers lists the MCP servers for a chat in the current folder, checks
+// them, or has the user sign in or out.
 func mcpServers(ctx context.Context, args []string, std streams) (err error) {
 	what := ""
 	if len(args) > 0 {
 		what, args = args[0], args[1:]
 	}
 	switch what {
-	case "list", "check":
+	case "list", "check", "login", "logout":
 	case "-h", "-help", "--help":
 		return flag.ErrHelp
 	default:
-		return wrong("after mcp comes list or check")
+		return wrong("after mcp comes list, check, login or logout")
 	}
 	var names []string
-	if what == "check" && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+	if what != "list" && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		names, args = args[:1], args[1:]
 	}
 	if err := parse(flag.NewFlagSet("deshi mcp "+what, flag.ContinueOnError), args); err != nil {
 		return err
+	}
+	if len(names) == 0 && (what == "login" || what == "logout") {
+		return wrong("after mcp " + what + " comes the name of a server")
 	}
 	folder, err := os.Getwd()
 	if err != nil {
@@ -48,10 +51,20 @@ func mcpServers(ctx context.Context, args []string, std streams) (err error) {
 		defer cancel()
 		err = errors.Join(err, harness.Close(within))
 	}()
-	if what == "list" {
+	switch what {
+	case "list":
 		return listServers(harness, folder, std)
+	case "login":
+		return signIn(ctx, harness, folder, names[0], std)
+	case "logout":
+		if err := harness.SignOut(ctx, folder, names[0]); err != nil {
+			return err
+		}
+		say(std.err, "You are signed out of "+names[0]+".")
+		return nil
+	default:
+		return checkServers(ctx, harness, folder, names, std)
 	}
-	return checkServers(ctx, harness, folder, names, std)
 }
 
 func listServers(harness *deshi.Harness, folder string, std streams) error {

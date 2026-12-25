@@ -100,12 +100,24 @@ A project's servers are in the nearest `.mcp.json` from the chat's folder up to 
 ```sh
 deshi mcp list             # what a chat in this folder can use; starts nothing
 deshi mcp check [NAME]     # starts them, and says how many tools each has or what is wrong
+deshi mcp login NAME       # signs you in to a server that wants it, in the browser
+deshi mcp logout NAME      # forgets that, and tells the server
 ```
 
 - A server starts when the model first looks at it or calls it. Each chat has its own. It ends when the chat is closed, when its entry changes, and 30 minutes after its last use. The model is told when what the server held for it is gone.
 - The model hears of a server's tools with the next message once a chat or `deshi mcp check` has reached it, and until then only of its name.
 - A change of the files counts from the next message on, in chats that are open too.
-- A server that wants a sign-in in the browser can't be used yet: the call and the check say so.
+- A server that wants a sign-in says so in the call and in the check. No browser opens by itself. After `deshi mcp login` it works with the next call, in chats that are open too.
+- A sign-in is kept in the system's key store, for the address that the server has now: with another address you sign in again. It is renewed by itself. Without a key store it can't be kept, so it ends with the command.
+- A header `Authorization` in a server's entry comes before a sign-in, and there is none for that server then.
+
+Most servers need nothing in the file for a sign-in. For one that registers no programs by itself, register one there with `http://localhost:8765/callback` as the address to come back to, and put it into the entry. The names are those that other agents use:
+
+```json
+"mill": {"url": "https://mill.example/mcp", "oauth": {"clientId": "CLIENT", "clientSecret": "${MILL_SECRET}", "callbackPort": 8765}}
+```
+
+`"scopes"`, with spaces between them, names what to ask for in place of what the server says, and `"authServerMetadataUrl"` where its authorization server describes itself.
 
 ## As a library
 
@@ -131,7 +143,7 @@ chat.Serve(shelf{}) // it has the methods Name, Tools and Call
 
 A note with the next message names the servers and their tools, and later ones tell only what has changed, so servers may come, change and go in the middle of a chat. The model calls them all with the one tool `mcp`, which also lists a server's tools and explains one. A call has a `deshi.CommandStarted` with the server and the tool, and a `deshi.CommandResult`. A mere look at what there is has only the result. All of a result is in the chat's folder, and `Config.Fit` makes its pictures small enough for a server. A call is never made twice, and it ends at once with `chat.Stop`. A tool with `Asks` puts a question to the user, and a `chat.Steer` takes that back.
 
-The user's MCP servers are there without any of that. `harness.MCPServers` lists those for a folder with their state, `SaveMCPServer`, `DeleteMCPServer` and `TurnMCPServer` change the user's file, and `CheckMCPServers` reaches them and says what is wrong. A `deshi.MCPServer` has its values as they are in the file, keys included, so hide them where you show them. `Config.ProjectServers` says whether the `.mcp.json` of a folder counts: without it, always. A server that you serve comes before one of the user's with the same name, and `Config.ServerNames` keeps your names from being saved for others.
+The user's MCP servers are there without any of that. `harness.MCPServers` lists those for a folder with their state, `SaveMCPServer`, `DeleteMCPServer` and `TurnMCPServer` change the user's file, and `CheckMCPServers` reaches them and says what is wrong. If that is a `*deshi.SignInError`, `harness.SignIn` has the user sign in: it gives your function the address to open in the browser and returns when the user is done, and `SignOut` takes that back. Pass the address on as it is and never through a shell. A `deshi.MCPServer` has its values as they are in the file, keys included, so hide them where you show them. `Config.ProjectServers` says whether the `.mcp.json` of a folder counts: without it, always. A server that you serve comes before one of the user's with the same name, and `Config.ServerNames` keeps your names from being saved for others.
 
 `Config.System` adds what the program has to say to the system prompt of each new chat. `Config.Prompt` replaces the prompt itself: `deshi.DefaultPrompt()` gives the text to show and to change, with `{folder}`, `{system}` and `{date}` where a chat's own facts go. A chat keeps the text it began with. On the command line `deshi prompt` prints the text and `--prompt FILE` uses another.
 

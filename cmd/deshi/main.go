@@ -50,6 +50,13 @@ of the MCP servers that you give it.
       Starts them, or the one of that name, and prints for each how many tools
       it has or what is wrong. Chats know the tools from then on.
 
+  deshi mcp login NAME
+      Signs you in to a server that wants it, in the browser. The browser has to
+      be on this machine. What comes of it is kept in the system's key store.
+
+  deshi mcp logout NAME
+      Forgets that, and tells the server.
+
   deshi -p PROMPT --model CONNECTION/MODEL [--effort EFFORT] [--folder DIR]
         [--prompt FILE] [--resume ID] [--json]
       Works on PROMPT in the folder DIR, or in the current one, and prints the
