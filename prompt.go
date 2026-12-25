@@ -61,9 +61,10 @@ Text in <note> tags was added by the program that runs you, not typed by the use
 		folder, system, runtime.GOARCH, now.Format(time.DateOnly))
 }
 
-func tool() log.Tool {
-	return log.Tool{
-		Name: "bash",
+// tools are those of a new chat. Each chat keeps the ones it began with.
+func tools() []log.Tool {
+	return []log.Tool{{
+		Name: log.Bash,
 		Description: "Runs a command with bash in the chat's folder and returns stdout, stderr and the exit code. " +
 			"Every call is a new shell with no input and no terminal. " +
 			"After `wait` seconds the command goes on in the background and you get a note when it ends. " +
@@ -71,7 +72,7 @@ func tool() log.Tool {
 		Schema: json.RawMessage(`{"type":"object",` +
 			`"properties":{"command":{"type":"string"},"wait":{"type":"integer","description":"Seconds. Default 120."}},` +
 			`"required":["command"],"additionalProperties":false}`),
-	}
+	}}
 }
 
 // share is how much of the model's window one thing may fill, in bytes: a

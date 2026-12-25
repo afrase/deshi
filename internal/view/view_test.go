@@ -238,18 +238,20 @@ func TestBuild(t *testing.T) {
 }
 
 func TestBuildNamesTheChat(t *testing.T) {
-	first := log.Session{ID: "b", System: "You bake.", Tool: log.Tool{Name: "bash"}}
+	first := log.Session{ID: "b", System: "You bake.", Tools: []log.Tool{{Name: "bash"}, {Name: "mcp"}}}
 	req, err := Build([]log.Record{{N: 1, Body: first}, {N: 2, Body: say("Bake")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.CacheKey != "b" || req.System != first.System || req.Tool.Name != "bash" {
+	if req.CacheKey != "b" || req.System != first.System || !reflect.DeepEqual(req.Tools, first.Tools) {
 		t.Errorf("got %+v", req)
 	}
+	// A chat of the first format has one tool.
+	first.Tool, first.Tools = log.Tool{Name: "sh"}, nil
 	first.First = &log.First{ID: "a"}
 	req, err = Build([]log.Record{{N: 1, Body: first}, {N: 2, Body: say("Bake")}})
-	if err != nil || req.CacheKey != "a" {
-		t.Errorf("a fork has the cache key %q, %v", req.CacheKey, err)
+	if err != nil || req.CacheKey != "a" || len(req.Tools) != 1 || req.Tools[0].Name != "sh" {
+		t.Errorf("a fork of an old chat gives %+v, %v", req, err)
 	}
 }
 

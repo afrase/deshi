@@ -29,7 +29,7 @@ type chat struct {
 
 func begin(t *testing.T, a *Adapter) *chat {
 	t.Helper()
-	l, _, err := log.Create(t.TempDir(), log.Session{V: 1, ID: "chat-1", System: "You bake.", Tool: tool})
+	l, _, err := log.Create(t.TempDir(), log.Session{System: "You bake.", Tools: []log.Tool{tool}})
 	if err != nil {
 		t.Fatal(err)
 	}

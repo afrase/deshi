@@ -15,7 +15,10 @@ func Tokens(records []log.Record) int64 {
 	b, _ := build(records) // of a chat that makes no request, what there is
 	if b.size.tokens == 0 {
 		if s, ok := sessionOf(records); ok {
-			b.size.bytes += int64(len(s.System) + len(s.Tool.Description) + len(s.Tool.Schema))
+			b.size.bytes += int64(len(s.System))
+			for _, tool := range s.Offered() {
+				b.size.bytes += int64(len(tool.Description) + len(tool.Schema))
+			}
 		}
 	}
 	return b.size.tokens + b.size.images*ImageTokens + b.size.bytes/tokenBytes

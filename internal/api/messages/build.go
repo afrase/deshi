@@ -122,7 +122,7 @@ func (a *Adapter) Build(r api.Request) ([]byte, error) {
 	b := body{
 		Model: r.Model, MaxTokens: cmp.Or(r.Output, defaultOutput), Stream: true,
 		CacheControl: option{Type: "ephemeral"}, // marks the last block, whichever that is
-		System:       r.Chat.System, Tools: []log.Tool{r.Chat.Tool},
+		System:       r.Chat.System, Tools: r.Chat.Tools,
 	}
 	// Not always: some models refuse it, and the newest ones think without
 	// being asked.
@@ -140,7 +140,7 @@ func (a *Adapter) Build(r api.Request) ([]byte, error) {
 		var err error
 		if m.Reply != nil {
 			out.Role = "assistant"
-			out.Content, err = replyBlocks(r.Chat.Tool.Name, *m.Reply)
+			out.Content, err = replyBlocks(r.Chat.Tools[0].Name, *m.Reply)
 		} else {
 			out.Content, err = userBlocks(m, r.Image)
 		}

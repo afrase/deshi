@@ -138,7 +138,7 @@ func TestAChatGoesOnAfterItWasClosed(t *testing.T) {
 // of an older version keeps its own.
 func TestAnOldChatKeepsItsSystemPrompt(t *testing.T) {
 	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")})
-	l, _, err := log.Create(b.sessions(), log.Session{Folder: b.folder, System: "You bake.", Tool: tool()})
+	l, _, err := log.Create(b.sessions(), log.Session{Folder: b.folder, System: "You bake.", Tools: tools()})
 	b.must(err)
 	b.must(l.Close())
 	s, err := b.Open(t.Context(), filepath.Base(l.Dir()))

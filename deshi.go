@@ -112,7 +112,7 @@ func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Sessio
 	if h.closed {
 		return nil, ErrClosed
 	}
-	l, first, err := log.Create(h.sessions(), log.Session{Folder: folder, System: systemText(folder, time.Now()), Tool: tool()})
+	l, first, err := log.Create(h.sessions(), log.Session{Folder: folder, System: systemText(folder, time.Now()), Tools: tools()})
 	if err != nil {
 		return nil, err
 	}

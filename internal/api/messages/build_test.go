@@ -28,7 +28,7 @@ func fullRequest() api.Request {
 	call := view.Call{ID: "toolu_01", Command: "ls <a>", Wait: 5}
 	return api.Request{
 		Model: "baker-1", Effort: "high", Output: 64_000, Adaptive: true, Image: loadImage,
-		Chat: view.Request{CacheKey: "chat-1", System: "You bake.", Tool: tool, Messages: []view.Message{
+		Chat: view.Request{CacheKey: "chat-1", System: "You bake.", Tools: []log.Tool{tool}, Messages: []view.Message{
 			{Parts: []view.Part{
 				{Text: `<note kind="instructions" file="/bakery/AGENTS.md">Use rye.</note>`},
 				{Image: &log.Image{File: "img/ab12.png", Type: "image/png", Bytes: 9}},
@@ -48,7 +48,7 @@ func fullRequest() api.Request {
 
 func bareRequest() api.Request {
 	return api.Request{Model: "baker-0", Chat: view.Request{
-		System: "You bake.", Tool: tool, Messages: []view.Message{{Parts: []view.Part{{Text: "Hello"}}}},
+		System: "You bake.", Tools: []log.Tool{tool}, Messages: []view.Message{{Parts: []view.Part{{Text: "Hello"}}}},
 	}}
 }
 

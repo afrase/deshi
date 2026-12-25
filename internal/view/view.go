@@ -20,7 +20,7 @@ type Request struct {
 	// CacheKey is the same for a chat and all its forks.
 	CacheKey string
 	System   string
-	Tool     log.Tool
+	Tools    []log.Tool
 	Messages []Message // the user's and the model's by turns, the user's first and last
 }
 
@@ -71,7 +71,7 @@ func Build(records []log.Record) (Request, error) {
 	if !ok {
 		return Request{}, errors.New("the chat doesn't begin with a session record")
 	}
-	req := Request{CacheKey: session.ID, System: session.System, Tool: session.Tool}
+	req := Request{CacheKey: session.ID, System: session.System, Tools: session.Offered()}
 	if session.First != nil {
 		req.CacheKey = session.First.ID
 	}

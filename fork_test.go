@@ -108,6 +108,35 @@ func TestAForkGoesOnAsTheFirstChatWould(t *testing.T) {
 	}
 }
 
+// A chat of the first format has a single tool in its first line. It goes on
+// with that, and so does its fork.
+func TestAForkOfAnOldChat(t *testing.T) {
+	b := newBakery(t, nil, slices.Repeat([]fake.Step{fake.Reply{fake.Thinking("Hm"), fake.Text("Yes.")}}, 3)...)
+	c := b.create()
+	c.asks("Bake")
+	b.must(c.Close(t.Context()))
+	path := filepath.Join(c.dir, "log.jsonl")
+	data, err := os.ReadFile(path)
+	b.must(err)
+	first, rest, _ := strings.Cut(string(data), "\n")
+	old := strings.TrimSuffix(strings.Replace(strings.Replace(first, `"v":2`, `"v":1`, 1), `"tools":[`, `"tool":`, 1), "]}") + "}"
+	b.must(os.WriteFile(path, []byte(old+"\n"+rest), 0o600))
+
+	s, err := b.Open(t.Context(), c.id)
+	b.must(err)
+	if s.first.V != 1 || s.first.Tool.Name != "bash" || s.first.Tools != nil {
+		t.Fatalf("the old first line is %+v", s.first)
+	}
+	c = b.watch(s)
+	fork := c.fork(0, "")
+	c.asks("And here?")
+	fork.asks("And here?")
+	b.checkPrefixes()
+	if posts := b.posts(); !bytes.Equal(posts[1].Body, posts[2].Body) {
+		t.Errorf("the chat sent\n%s\nand the fork\n%s", posts[1].Body, posts[2].Body)
+	}
+}
+
 // asks says something and waits for the end of that turn, whichever number it
 // has in a chat that was copied.
 func (c *chat) asks(text string) {

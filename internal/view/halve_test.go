@@ -80,7 +80,10 @@ func TestHalve(t *testing.T) {
 }
 
 func TestTokens(t *testing.T) {
-	first := log.Session{System: strings.Repeat("s", 30), Tool: log.Tool{Description: strings.Repeat("d", 30), Schema: json.RawMessage(strings.Repeat("j", 30))}}
+	first := log.Session{System: strings.Repeat("s", 30), Tools: []log.Tool{
+		{Name: "bash", Description: strings.Repeat("d", 15), Schema: json.RawMessage(strings.Repeat("j", 15))},
+		{Name: "mcp", Description: strings.Repeat("d", 15), Schema: json.RawMessage(strings.Repeat("j", 15))},
+	}}
 	counted := answer("Baked")
 	counted.Usage = &log.Usage{Input: 10, CacheRead: 100, CacheWrite: 1000, Output: 5}
 	zeros := answer(strings.Repeat("b", 28)) // and two quotes in the JSON
