@@ -36,6 +36,44 @@ func TestHeaders(t *testing.T) {
 	}
 }
 
+// The chat's id is not taken from the environment. Without a chat a header that
+// needs one is left out, whatever else is in it.
+func TestTheSessionInAHeader(t *testing.T) {
+	c := offline(nil)
+	c.Env = []string{"DESHI_SESSION=stale", "TEAM=rye"}
+	c.Headers = map[string]string{
+		"X-Loaf": "${DESHI_SESSION}", "x-tray": "${TEAM}/${DESHI_SESSION}", "X-Team": "${TEAM}", "X-Plain": "$DESHI_SESSION",
+	}
+	base := http.Header{"X-Tray": {"base"}}
+	for session, want := range map[string][4]string{
+		"chat-1": {"chat-1", "rye/chat-1", "rye", "$DESHI_SESSION"},
+		"":       {"", "base", "rye", "$DESHI_SESSION"},
+	} {
+		c.Session = session
+		h, err := c.header(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := [4]string{h.Get("X-Loaf"), h.Get("X-Tray"), h.Get("X-Team"), h.Get("X-Plain")}; got != want {
+			t.Errorf("for %q got %q", session, got)
+		}
+	}
+	c.Session, c.Headers = "", map[string]string{"X-Tray": "${GATE}/${DESHI_SESSION}"}
+	if _, err := c.header(base); err != nil {
+		t.Errorf("a header that is left out needs no variable: %v", err)
+	}
+}
+
+// Whoever reads the error looks for the chat by its id.
+func TestTheSessionIsNoSecret(t *testing.T) {
+	c := offline(nil)
+	c.Session, c.Key, c.Env = "20261225-101500-abcd", "warm-key", []string{"GATE=gate-key-34"}
+	c.Headers = map[string]string{"X-Loaf": "${DESHI_SESSION}", "X-Session-Token": "${DESHI_SESSION}", "X-Gate": "${GATE}"}
+	if got := c.clean("no " + c.Session + " for warm-key and gate-key-34"); got != "no "+c.Session+" for [key] and [key]" {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestNothingIsSentWithoutWhatItNeeds(t *testing.T) {
 	var requests atomic.Int32
 	c := serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests.Add(1) }))

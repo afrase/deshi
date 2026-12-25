@@ -89,7 +89,7 @@ func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, erro
 	if err != nil {
 		return nil, err
 	}
-	adapter, err := h.adapter(ctx, c, h.config.Env(""))
+	adapter, err := h.adapter(ctx, c, "")
 	if err != nil {
 		return nil, public(err)
 	}
@@ -124,17 +124,19 @@ func spoken(a API) error {
 	return nil
 }
 
-// adapter makes what speaks to a connection, with its key.
-func (h *Harness) adapter(ctx context.Context, c Connection, env []string) (api.Adapter, error) {
+// adapter makes what speaks to a connection, with its key, for a chat or for
+// none.
+func (h *Harness) adapter(ctx context.Context, c Connection, session string) (api.Adapter, error) {
 	if err := spoken(c.API); err != nil {
 		return nil, err
 	}
+	env := h.config.Env(session)
 	key, err := h.key(ctx, c, env)
 	if err != nil {
 		return nil, err
 	}
 	return messages.New(api.Connection{
-		URL: c.Address(), Key: key, Headers: c.Headers, Env: env, Extra: c.Extra, Silence: c.Silence, HTTP: h.config.HTTP,
+		URL: c.Address(), Key: key, Session: session, Headers: c.Headers, Env: env, Extra: c.Extra, Silence: c.Silence, HTTP: h.config.HTTP,
 	}), nil
 }
 
@@ -204,5 +206,5 @@ func mayTry(c Connection) bool {
 	var extra map[string]json.RawMessage
 	_ = json.Unmarshal(c.Extra, &extra) // it was checked when it was read
 	_, set := extra["thinking"]
-	return c.API == APIMessages && c.Address() != Connection{API: c.API}.Address() && !set
+	return c.API == APIMessages && !messages.Vendors(c.Address()) && !set
 }

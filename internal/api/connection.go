@@ -19,8 +19,11 @@ import (
 type Connection struct {
 	URL string // the base address
 	Key string // "" for none
+	// Session is the id of the chat that the requests are of; "" for none.
+	Session string
 	// Headers are added to each request. ${NAME} stands for a variable of
-	// Env, and an empty value removes a header.
+	// Env, and an empty value removes a header. ${DESHI_SESSION} is Session,
+	// whatever Env says, and a header with it is left out if there is none.
 	Headers map[string]string
 	Env     []string        // "NAME=value", as os.Environ gives it
 	Extra   json.RawMessage // for Merge into each request's body
@@ -62,6 +65,10 @@ func shown(u *url.URL) string {
 	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path}).String()
 }
 
+// sessionVariable is no variable of the environment: commands don't get it, and
+// it is no secret.
+const sessionVariable = "DESHI_SESSION"
+
 var variable = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
 // header puts the connection's own headers over those of the API.
@@ -71,6 +78,9 @@ func (c *Connection) header(base http.Header) (http.Header, error) {
 	// Compressed, a reply could sit in a buffer and look like silence.
 	h.Set("Accept-Encoding", "identity")
 	for _, name := range slices.Sorted(maps.Keys(c.Headers)) {
+		if c.leavesOut(c.Headers[name]) {
+			continue
+		}
 		value, missing := c.expand(c.Headers[name])
 		if missing != "" {
 			return nil, &Error{Kind: NoKey, Message: "the variable " + missing + " is not set"}
@@ -90,6 +100,11 @@ func (c *Connection) header(base http.Header) (http.Header, error) {
 	return h, nil
 }
 
+// leavesOut says whether a header's value needs a chat and there is none.
+func (c *Connection) leavesOut(value string) bool {
+	return c.Session == "" && strings.Contains(value, "${"+sessionVariable+"}")
+}
+
 // expand fills in the variables, or names one that isn't set.
 func (c *Connection) expand(value string) (full, missing string) {
 	full = variable.ReplaceAllStringFunc(value, func(ref string) string {
@@ -106,6 +121,9 @@ func (c *Connection) expand(value string) (full, missing string) {
 // lookup gives a variable's value. The last one counts, as for a command
 // that gets the same list.
 func (c *Connection) lookup(name string) string {
+	if name == sessionVariable {
+		return c.Session
+	}
 	for _, e := range slices.Backward(c.Env) {
 		if value, ok := strings.CutPrefix(e, name+"="); ok {
 			return value
@@ -126,6 +144,9 @@ func (c *Connection) clean(s string) string {
 		secrets = append(secrets, password)
 	}
 	for name, value := range c.Headers {
+		if c.leavesOut(value) {
+			continue
+		}
 		for _, ref := range variable.FindAllStringSubmatch(value, -1) {
 			secrets = append(secrets, c.lookup(ref[1]))
 		}
@@ -135,8 +156,9 @@ func (c *Connection) clean(s string) string {
 			secrets = append(secrets, full, bare)
 		}
 	}
-	// Anything shorter is no secret, and a text without it makes no sense.
-	secrets = slices.DeleteFunc(secrets, func(s string) bool { return len(s) < 4 })
+	// Anything shorter is no secret, and a text without it makes no sense. The
+	// chat's id is none either.
+	secrets = slices.DeleteFunc(secrets, func(s string) bool { return len(s) < 4 || s == c.Session })
 	// The longest first, since one may be a part of another.
 	slices.SortFunc(secrets, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 	for _, secret := range secrets {

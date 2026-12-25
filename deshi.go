@@ -29,7 +29,8 @@ type Config struct {
 	Home string
 	// Env gives the environment as "NAME=value" for each command of a chat,
 	// and for each key or header that names a variable. session is "" where
-	// no chat is involved. nil is the program's own environment.
+	// no chat is involved. nil is the program's own environment. Of a header,
+	// ${DESHI_SESSION} is always the chat's id and never asked for here.
 	Env func(session string) []string
 	// Log gets what only a developer needs, never prompts, output or keys.
 	// nil drops it.

@@ -39,6 +39,14 @@ deshi -p "The login test fails, fix it" --model work/MODEL
 
 A call without `--model` lists the models. The chat's id goes to stderr: `--resume ID` goes on in that chat. `--json` prints every event, one to a line. `deshi --help` has the rest.
 
+Requests for a chat to any other address than Anthropic's own carry the chat's id as `X-Session-Id`, by which gateways group what they record. The connection's `headers` in `connections.json` change that: a header of that name replaces it, and an empty value removes it. In a value `${NAME}` stands for a variable of the environment and `${DESHI_SESSION}` for the chat's id, for a gateway that wants another name:
+
+```json
+"headers": {"X-Session-Id": "", "X-Conversation": "${DESHI_SESSION}"}
+```
+
+A header with `${DESHI_SESSION}` is left out where no chat is involved, as when the server is asked for its models.
+
 Some servers list no more than the names of their models. Such a model is asked for thinking and may be given any `--effort` that the API has. If the server refuses one of the two, the chat goes on without it, and says so if it was the effort.
 
 **The model's commands run as you, without asking.** They can do what you can do. Use it in a folder you can restore.

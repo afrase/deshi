@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
@@ -32,11 +34,22 @@ func New(conn api.Connection) *Adapter {
 	return &Adapter{conn}
 }
 
+// Vendors says whether an address is on the vendor's own host.
+func Vendors(address string) bool {
+	own, _ := url.Parse(DefaultURL)
+	u, err := url.Parse(address)
+	return err == nil && strings.EqualFold(u.Hostname(), own.Hostname())
+}
+
 func (a *Adapter) header() http.Header {
 	h := http.Header{}
 	h.Set("Anthropic-Version", version)
 	if a.conn.Key != "" {
 		h.Set("X-Api-Key", a.conn.Key)
+	}
+	// Gateways that keep records group requests by it. The vendor doesn't.
+	if a.conn.Session != "" && !Vendors(a.conn.URL) {
+		h.Set("X-Session-Id", a.conn.Session)
 	}
 	return h
 }

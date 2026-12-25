@@ -26,12 +26,17 @@ const (
 
 // Connection is a server and how to use it.
 type Connection struct {
-	Name      string
-	API       API
-	BaseURL   string            // "" is the vendor's own
-	KeyEnv    string            // a variable to take the key from instead of the system's store
-	HasKey    bool              // a key is stored for this address; Save ignores it
-	Headers   map[string]string // added to each request; ${NAME} stands for a variable
+	Name    string
+	API     API
+	BaseURL string // "" is the vendor's own
+	KeyEnv  string // a variable to take the key from instead of the system's store
+	HasKey  bool   // a key is stored for this address; Save ignores it
+	// Headers are added to each request, in place of one of the same name. An
+	// empty value removes that. ${NAME} stands for a variable, and
+	// ${DESHI_SESSION} for the chat's id: a header with it is left out of a
+	// request that is of no chat. All requests of a chat have its id as
+	// X-Session-Id already, unless they go to the API vendor's own address.
+	Headers   map[string]string
 	Extra     json.RawMessage   // an object, merged into each request's body; null removes a field
 	Reasoning string            // Chat Completions: the field to send reasoning back in; "" for none
 	Silence   time.Duration     // no byte for this long is a break; 0 is the default

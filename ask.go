@@ -74,7 +74,7 @@ func (s *Session) question(ctx context.Context, text string) (Answer, error) {
 	if moved {
 		records = with(records, options)
 	}
-	adapter, err := s.h.adapter(ctx, conn, s.h.config.Env(s.id))
+	adapter, err := s.h.adapter(ctx, conn, s.id)
 	if err != nil {
 		return Answer{}, err
 	}
