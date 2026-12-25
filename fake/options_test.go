@@ -152,3 +152,34 @@ func TestTheSessionHeader(t *testing.T) {
 		t.Errorf("violations %q", v)
 	}
 }
+
+func TestModelInfo(t *testing.T) {
+	s := New()
+	s.SetModels(Model{ID: "loaf", Name: "Loaf", Window: 200_000, Output: 8000, Efforts: []string{"low"}, Silent: true}, Model{ID: "bun"})
+	url := serve(t, s)
+	for form, want := range map[Info][]string{
+		InfoGroups: {
+			`{"max_input_tokens":200000.0,"max_output_tokens":8000.0,"mode":"chat","model_group":"loaf","model_name":"Loaf","supports_reasoning":true}`,
+			`{"max_input_tokens":null,"max_output_tokens":null,"mode":"chat","model_group":"bun","model_name":"bun","supports_reasoning":false}`,
+		},
+		InfoDeployments: {
+			`"model_info":{"max_input_tokens":200000,"max_output_tokens":8000,"mode":"chat","supports_reasoning":true},"model_name":"loaf"`,
+			`"model_info":{"max_input_tokens":null,"max_output_tokens":null,"mode":"chat","supports_reasoning":false},"model_name":"bun"`,
+		},
+	} {
+		s.SetInfo()
+		if got := get(t, url+string(form)); got.code != http.StatusNotFound {
+			t.Errorf("%s: a server without it answers %+v", form, got)
+		}
+		s.SetInfo(form)
+		got := get(t, url+string(form))
+		for _, entry := range want {
+			if got.code != http.StatusOK || !strings.Contains(got.body, entry) {
+				t.Errorf("%s: no %s in %+v", form, entry, got)
+			}
+		}
+	}
+	if v := s.Violations(); v != nil {
+		t.Errorf("violations %q", v)
+	}
+}

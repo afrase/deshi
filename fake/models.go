@@ -2,6 +2,7 @@ package fake
 
 import (
 	"cmp"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -71,4 +72,45 @@ func messagesModel(m Model) object {
 		out["max_tokens"] = m.Output
 	}
 	return out
+}
+
+// modelInfo answers GET for one of the forms of Info.
+func (s *Server) modelInfo(w http.ResponseWriter, r *http.Request, number int, form Info) {
+	s.mu.Lock()
+	models, forms := s.models, s.info
+	s.mu.Unlock()
+	if err := checkMessagesHeader(r.Header); err != nil {
+		s.violation(number, err.Error())
+		writeProblem(w, err)
+		return
+	}
+	if !slices.Contains(forms, form) {
+		http.NotFound(w, r)
+		return
+	}
+	data := []object{}
+	for _, m := range models {
+		data = append(data, m.info(form))
+	}
+	writeJSON(w, http.StatusOK, object{"data": data})
+}
+
+func (m Model) info(form Info) object {
+	info := object{
+		"max_input_tokens": nil, "max_output_tokens": nil, "mode": "chat",
+		"supports_reasoning": m.Adaptive || len(m.Efforts) > 0,
+	}
+	// The real one writes them as floats among the groups.
+	point := map[Info]string{InfoGroups: ".0"}[form]
+	if m.Window > 0 {
+		info["max_input_tokens"] = json.RawMessage(strconv.FormatInt(m.Window, 10) + point)
+	}
+	if m.Output > 0 {
+		info["max_output_tokens"] = json.RawMessage(strconv.FormatInt(m.Output, 10) + point)
+	}
+	if form == InfoDeployments {
+		return object{"model_name": m.ID, "litellm_params": object{"model": "oven/" + m.ID}, "model_info": info}
+	}
+	info["model_group"], info["model_name"] = m.ID, cmp.Or(m.Name, m.ID)
+	return info
 }

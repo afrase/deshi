@@ -119,6 +119,16 @@ type Model struct {
 	Refuses Step
 }
 
+// Info is a form in which the server says more of its models than their list
+// does, a silent model's limits too. Both are those of LiteLLM's proxy.
+type Info string
+
+// The two forms, each at an address of its own.
+const (
+	InfoGroups      Info = "/model_group/info" // an entry has all of a model beside its id
+	InfoDeployments Info = "/v1/model/info"    // an entry has it in an object of its own
+)
+
 // Request is what the server got.
 type Request struct {
 	Path   string
@@ -134,6 +144,7 @@ type Server struct {
 	models     []Model
 	limits     Limits
 	session    string
+	info       []Info
 	requests   []Request
 	violations []string
 	calls      int
@@ -162,6 +173,14 @@ func (s *Server) SetLimits(l Limits) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.limits = l
+}
+
+// SetInfo sets the forms in which the server says more of its models. It answers
+// 404 where the others would be, which is no violation.
+func (s *Server) SetInfo(forms ...Info) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.info = forms
 }
 
 // SetSessionHeader names the header that has to say which chat a request for a
@@ -211,6 +230,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.listMessagesModels(w, r, number)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/v1/messages"):
 		s.messages(w, r, number, body)
+	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, string(InfoGroups)):
+		s.modelInfo(w, r, number, InfoGroups)
+	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, string(InfoDeployments)):
+		s.modelInfo(w, r, number, InfoDeployments)
 	default:
 		s.violation(number, r.Method+" "+r.URL.Path+": no such address")
 		http.NotFound(w, r)
