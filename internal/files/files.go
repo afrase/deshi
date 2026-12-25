@@ -4,7 +4,9 @@ package files
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -104,16 +106,41 @@ func Replace(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	err = errors.Join(err, f.Close())
-	if err == nil {
+	if err = fill(f, data); err == nil {
 		err = os.Rename(f.Name(), path)
 	}
 	if err != nil {
 		_ = os.Remove(f.Name())
 	}
 	return err
+}
+
+// ReplaceIn is Replace for a file that others read too, by its name in root. No
+// link on the way leads out of there, and one at name itself is replaced. mode is
+// that of the file, and 0 stands for a new one as every program makes it.
+func ReplaceIn(root *os.Root, name string, data []byte, mode fs.FileMode) error {
+	temp := name + "." + rand.Text()
+	f, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, cmp.Or(mode, 0o644))
+	if err != nil {
+		return err
+	}
+	if mode != 0 { // the system may have taken something from it
+		err = f.Chmod(mode)
+	}
+	if err = errors.Join(err, fill(f, data)); err == nil {
+		err = root.Rename(temp, name)
+	}
+	if err != nil {
+		_ = root.Remove(temp)
+	}
+	return err
+}
+
+// fill writes a file whole and closes it.
+func fill(f *os.File, data []byte) error {
+	_, err := f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	return errors.Join(err, f.Close())
 }

@@ -176,7 +176,7 @@ func (h *Harness) projectCounts(folder string) bool {
 	return h.config.ProjectServers == nil || h.config.ProjectServers(folder)
 }
 
-// serversChanged lets the open chats see a change of the user's file at once, so
+// serversChanged lets the open chats see a change of the files at once, so
 // that a server that was removed ends now and not with the next message.
 func (h *Harness) serversChanged() {
 	h.mu.Lock()

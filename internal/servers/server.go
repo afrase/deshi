@@ -1,6 +1,6 @@
 // Package servers keeps where the user's MCP servers are: in a file of the
-// harness's own, and in the .mcp.json of a project, which is only read. It
-// starts none and speaks to none.
+// harness's own, and in the .mcp.json of a project, which other agents use too.
+// It starts none and speaks to none.
 package servers
 
 import (
@@ -45,7 +45,7 @@ type Server struct {
 	Headers map[string]string
 	OAuth   OAuth // what a sign-in needs to know, if it can't find it out
 
-	Off     bool          // the user has turned it off
+	Off     bool          // it is turned off, by the user or in the file
 	Timeout time.Duration // the longest silence in a call; 0 is the default
 	// Err says all that keeps the server from being used, and never quotes a value.
 	// Then the name may be anything, and Kind is "" if nobody knows it. The other
@@ -249,15 +249,7 @@ func (s Server) Fill(env []string) (Server, error) {
 		return s, s.Err
 	}
 	f := filler{env: env}
-	s.Command, s.URL = f.fill(s.Command), f.fill(s.URL)
-	s.Args = slices.Clone(s.Args)
-	for i, arg := range s.Args {
-		s.Args[i] = f.fill(arg)
-	}
-	s.Env, s.Headers = f.all(s.Env), f.all(s.Headers)
-	for _, text := range s.OAuth.texts() {
-		*text.value = f.fill(*text.value)
-	}
+	s = s.with(f.fill)
 	s.filled = f.used
 	if err := f.unset(); err != nil {
 		return s, err
@@ -269,6 +261,43 @@ func (s Server) Fill(env []string) (Server, error) {
 		}
 	}
 	return s, s.check()
+}
+
+// with gives the server with each text that may have a variable in it as change
+// makes it.
+func (s Server) with(change func(string) string) Server {
+	s.Command, s.URL = change(s.Command), change(s.URL)
+	s.Args = slices.Clone(s.Args)
+	for i, arg := range s.Args {
+		s.Args[i] = change(arg)
+	}
+	all := func(values map[string]string) map[string]string {
+		values = maps.Clone(values)
+		for name, value := range values {
+			values[name] = change(value)
+		}
+		return values
+	}
+	s.Env, s.Headers = all(s.Env), all(s.Headers)
+	for _, text := range s.OAuth.texts() {
+		*text.value = change(*text.value)
+	}
+	return s
+}
+
+// Variables gives the names of all variables whose values Fill puts into the
+// server, in order, also of those that may be missing. A search in the text of
+// Entry can miss some: JSON has more than one way to write a character.
+func (s Server) Variables() []string {
+	var names []string
+	s.with(func(text string) string {
+		for _, m := range variableForm.FindAllStringSubmatch(text, -1) {
+			names = append(names, m[1])
+		}
+		return text
+	})
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // FillURL is Fill for the url alone, which is all that Account needs. So it works
@@ -319,17 +348,6 @@ func (f *filler) fill(text string) string {
 		}
 		return instead
 	})
-}
-
-func (f *filler) all(values map[string]string) map[string]string {
-	if values == nil {
-		return nil
-	}
-	filled := make(map[string]string, len(values))
-	for name, value := range values {
-		filled[name] = f.fill(value)
-	}
-	return filled
 }
 
 // Secrets gives what may be a key in a server that was filled, beside its

@@ -199,10 +199,17 @@ func (h *Harness) signedIn(server servers.Server) bool {
 	return err == nil && account.SignedIn()
 }
 
-// ownAccount gives the sign-in to one of the user's own servers as it is in the
-// file, or nil if it can't have one. An error says that nobody knows which it is.
+// findAccount gives the sign-in to a server by its name in a file, or nil if it
+// can't have one. An error says that nobody knows which it is.
+type findAccount func(name string) (*signin.Account, error)
+
+// ownAccount is the findAccount for the user's own servers.
 func (h *Harness) ownAccount(name string) (*signin.Account, error) {
 	all, _ := h.servers.List() // whoever changes the file says what is wrong with it
+	return h.accountIn(all, name)
+}
+
+func (h *Harness) accountIn(all []servers.Server, name string) (*signin.Account, error) {
 	i := slices.IndexFunc(all, func(s servers.Server) bool { return s.Name == name })
 	if i < 0 || all[i].Kind == servers.Local || all[i].URL == "" {
 		return nil, nil //nolint:nilnil // that there is none is no error

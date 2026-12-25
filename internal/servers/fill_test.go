@@ -53,6 +53,26 @@ func TestFill(t *testing.T) {
 	wantError(t, err, "sse")
 }
 
+// Whatever Fill takes from the environment is named, however the file writes it.
+func TestVariables(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"command": "${OVEN:-oven}", "args": ["\u0024{RYE}", "$RYE ${} ${1}"], "env": {"A": "$\u007bKEY}${KEY}", "${NAME}": ""}}`:      "KEY OVEN RYE",
+		`{"url": "https://${HOST}/mcp", "headers": {"X": "$\u007BKEY\u007D"}, "oauth": {"clientId": "a", "clientSecret": "${SECRET}"}}`: "HOST KEY SECRET",
+		`{"type": "http", "url": "https://a.example/mcp", "command": "${OVEN}", "note": "${NOTE}"}`:                                     "",
+	} {
+		s := one(t, projectFormat, raw)
+		if got := strings.Join(s.Variables(), " "); got != want {
+			t.Errorf("%s: got %q, want %q", raw, got, want)
+		}
+		_, err := s.Fill(nil)
+		for name := range strings.FieldsSeq(want) {
+			if name != "OVEN" && (err == nil || !strings.Contains(err.Error(), name)) {
+				t.Errorf("%s: %s isn't filled: %v", raw, name, err)
+			}
+		}
+	}
+}
+
 func TestSecrets(t *testing.T) {
 	folder := t.TempDir()
 	s, err := Server{

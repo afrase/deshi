@@ -21,6 +21,9 @@ const (
 	fieldAll    = "mcpServers" // the one of a file's fields that is ours
 )
 
+// byteOrder is what some editors put at the start of a file.
+const byteOrder = "\xef\xbb\xbf"
+
 // The most that is read of a file, in bytes. A project's comes from anybody.
 const (
 	maxOwn     = 1 << 20
@@ -95,17 +98,26 @@ func (s *Store) Save(server Server) error {
 // SaveEntry puts an entry as somebody wrote it in place of the one of that name,
 // or adds it. Nothing of the old one stays. It has to be one that can be used.
 func (s *Store) SaveEntry(name string, entry json.RawMessage) error {
-	if err := s.checkName(name); err != nil {
+	if _, err := s.checkEntry(ownFormat, name, entry); err != nil {
 		return err
 	}
+	return s.change(func(entries api.Object) (api.Object, error) { return entries.With(name, entry), nil })
+}
+
+func (s *Store) checkEntry(f format, name string, entry json.RawMessage) (Server, error) {
+	if err := s.checkName(name); err != nil {
+		return Server{}, err
+	}
+	var server Server
 	err := checkJSON(entry)
 	if err == nil {
-		err = ownFormat.read(name, s.Path(), entry).Err
+		server = f.read(name, "", entry)
+		err = server.Err
 	}
 	if err != nil {
-		return fmt.Errorf("the server %q can't be saved: %w", name, err)
+		return Server{}, fmt.Errorf("the server %q can't be saved: %w", name, err)
 	}
-	return s.change(func(entries api.Object) (api.Object, error) { return entries.With(name, entry), nil })
+	return server, nil
 }
 
 // Turn turns a server on or off. Nothing else in its entry changes, so it works
@@ -121,7 +133,7 @@ func (s *Store) Turn(name string, on bool) error {
 			return nil, fmt.Errorf("the entry of the server %q is not a JSON object", start(name))
 		}
 		if on {
-			entry = slices.DeleteFunc(entry, func(f api.Field) bool { return f.Name == fieldEnabled })
+			entry = drop(entry, fieldEnabled)
 		} else {
 			entry = entry.With(fieldEnabled, json.RawMessage("false"))
 		}
@@ -153,12 +165,21 @@ func (s Server) checkToSave() error {
 // forgets its tools. What the key store has for it is the caller's.
 func (s *Store) Remove(name string) error {
 	return s.change(func(entries api.Object) (api.Object, error) {
-		if entries.Get(name) == nil {
-			return nil, noServer(name)
-		}
-		left := slices.DeleteFunc(entries, func(e api.Field) bool { return e.Name == name })
-		return left, s.forget(name)
+		return s.without(entries, s.Path(), name)
 	})
+}
+
+// without is for a caller that has the lock.
+func (s *Store) without(entries api.Object, source, name string) (api.Object, error) {
+	if entries.Get(name) == nil {
+		return nil, noServer(name)
+	}
+	return drop(entries, name), s.forget(source, name)
+}
+
+// drop takes the place of o, as With does.
+func drop(o api.Object, name string) api.Object {
+	return slices.DeleteFunc(o, func(f api.Field) bool { return f.Name == name })
 }
 
 var errDeadLink = errors.New("it is a link to nothing")
@@ -187,19 +208,32 @@ func (s *Store) read() (whole, entries api.Object, err error) {
 // change reads the servers, changes them and writes them back, while no other
 // program does the same. A file that can't be read is left as it is.
 func (s *Store) change(do func(api.Object) (api.Object, error)) error {
+	return s.rewrite(func(whole, entries api.Object) (api.Object, error) {
+		entries, err := do(entries)
+		if err != nil {
+			return nil, err
+		}
+		return with(whole, fieldAll, entries)
+	})
+}
+
+func with(o api.Object, name string, value api.Object) (api.Object, error) {
+	raw, err := api.Encode(value)
+	return o.With(name, raw), err
+}
+
+// rewrite is change for all of the file.
+func (s *Store) rewrite(do func(whole, entries api.Object) (api.Object, error)) error {
 	return files.Locked(s.lock(), func() error {
 		whole, entries, err := s.read()
 		if err != nil {
 			return err
 		}
-		if entries, err = do(entries); err != nil {
+		if whole, err = do(whole, entries); err != nil {
 			return err
 		}
-		raw, err := api.Encode(entries)
+		raw, err := api.Encode(whole)
 		if err != nil {
-			return err
-		}
-		if raw, err = api.Encode(whole.With(fieldAll, raw)); err != nil {
 			return err
 		}
 		// Some keep such files elsewhere, with a link to them here.
@@ -221,7 +255,7 @@ func parse(r io.Reader, most int64) (whole, entries api.Object, err error) {
 	if int64(len(data)) > most {
 		return nil, nil, fmt.Errorf("it is larger than %d KB", most>>10)
 	}
-	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // some editors put it there
+	data = bytes.TrimPrefix(data, []byte(byteOrder))
 	if err := checkJSON(data); err != nil {
 		return nil, nil, err
 	}

@@ -39,6 +39,9 @@ func (e *Error) Unwrap() error { return e.cause }
 // WantsSignIn says that the server knows nobody by what it was sent.
 func (e *Error) WantsSignIn() bool { return e.Status == http.StatusUnauthorized }
 
+// Unreachable begins the text of an Error when nobody answers at the address.
+const Unreachable = "it can't be reached: "
+
 var (
 	errClosed = errors.New("the connection was closed")
 	errLost   = errors.New("the server has forgotten the connection")
@@ -127,7 +130,7 @@ func (d *delivery) wrong(err error) *Error {
 	case d.err != nil && d.sent:
 		e.Text = "the connection broke off: " + onItsOwn(d.err)
 	case d.err != nil:
-		e.Text = "it can't be reached: " + onItsOwn(d.err)
+		e.Text = Unreachable + onItsOwn(d.err)
 	default:
 		e.Text = onItsOwn(err)
 	}
