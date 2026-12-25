@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -210,6 +211,63 @@ func TestTheAPIIsRefused(t *testing.T) {
 	}
 }
 
+// The user names the API, for all models or for one, and takes that back.
+func TestTheUserNamesTheAPI(t *testing.T) {
+	s := newShop(t, slices.Repeat([]fake.Step{fake.Reply{fake.Text("Baked.")}}, 4)...)
+	s.server.SetModels(fake.Model{ID: "loaf", Silent: true, Adaptive: true}, fake.Model{ID: "bakers/2", Silent: true, Adaptive: true})
+	s.connect()
+	for _, step := range []struct{ args, said, path string }{
+		{"connect model work/bakers/2 --api chat", "work/bakers/2 is asked over chat from now on.\n", "/v1/chat/completions"},
+		{"connect add work --api messages --key-env OVEN_KEY --url " + s.url, "Changed work, " + s.url + ": 2 models listed.\n", "/v1/chat/completions"},
+		{"connect model work/bakers/2 --api auto", "The API of work/bakers/2 is found out by itself from now on.\n", "/v1/messages"},
+		{"connect add work --key-env OVEN_KEY --url " + s.url, "Changed work, " + s.url + ": 2 models listed.\n", "/v1/responses"},
+	} {
+		if out, errs, code := s.run(strings.Fields(step.args)...); out != step.said || code != 0 {
+			t.Errorf("%s: got %q, %q, exit %d", step.args, out, errs, code)
+		}
+		if out, errs, code := s.run("-p", "Bake", "--model", "work/bakers/2"); out != "Baked.\n" || code != 0 {
+			t.Errorf("after %s: got %q, %q, exit %d", step.args, out, errs, code)
+		}
+		if all := s.server.Requests(); all[len(all)-1].Path != step.path {
+			t.Errorf("after %s it was asked at %s", step.args, all[len(all)-1].Path)
+		}
+	}
+}
+
+func TestAnotherFirstText(t *testing.T) {
+	s := newShop(t, fake.Reply{fake.Text("Baked.")}, fake.Reply{fake.Text("Baked.")})
+	s.connect()
+	folder, err := filepath.EvalSymlinks(s.folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _, code := s.run("prompt")
+	if first != deshi.DefaultPrompt()+"\n" || code != 0 {
+		t.Errorf("got %q, exit %d", first, code)
+	}
+	for _, test := range []struct {
+		text, sent string
+		warns      bool
+	}{
+		{"You bake in {folder}. A <note> is from the oven.\n", `"You bake in ` + folder, false},
+		{"You bake.", `"You bake."`, true},
+	} {
+		s.write("first.md", test.text)
+		out, errs, code := s.run("-p", "Bake", "--model", "work/baker-1", "--prompt", "first.md")
+		if out != "Baked.\n" || code != 0 || strings.Contains(errs, "doesn't say what <note> tags are") != test.warns {
+			t.Errorf("got %q, %q, exit %d", out, errs, code)
+		}
+		requests := s.server.Requests()
+		if body := string(requests[len(requests)-1].Body); !strings.Contains(body, test.sent) || strings.Contains(body, "You are a coding agent") {
+			t.Errorf("the model got %s", body)
+		}
+	}
+	s.write("first.md", " \n")
+	if _, errs, code := s.run("-p", "Bake", "--model", "work/baker-1", "--prompt", "first.md"); errs != "deshi: first.md is empty\n" || code != exitFailed {
+		t.Errorf("got %q, exit %d", errs, code)
+	}
+}
+
 func TestWhatStillRunsIsStopped(t *testing.T) {
 	s := newShop(
 		t,
@@ -282,10 +340,17 @@ func TestWrongCalls(t *testing.T) {
 		{"-p Bake --resume x --folder y", exitUsage, "deshi: a chat stays in its folder, so --resume and --folder don't go together: see deshi --help\n"},
 		{"-p Bake bread", exitUsage, "deshi: \"bread\" is one argument too many: see deshi --help\n"},
 		{"--oven", exitUsage, "deshi: flag provided but not defined: -oven: see deshi --help\n"},
-		{"connect", exitUsage, "deshi: after connect comes add: see deshi --help\n"},
+		{"connect", exitUsage, "deshi: after connect comes add or model: see deshi --help\n"},
 		{"connect add --api messages", exitUsage, "deshi: the connection needs a name, right after add: see deshi --help\n"},
 		{"connect add home", exitUsage, "deshi: --url says where the server is: see deshi --help\n"},
-		{"connect add home --api chat --url http://oven.example", exitFailed, "deshi: this version can't speak the API \"chat\" yet, only [\"responses\" \"messages\"]\n"},
+		{"connect add home --api telex --url http://oven.example", exitFailed, "deshi: the API \"telex\" is not known: it is messages, responses or chat\n"},
+		{"connect model --api chat", exitUsage, "deshi: it needs a model, right after model: see deshi --help\n"},
+		{"connect model work/baker-1", exitUsage, "deshi: --api says which API the model is asked over: see deshi --help\n"},
+		{"connect model baker-1 --api chat", exitUsage, "deshi: the model is given as CONNECTION/MODEL, not as \"baker-1\": see deshi --help\n"},
+		{"connect model home/baker-1 --api chat", exitFailed, "deshi: there is no connection \"home\"\n"},
+		{"connect model work/baker-1 --api telex", exitFailed, "deshi: the model \"baker-1\": the API \"telex\" is not known: it is messages, responses or chat\n"},
+		{"prompt Bake", exitUsage, "deshi: prompt takes nothing after it: a prompt to work on comes after -p: see deshi --help\n"},
+		{"-p Bake --resume x --prompt y", exitUsage, "deshi: a chat keeps the text it began with, so --resume and --prompt don't go together: see deshi --help\n"},
 		{"-p Bake --model home/baker-1", exitFailed, "deshi: there is no connection \"home\"\n"},
 		{"-p Bake --resume 20261224-000000-abcd", exitFailed, "deshi: there is no chat \"20261224-000000-abcd\"\n"},
 	} {

@@ -20,18 +20,26 @@ import (
 const usage = `deshi is a small coding agent. It has one tool, a shell.
 
   deshi connect add NAME --url URL [--key-env VARIABLE]
-        [--api responses|messages]
+        [--api responses|messages|chat]
       Adds a connection to a server, or changes the one of that name. It asks
       for the key without showing it and keeps it in the system's key store;
       with --key-env it takes the key from that variable each time instead.
       Then it asks the server for its models. Which API each of them is asked
       over is found out by itself; --api names the one for all of them.
 
+  deshi connect model CONNECTION/MODEL --api responses|messages|chat|auto
+      Names the API for one model, for a server that answers over another one
+      and loses something. With auto it is found out again.
+
+  deshi prompt
+      Prints the text that a new chat begins with, to change it for --prompt.
+
   deshi -p PROMPT --model CONNECTION/MODEL [--effort EFFORT] [--folder DIR]
-        [--resume ID] [--json]
+        [--prompt FILE] [--resume ID] [--json]
       Works on PROMPT in the folder DIR, or in the current one, and prints the
       last reply. With --resume it goes on in the chat ID, in its folder and
-      with its model. With --json it prints every event, one to a line.
+      with its model. With --json it prints every event, one to a line. The
+      new chat begins with the text in FILE instead of deshi's own.
       Commands that still run at the end are stopped.
 
 Everything is kept in ~/.deshi, or in the folder that DESHI_HOME names.
@@ -86,13 +94,22 @@ func run(ctx context.Context, args []string, std streams) int {
 }
 
 func command(ctx context.Context, args []string, std streams) error {
-	if len(args) > 0 && args[0] == "connect" {
-		if len(args) < 2 || args[1] != "add" {
-			return wrong("after connect comes add")
-		}
-		return addConnection(ctx, args[2:], std)
+	if len(args) == 0 || args[0] != "connect" && args[0] != "prompt" {
+		return prompt(ctx, args, std)
 	}
-	return prompt(ctx, args, std)
+	switch {
+	case args[0] == "prompt" && len(args) == 1:
+		_, err := fmt.Fprintln(std.out, deshi.DefaultPrompt())
+		return err
+	case args[0] == "prompt":
+		return wrong("prompt takes nothing after it: a prompt to work on comes after -p")
+	case len(args) > 1 && args[1] == "add":
+		return addConnection(ctx, args[2:], std)
+	case len(args) > 1 && args[1] == "model":
+		return setModel(args[2:], std)
+	default:
+		return wrong("after connect comes add or model")
+	}
 }
 
 // parse reads flags. All else that is wrong with a call is for wrong.
@@ -126,7 +143,9 @@ func plain(text string) string {
 	}, text)
 }
 
-func newHarness() (*deshi.Harness, error) {
+// newHarness opens what is kept. text is what new chats begin with, "" for deshi's
+// own.
+func newHarness(text string) (*deshi.Harness, error) {
 	home := os.Getenv("DESHI_HOME")
 	if home == "" {
 		user, err := os.UserHomeDir()
@@ -139,5 +158,9 @@ func newHarness() (*deshi.Harness, error) {
 	if err != nil {
 		return nil, err
 	}
-	return deshi.New(deshi.Config{Home: home, Program: "deshi CLI"})
+	config := deshi.Config{Home: home, Program: "deshi CLI"}
+	if text != "" {
+		config.Prompt = func() string { return text }
+	}
+	return deshi.New(config)
 }

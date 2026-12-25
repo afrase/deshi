@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -30,7 +31,7 @@ func addConnection(ctx context.Context, args []string, std streams) error {
 		return wrong("--url says where the server is")
 	}
 
-	harness, err := newHarness()
+	harness, err := newHarness("")
 	if err != nil {
 		return err
 	}
@@ -73,6 +74,53 @@ func addConnection(ctx context.Context, args []string, std streams) error {
 		count = fmt.Sprintf("%d models", len(models))
 	}
 	say(std.out, fmt.Sprintf("%s%s, %s: %s listed.", word, c.Name, c.Address(), count))
+	return nil
+}
+
+// setModel keeps over which API the user wants a model to be asked.
+func setModel(args []string, std streams) error {
+	flags := flag.NewFlagSet("deshi connect model", flag.ContinueOnError)
+	api := flags.String("api", "", "")
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		if err := parse(flags, args); err != nil {
+			return err
+		}
+		return wrong("it needs a model, right after model")
+	}
+	if err := parse(flags, args[1:]); err != nil {
+		return err
+	}
+	name, model, both := strings.Cut(args[0], "/")
+	switch {
+	case !both || name == "" || model == "":
+		return wrong(fmt.Sprintf("the model is given as CONNECTION/MODEL, not as %q", args[0]))
+	case *api == "":
+		return wrong("--api says which API the model is asked over")
+	}
+	harness, err := newHarness("")
+	if err != nil {
+		return err
+	}
+	all, listErr := harness.Connections()
+	i := slices.IndexFunc(all, func(c deshi.Connection) bool { return c.Name == name })
+	if i < 0 {
+		return cmp.Or(listErr, fmt.Errorf("there is no connection %q", name))
+	}
+	c := all[i]
+	said, line := c.Models[model], args[0]+" is asked over "+*api+" from now on."
+	if said.API = deshi.API(*api); *api == "auto" {
+		said.API, line = "", "The API of "+args[0]+" is found out by itself from now on."
+	}
+	if c.Models == nil {
+		c.Models = map[string]deshi.Said{}
+	}
+	if c.Models[model] = said; said.API == "" && len(said.Efforts) == 0 && !said.NoEffort {
+		delete(c.Models, model)
+	}
+	if err := harness.SaveConnection(c); err != nil {
+		return err
+	}
+	say(std.out, line)
 	return nil
 }
 
