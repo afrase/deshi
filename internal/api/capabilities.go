@@ -1,9 +1,9 @@
 package api
 
 import (
-	"cmp"
 	"encoding/json"
-	"slices"
+
+	"github.com/afrase/deshi/internal/connect"
 )
 
 // supported has whatever the server wrote. In a *bool a "yes" would be a no.
@@ -39,12 +39,8 @@ func (c *capabilities) adaptive() *bool {
 	return nil
 }
 
-// rank sorts the levels that a server names. It gives them in an object, whose
-// fields have no order. No level is ever offered because it stands here.
-var rank = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
-
 // efforts gives nil if the server says nothing of them, and an empty list if
-// it says that there are none. A level without a rank goes to the end.
+// it says that there are none.
 func (c *capabilities) efforts() []string {
 	fields, err := ParseObject(c.Effort)
 	if err != nil {
@@ -69,12 +65,6 @@ func (c *capabilities) efforts() []string {
 	if !said {
 		return nil
 	}
-	place := func(level string) int {
-		if i := slices.Index(rank, level); i >= 0 {
-			return i
-		}
-		return len(rank)
-	}
-	slices.SortStableFunc(levels, func(a, b string) int { return cmp.Compare(place(a), place(b)) })
+	connect.SortEfforts(levels) // the fields of an object have no order
 	return levels
 }

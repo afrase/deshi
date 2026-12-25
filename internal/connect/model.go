@@ -11,6 +11,21 @@ import (
 // text.
 var Order = []API{Responses, Messages, Chat}
 
+// rank sorts levels that somebody has named in no order. No level is ever offered
+// because it stands here.
+var rank = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+// SortEfforts puts levels in their usual order, and at the end those that have none.
+func SortEfforts(levels []string) {
+	place := func(level string) int {
+		if i := slices.Index(rank, level); i >= 0 {
+			return i
+		}
+		return len(rank)
+	}
+	slices.SortStableFunc(levels, func(a, b string) int { return cmp.Compare(place(a), place(b)) })
+}
+
 // APIsFor gives the APIs to ask a model over, the likeliest first, and who says
 // so of that one. If the user does, there are no others.
 func (l Listing) APIsFor(c Connection, id string) ([]API, Source) {

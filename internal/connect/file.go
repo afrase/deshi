@@ -288,19 +288,23 @@ func readJSON(path string, v any) error {
 	return nil
 }
 
-// writeJSON puts a new file in the old one's place, so that a reader or a
-// crash meets one of the two, whole.
 func writeJSON(path string, raw json.RawMessage) error {
 	var b bytes.Buffer
 	if err := json.Indent(&b, raw, "", "  "); err != nil {
 		return err
 	}
 	b.WriteByte('\n')
+	return Replace(path, b.Bytes())
+}
+
+// Replace puts a new file in the old one's place, so that a reader or a crash
+// meets one of the two, whole. Only the user can read it.
+func Replace(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*") // 0600
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(b.Bytes())
+	_, err = f.Write(data)
 	if err == nil {
 		err = f.Sync()
 	}
