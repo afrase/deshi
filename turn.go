@@ -382,14 +382,15 @@ func (s *Session) prod(note string) {
 func (s *Session) lost(reply log.Reply, err error) {
 	t := s.turn
 	failure := logged(err)
-	easier := s.remedy(failure, !begun(reply))
+	t.answered(reply)
+	easier := s.remedy(failure)
 	wait, again := time.Duration(0), true
 	if easier != nil {
 		t.tries = api.Retry{}
 	} else {
 		wait, again = t.tries.Next(err, s.h.clock.slept(t.began))
 		// The tries are used up, so a smaller request gets only one.
-		if !again && !begun(reply) && mayBeAField(failure) && t.less(view.Proven(s.records), failure, t.bytes) {
+		if !again && mayBeAField(failure) && t.less(view.Proven(s.records), failure, t.bytes) {
 			easier, again = s.send, true
 		}
 	}

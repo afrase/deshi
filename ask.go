@@ -125,13 +125,14 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 			return reply, nil
 		}
 		failure := logged(err)
-		if q.remedy(failure, tokens, !begun(reply)) {
+		q.answered(reply)
+		if q.remedy(failure, tokens) {
 			tries = api.Retry{}
 			continue
 		}
 		wait, again := tries.Next(err, q.s.h.clock.slept(began))
 		if !again {
-			if !begun(reply) && mayBeAField(failure) && q.less(q.proof, failure, 0) {
+			if mayBeAField(failure) && q.less(q.proof, failure, 0) {
 				continue
 			}
 			return log.Reply{}, errorOf(failure)
@@ -144,11 +145,11 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 
 // remedy is that of a turn, but it halves the chat only once and never makes
 // it anew.
-func (q *inquiry) remedy(failure *log.Error, tokens int64, fields bool) bool {
+func (q *inquiry) remedy(failure *log.Error, tokens int64) bool {
 	if !refused(failure, tokens, q.options.Window) {
 		return false
 	}
-	if fields && ErrorKind(failure.Kind) == KindRefused && q.less(q.proof, failure, 0) {
+	if ErrorKind(failure.Kind) == KindRefused && q.less(q.proof, failure, 0) {
 		return true
 	}
 	if q.half != nil {

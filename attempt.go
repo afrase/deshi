@@ -20,6 +20,7 @@ type attempt struct {
 	before  *log.Options // to go back to if a guess was wrong; nil: none was made
 	guessed bool         // a guess was wrong, so there are no more of them
 	forget  *log.Shrink  // the model's own thinking is left out too; nil: it isn't
+	begun   bool         // the server has begun to answer with these options, so it takes them
 }
 
 func newAttempt(o log.Options) attempt {
@@ -45,6 +46,8 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 	namesEffort := effort && names(failure, a.options.Model, "effort", "output_config")
 	named := namesThinking || namesEffort
 	switch {
+	case a.begun:
+		return false
 	case !thinking && !effort:
 		a.goBack()
 		return false
@@ -82,7 +85,7 @@ func (a *attempt) goBack() {
 	if a.before == nil {
 		return
 	}
-	a.options, a.before, a.guessed = *a.before, nil, true
+	a.options, a.before, a.guessed, a.begun = *a.before, nil, true, false
 	if a.options.Adaptive { // else only a halving is left, and that has no thinking either
 		a.forget = nil
 	}
@@ -122,6 +125,7 @@ func mayBeAField(failure *log.Error) bool {
 	}
 }
 
-// begun says whether any of a reply came. Then the server took the request as
-// it was, and no field of it is the reason that the rest is missing.
-func begun(r log.Reply) bool { return r.Text != "" || r.Thinking != "" }
+// answered takes in what came of a reply before it was lost. If any did, the
+// server took the request as it was, and no field of it is the reason that the
+// rest is missing.
+func (a *attempt) answered(r log.Reply) { a.begun = a.begun || r.Text != "" || r.Thinking != "" }

@@ -130,14 +130,14 @@ func lastCompact(records []log.Record) (log.Compact, bool) {
 }
 
 // remedy gives what may help after the server refused a request for what is
-// in it, or nil. First it leaves out fields that nobody said the model takes,
-// unless fields says that they can't be the reason. Before anything is lost it
-// then tries half of the images and outputs. If it is clear that the size was
-// the reason, the chat is then made shorter without the model. If not, as with
-// a 400 that may be about money, the chat stays as it is and the user decides.
+// in it, or nil. First it leaves out fields that nobody said the model takes.
+// Before anything is lost it then tries half of the images and outputs. If it
+// is clear that the size was the reason, the chat is then made shorter without
+// the model. If not, as with a 400 that may be about money, the chat stays as
+// it is and the user decides.
 //
 // It sets the kind of the failure if more is known than the server said.
-func (s *Session) remedy(failure *log.Error, fields bool) func() {
+func (s *Session) remedy(failure *log.Error) func() {
 	t := s.turn
 	if !refused(failure, t.tokens, t.options.Window) {
 		return nil
@@ -145,7 +145,7 @@ func (s *Session) remedy(failure *log.Error, fields bool) func() {
 	t.full = t.full || ErrorKind(failure.Kind) == KindTooBig
 	tried := t.trial != nil
 	t.trial = nil // refused, so nothing has changed
-	if fields && ErrorKind(failure.Kind) == KindRefused && t.less(view.Proven(s.records), failure, t.bytes) {
+	if ErrorKind(failure.Kind) == KindRefused && t.less(view.Proven(s.records), failure, t.bytes) {
 		return s.send
 	}
 	if !tried && t.halvings < maxHalvings {
