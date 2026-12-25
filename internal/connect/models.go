@@ -19,6 +19,9 @@ type Listing struct {
 	Key    KeyForm // that the server took, or else the likely one
 	Models []Model
 	Found  map[string]map[API]Found // by model id
+	// Public gives what a public list says of a model, by its id. nil: there is none.
+	Public func(id string) Public
+	Usual  []string // the efforts that most models of that list take
 }
 
 // KeyForm is the header in which a key is sent.

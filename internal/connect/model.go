@@ -26,8 +26,24 @@ func SortEfforts(levels []string) {
 	slices.SortStableFunc(levels, func(a, b string) int { return cmp.Compare(place(a), place(b)) })
 }
 
+// Public is what a public list says of a model. It is believed where the user and
+// the server say nothing.
+type Public struct {
+	API     API // over which it is served by the one who has it; "": not said
+	Efforts []string
+	Limits  Limits
+}
+
+func (l Listing) public(id string) Public {
+	if l.Public == nil {
+		return Public{}
+	}
+	return l.Public(id)
+}
+
 // APIsFor gives the APIs to ask a model over, the likeliest first, and who says
-// so of that one. If the user does, there are no others.
+// so of that one. If the user does, there are no others. What a public list says
+// only decides where the server leaves it open.
 func (l Listing) APIsFor(c Connection, id string) ([]API, Source) {
 	if said := cmp.Or(c.Models[id].API, c.API); said != "" {
 		return []API{said}, FromUser
@@ -36,17 +52,20 @@ func (l Listing) APIsFor(c Connection, id string) ([]API, Source) {
 	if i := l.index(id); i >= 0 {
 		listed = l.Models[i].APIs
 	}
-	apis := slices.Clone(Order)
+	apis, public := slices.Clone(Order), l.public(id).API
 	refused := func(a API) bool { return l.Found[id][a].No }
 	slices.SortStableFunc(apis, func(a, b API) int {
 		return cmp.Or(
 			first(!refused(a), !refused(b)),
 			first(slices.Contains(listed, a), slices.Contains(listed, b)),
+			first(a == public, b == public),
 		)
 	})
 	switch {
 	case slices.Contains(listed, apis[0]):
 		return apis, FromServer
+	case apis[0] == public:
+		return apis, FromCatalog
 	case slices.ContainsFunc(apis, refused):
 		return apis, FromRefusal
 	default:
@@ -82,7 +101,8 @@ func (l Listing) Model(c Connection, id string, over API) Model {
 	if over != "" {
 		m.API = over
 	}
-	said, found := c.Models[id], l.Found[id][m.API]
+	said, found, public := c.Models[id], l.Found[id][m.API], l.public(id)
+	m.size(c.Limits[id], public.Limits)
 	if c.Limits[id].Output == 0 && found.Output > 0 {
 		m.Limits.Output = found.Output
 	}
@@ -99,17 +119,47 @@ func (l Listing) Model(c Connection, id string, over API) Model {
 	if m.Efforts == nil {
 		m.Efforts, m.EffortsFrom = found.Efforts, FromRefusal
 	}
+	if m.Efforts == nil {
+		m.Efforts, m.EffortsFrom = public.Efforts, FromCatalog
+	}
 	if len(m.Efforts) == 0 && len(said.Efforts) > 0 {
 		m.EffortsFrom = FromUser
 	}
 	all := union(m.Efforts, said.Efforts)
-	left := slices.DeleteFunc(slices.Clone(all), func(e string) bool { return slices.Contains(found.Refused, e) })
+	untaken := func(levels []string) []string {
+		return slices.DeleteFunc(slices.Clone(levels), func(e string) bool { return slices.Contains(found.Refused, e) })
+	}
+	left, others := untaken(all), untaken(l.Usual)
 	switch {
-	case len(all) == 0 && m.Efforts != nil: // the server says that there are none
-	case len(left) == 0: // if all were refused, the list was wrong
-		m.Efforts, m.EffortsFrom = nil, FromNobody
-	default:
+	case len(all) == 0 && m.Efforts != nil: // somebody says that there are none
+	case len(left) > 0:
 		m.Efforts = left
+	case len(others) > 0: // if all were refused, the list was wrong
+		m.Efforts, m.EffortsFrom = others, FromOthers
+	default:
+		m.Efforts, m.EffortsFrom = nil, FromNobody
 	}
 	return m
+}
+
+// size fills in what neither the user nor the server says of the size. Some servers
+// refuse a request if the chat and the longest reply don't fit together, so then the
+// reply is no more than a quarter of the window.
+func (m *Model) size(typed, public Limits) {
+	switch {
+	case typed.Window > 0:
+		m.LimitsFrom = FromUser
+	case m.Limits.Window > 0:
+		m.LimitsFrom = FromServer
+	case public.Window > 0:
+		m.LimitsFrom = FromCatalog
+	}
+	filled := Limits{cmp.Or(m.Limits.Window, public.Window), cmp.Or(m.Limits.Output, public.Output)}
+	if filled == m.Limits {
+		return
+	}
+	if filled.Window > 0 && typed.Output == 0 {
+		filled.Output = min(filled.Output, filled.Window/4)
+	}
+	m.Limits = filled
 }
