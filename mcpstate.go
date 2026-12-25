@@ -40,7 +40,7 @@ type MCPHow string
 // The states of a server.
 const (
 	MCPOff         MCPHow = "off"             // the user has turned it off
-	MCPNotAllowed  MCPHow = "not allowed"     // it is a project's, and Config.ProjectServers says no
+	MCPNotAllowed  MCPHow = "not allowed"     // it is a project's, and Config.ProjectServers says no; Server.Off says if it is off too
 	MCPNotChecked  MCPHow = "not checked"     // nothing is known to be wrong with it, but nobody has asked it now
 	MCPOK          MCPHow = "ok"              // it was reached
 	MCPFailed      MCPHow = "failed"          // it can't be used, and Err says why
@@ -101,10 +101,10 @@ func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
 		states[i].SignedIn = h.signedIn(server)
 		_, unfilled := server.Fill(h.projectEnv(server, env))
 		switch {
-		case server.Off:
-			states[i].How = MCPOff
 		case !allowed && server.Source != h.servers.Path():
 			states[i].How = MCPNotAllowed
+		case server.Off:
+			states[i].How = MCPOff
 		case unfilled != nil:
 			states[i].How, states[i].Err = MCPFailed, &serverError{server.Name, " can't be used: " + unfilled.Error(), unfilled}
 		}
