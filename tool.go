@@ -12,6 +12,10 @@ type Tool struct {
 	Name        string
 	Description string
 	Schema      json.RawMessage // of its arguments, a JSON Schema of the type object; nil if it takes none
+	// Asks says that the tool waits for the user. A message that they send
+	// meanwhile takes the question back at once, and what the model called after
+	// it in the same reply doesn't run: it was written before the answer.
+	Asks bool
 }
 
 // ToolResult is what a tool gave.

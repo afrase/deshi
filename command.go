@@ -208,14 +208,21 @@ func (s *Session) ran(c *command, r log.Result) {
 	t := s.turn
 	t.busy, t.command = false, nil
 	s.answer(r)
-	running := r.How == log.HowRunning
+	running, behind := r.How == log.HowRunning, ""
 	if running || r.Left {
 		s.keep(c, !running)
 	}
 	// The model wrote its commands as a sequence, so they don't go on beside
-	// one that isn't over.
-	for running && t.end == nil && len(t.calls) > 0 {
-		s.answer(log.Result{Call: t.calls[0].Call, How: log.HowNotRun, Text: shell.NotRunBehind})
+	// one that isn't over. Nor may they before it has read what the user said.
+	switch {
+	case running:
+		behind = shell.NotRunBehind
+	case t.asks:
+		behind = notRunAsked
+	}
+	t.asks = false
+	for behind != "" && t.end == nil && len(t.calls) > 0 {
+		s.answer(log.Result{Call: t.calls[0].Call, How: log.HowNotRun, Text: behind})
 	}
 	s.next()
 }

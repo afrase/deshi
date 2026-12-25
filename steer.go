@@ -26,8 +26,9 @@ type steer struct {
 // The model gets it with the next request: after the commands of its last
 // reply, before the next try of a failed one, or in one more request if the
 // model was just done. No command is ended for it, but one that runs for ten
-// more seconds goes on in the background. A turn that only makes the chat
-// shorter takes no message.
+// more seconds goes on in the background. A call to a tool server is waited for,
+// and one that asks the user something is taken back at once. A turn that only
+// makes the chat shorter takes no message.
 func (s *Session) Steer(ctx context.Context, p Prompt) (taken bool, err error) {
 	var m *steer
 	err = s.speak(ctx, func() error {
@@ -105,9 +106,13 @@ func (s *Session) take() bool {
 }
 
 // hurry gives the command in front a last few seconds, unless m is taken
-// back meanwhile.
+// back meanwhile. A question to the user has none: the message is their answer.
 func (s *Session) hurry(m *steer) {
 	t := s.turn
+	if t.asks {
+		t.handOver()
+		return
+	}
 	if len(t.calls) == 0 {
 		return
 	}

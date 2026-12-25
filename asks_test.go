@@ -1,0 +1,159 @@
+package deshi
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/afrase/deshi/fake"
+)
+
+// What stands behind a question to the user in the same reply was written
+// before the answer, so it doesn't run, however the question ends.
+func TestNothingRunsBehindAQuestion(t *testing.T) {
+	const behind = "\nresult c2 not run [not run: the call before it asked the user]\nresult c3 not run [not run: the call before it asked the user]\n"
+	question := uses(`{"server":"shop","tool":"ask","arguments":{}}`)
+	waits := func(ctx context.Context) (ToolResult, error) {
+		<-ctx.Done()
+		return ToolResult{}, ctx.Err()
+	}
+	for name, c := range map[string]struct {
+		call   fake.Part
+		answer func(context.Context) (ToolResult, error)
+		while  func(*chat) // the question is open
+		want   string
+	}{
+		"answered": {
+			question, func(context.Context) (ToolResult, error) { return ToolResult{Text: "The user answered: no"}, nil }, nil,
+			"result c1 ended The user answered: no\n[done in T s]" + behind + "request\nreply end Fine.",
+		},
+		"it broke off": {
+			question, func(context.Context) (ToolResult, error) { return ToolResult{}, errors.New("no window") }, nil,
+			"result c1 unknown [broke off after T s: no window. It may or may not have been done]" + behind + "request\nreply end Fine.",
+		},
+		"a message instead": {
+			question, waits, func(c *chat) {
+				if taken, err := c.Steer(c.b.t.Context(), Prompt{Text: "Keep it."}); !taken || err != nil {
+					c.b.t.Errorf("the message was taken: %v, %v", taken, err)
+				}
+			},
+			"result c1 stopped [taken back: the user sent a message instead]" + behind + "input Keep it.\nrequest\nreply end Fine.",
+		},
+		"Stop": {
+			question, waits, func(c *chat) { c.b.must(c.Stop(c.b.t.Context())) },
+			"result c1 stopped [stopped by the user after T s. It may or may not have been done]" +
+				"\nresult c2 not run [not run: the user pressed Stop]\nresult c3 not run [not run: the user pressed Stop]\nend stopped",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, fake.Reply{fake.Text("Drop it?"), c.call, fake.Command{Command: "touch never"}, question}, fake.Reply{fake.Text("Fine.")})
+			b.time.stop() // the question must not wait for the seconds that a command gets
+			chat := b.create()
+			open := make(chan struct{}, 1)
+			server := newOven(func(ctx context.Context, _ string) (ToolResult, error) {
+				open <- struct{}{}
+				return c.answer(ctx)
+			})
+			server.name, server.tools = "shop", []Tool{{Name: "ask", Asks: true}}
+			chat.Serve(server)
+			chat.say("Tidy up")
+			<-open
+			if c.while != nil {
+				c.while(chat)
+			}
+			chat.ends(1)
+			if got := told(chat.closeAndCompare()); !strings.Contains(got, "\ncommand\n"+c.want) {
+				t.Errorf("got\n%s", got)
+			}
+			if _, err := os.Stat(filepath.Join(b.folder, "never")); err == nil {
+				t.Error("the command ran")
+			}
+			if n := len(server.called()); n != 1 {
+				t.Errorf("it was asked %d times", n)
+			}
+			b.checkPrefixes()
+		})
+	}
+}
+
+// A message that is there already leaves nothing to ask, and to have a question
+// tool explained asks nobody.
+func TestAMessageBeforeAQuestion(t *testing.T) {
+	hold := make(chan struct{})
+	b := newBakery(
+		t, nil,
+		fake.Reply{
+			fake.Text("Hm."), fake.Silence(hold), uses(`{"server":"shop","tool":"ask"}`), fake.Command{Command: "echo rye"},
+			uses(`{"server":"shop","tool":"ask","arguments":{}}`), fake.Command{Command: "touch never"},
+		},
+		fake.Reply{fake.Text("Fine.")},
+	)
+	b.time.stop()
+	c := b.create()
+	server := newOven(nil)
+	server.name, server.tools = "shop", []Tool{{Name: "ask", Asks: true}}
+	c.Serve(server)
+	c.say("Tidy up")
+	c.wait("text", func(events []Event) bool { return count[Text](events, nil) > 0 })
+	answer := make(chan bool)
+	go func() {
+		taken, err := c.Steer(t.Context(), Prompt{Text: "Keep it."})
+		answer <- taken && err == nil
+	}()
+	for waits := 0; waits == 0; {
+		c.do(func() { waits = len(c.turn.steers) })
+	}
+	close(hold)
+	if !<-answer {
+		t.Error("the message was not taken")
+	}
+	c.ends(1)
+	want := "command\nresult c2 ended rye\n[exit 0, T s]\nresult c3 not run [not run: the user has sent a message]\n" +
+		"result c4 not run [not run: the call before it asked the user]\ninput Keep it.\nrequest\nreply end Fine.\nend done"
+	if got := told(c.closeAndCompare()); !strings.HasSuffix(got, want) {
+		t.Errorf("got\n%s", got)
+	}
+	if calls := server.called(); calls != nil {
+		t.Errorf("it was asked %q", calls)
+	}
+}
+
+// Any other call goes on: it can't go to the background, and the message waits.
+func TestAMessageDuringACall(t *testing.T) {
+	b := newBakery(t, nil, fake.Reply{uses(`{"server":"oven","tool":"clean","arguments":{}}`)}, fake.Reply{fake.Text("Fine.")})
+	c := b.create()
+	hold, open := make(chan struct{}), make(chan struct{}, 1)
+	c.Serve(newOven(func(ctx context.Context, _ string) (ToolResult, error) {
+		open <- struct{}{}
+		select {
+		case <-hold:
+			return ToolResult{Text: "Clean."}, nil
+		case <-ctx.Done():
+			return ToolResult{}, ctx.Err()
+		}
+	}))
+	b.time.stop()
+	c.say("Clean it")
+	<-open
+	answer := make(chan bool)
+	go func() {
+		taken, err := c.Steer(t.Context(), Prompt{Text: "Use soap."})
+		answer <- taken && err == nil
+	}()
+	for waits := 0; waits == 0; {
+		c.do(func() { waits = len(b.time.asked()) })
+	}
+	b.time.run()    // the ten seconds of a command
+	c.do(func() {}) // are over
+	close(hold)
+	if !<-answer {
+		t.Error("the message was not taken")
+	}
+	c.ends(1)
+	if got := told(c.closeAndCompare()); !strings.HasSuffix(got, "result c1 ended Clean.\n[done in T s]\ninput Use soap.\nrequest\nreply end Fine.\nend done") {
+		t.Errorf("got\n%s", got)
+	}
+}

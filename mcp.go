@@ -26,7 +26,7 @@ const mcp = "mcp"
 // errand is a call that is to go to a server.
 type errand struct {
 	server    served
-	tool      string
+	tool      Tool
 	arguments json.RawMessage
 }
 
@@ -44,11 +44,11 @@ func notCalled(format string, args ...any) finding {
 //nolint:contextcheck // a call outlives the one that began the turn
 func (s *Session) consult(call log.Call) {
 	t := s.turn
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	// It can't go on in the background, so a message waits for it.
-	t.busy, t.command, t.cancel, t.handOver = true, nil, cancel, func() {}
+	t.busy, t.command, t.cancel, t.handOver = true, nil, func() { cancel(nil) }, func() {}
 	s.work(func() {
-		defer cancel()
+		defer cancel(nil)
 		e, found := s.lookUp(ctx, call.Input)
 		if ctx.Err() != nil {
 			s.report(t, s.calledOff)
@@ -61,7 +61,7 @@ func (s *Session) consult(call log.Call) {
 			return
 		}
 		began := false
-		s.report(t, func() { began = s.asked(call, e) })
+		s.report(t, func() { began = s.asked(call, e, cancel) })
 		if !began {
 			return
 		}
@@ -121,7 +121,7 @@ func (s *Session) lookUp(ctx context.Context, input json.RawMessage) (*errand, f
 	case len(lacks) > 1:
 		why = fmt.Sprintf("these are missing: %q", lacks)
 	default:
-		return &errand{server, tool.Name, arguments}, finding{}
+		return &errand{server, tool, arguments}, finding{}
 	}
 	return nil, finding{log.HowNotRun, explained.text, notCalled("%s", why).last}
 }
@@ -142,13 +142,21 @@ func argumentsOf(received json.RawMessage) (arguments json.RawMessage, given boo
 	return received, true
 }
 
-// asked logs that a server is about to be asked, or says no if the turn has
-// ended meanwhile.
-func (s *Session) asked(call log.Call, e *errand) bool {
+// asked logs that a server is about to be asked. It says no if that is needed no
+// more: the turn has ended meanwhile, or the user has said something already.
+func (s *Session) asked(call log.Call, e *errand, cancel context.CancelCauseFunc) bool {
 	t := s.turn
+	t.asks = e.tool.Asks
+	if t.asks && t.end == nil && len(t.steers) > 0 {
+		s.ran(nil, log.Result{Call: call.Call, How: log.HowNotRun, Text: "[not run: the user has sent a message]"})
+		return false
+	}
+	if t.asks {
+		t.handOver = func() { cancel(errTakenBack) }
+	}
 	if t.end == nil {
 		err := s.add(log.Command{
-			Call: call.Call, Server: e.server.name, Tool: e.tool, Out: outputFile(call.Call),
+			Call: call.Call, Server: e.server.name, Tool: e.tool.Name, Out: outputFile(call.Call),
 			Start: time.Now().UTC().Truncate(time.Millisecond),
 		})
 		if err == nil {
@@ -170,7 +178,7 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 		shots []shot
 	}
 	came, err := away(ctx, s, func() (answer, error) {
-		result, err := e.server.Call(ctx, e.tool, e.arguments)
+		result, err := e.server.Call(ctx, e.tool.Name, e.arguments)
 		if err != nil {
 			return answer{}, err
 		}
@@ -180,6 +188,8 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 	r := log.Result{Call: call, How: log.HowEnded, Took: took.Milliseconds(), Failed: came.Failed, Bytes: int64(len(came.Text))}
 	last := fmt.Sprintf("[done in %.1f s]", took.Seconds())
 	switch {
+	case err != nil && errors.Is(context.Cause(ctx), errTakenBack):
+		r.How, last = log.HowStopped, "[taken back: "+errTakenBack.Error()+"]"
 	case err != nil && ctx.Err() != nil:
 		r.How = log.HowStopped
 		s.report(t, func() { last = stoppedCall(took, t.end) })
@@ -198,7 +208,13 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 	return r
 }
 
-const maybeDone = "It may or may not have been done"
+// errTakenBack is why a question ends without an answer.
+var errTakenBack = errors.New("the user sent a message instead")
+
+const (
+	notRunAsked = "[not run: the call before it asked the user]"
+	maybeDone   = "It may or may not have been done"
+)
 
 // stoppedCall is what the model reads of a call that was going on when its turn
 // was halted.
