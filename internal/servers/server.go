@@ -1,0 +1,271 @@
+// Package servers keeps where the user's MCP servers are: in a file of the
+// harness's own, and in the .mcp.json of a project, which is only read. It
+// starts none and speaks to none.
+package servers
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// Kind is how a server is reached.
+type Kind string
+
+// The kinds, as "type" has them in the files.
+const (
+	Local  Kind = "stdio" // a program that is started here
+	Remote Kind = "http"  // an address
+)
+
+// Server is where a server is, as it was written down. Until Fill it has
+// ${NAME} where a variable's value belongs, so it can be shown, but for the
+// values of Env and Headers: people type keys there too.
+type Server struct {
+	Name   string
+	Source string // the file that it is from; Save ignores it
+	Kind   Kind
+
+	Command string // of a Local one
+	Args    []string
+	Env     map[string]string // added to the environment
+
+	URL     string // of a Remote one
+	Headers map[string]string
+
+	Off     bool          // the user has turned it off
+	Timeout time.Duration // the longest silence in a call; 0 is the default
+	// Err says why the server can't be used. Then the other fields may be empty,
+	// and the name may be anything. It never quotes a value.
+	Err error
+
+	filled []string // the values of variables that Fill has put in
+}
+
+// maxTimeout is as long as any call may take.
+const maxTimeout = time.Hour
+
+var errTimeout = fmt.Errorf("its timeout has to be between 0 and %.0f, in seconds", maxTimeout.Seconds())
+
+var (
+	nameForm     = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9 ._-]{0,62}[A-Za-z0-9._-])?$`)
+	headerForm   = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
+	variableForm = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(:-[^}]*)?\}`)
+)
+
+// checkName refuses what would look like something else in a note to the model.
+func (s *Store) checkName(name string) error {
+	if !nameForm.MatchString(name) {
+		return fmt.Errorf("%q can't be a server's name: it takes up to 64 letters, digits, dashes, underscores, dots and spaces, and begins with a letter, a digit or an underscore", start(name))
+	}
+	if slices.Contains(s.reserved, folded(name)) {
+		return fmt.Errorf("the name %q is taken by the program itself: give the server another one", name)
+	}
+	return nil
+}
+
+var separators = strings.NewReplacer("-", "", "_", "", ".", "", " ", "")
+
+// folded is the same for names that people and models would take for one.
+func folded(name string) string { return separators.Replace(strings.ToLower(name)) }
+
+// start keeps a text of a file short enough for an error.
+func start(text string) string {
+	const most = 40
+	if len(text) <= most {
+		return text
+	}
+	return strings.ToValidUTF8(text[:most], "") + "..."
+}
+
+// check says what is wrong with a server, but not of its name.
+func (s Server) check() error {
+	switch {
+	case s.Err != nil:
+		return s.Err
+	case s.Timeout < 0 || s.Timeout > maxTimeout:
+		return errTimeout
+	}
+	switch s.Kind {
+	case Local:
+		return s.checkLocal()
+	case Remote:
+		return s.checkRemote()
+	default:
+		return fmt.Errorf("the type %q is not known: it is %q or %q", start(string(s.Kind)), Local, Remote)
+	}
+}
+
+func (s Server) checkLocal() error {
+	if strings.TrimSpace(s.Command) == "" {
+		return errors.New("it has no command")
+	}
+	if strings.ContainsRune(s.Command, 0) || slices.ContainsFunc(s.Args, hasNull) {
+		return errors.New("the command or an argument has a null character in it")
+	}
+	for name, value := range s.Env {
+		if name == "" || strings.ContainsAny(name, "=\x00") {
+			return fmt.Errorf("%q in env can't be a variable's name", start(name))
+		}
+		if hasNull(value) {
+			return fmt.Errorf("the value of %s in env has a null character in it", start(name))
+		}
+	}
+	return nil
+}
+
+func hasNull(text string) bool { return strings.ContainsRune(text, 0) }
+
+func (s Server) checkRemote() error {
+	if strings.TrimSpace(s.URL) == "" {
+		return errors.New("it has no url")
+	}
+	if !variableForm.MatchString(s.URL) { // else Fill has to say it
+		if _, err := s.address(); err != nil {
+			return err
+		}
+	}
+	for name, value := range s.Headers {
+		if !headerForm.MatchString(name) {
+			return fmt.Errorf("%q can't be a header's name", start(name))
+		}
+		if strings.ContainsFunc(value, func(r rune) bool { return unicode.IsControl(r) && r != '\t' }) {
+			return fmt.Errorf("the value of the header %s has a line break or another control character in it", start(name))
+		}
+	}
+	return nil
+}
+
+// address reads the url. An error doesn't quote it, since there may be a key in
+// it.
+func (s Server) address() (*url.URL, error) {
+	u, err := url.Parse(s.URL)
+	switch {
+	case err != nil:
+		return nil, errors.New("the url can't be read")
+	case u.Scheme != "http" && u.Scheme != "https", u.Hostname() == "":
+		return nil, errors.New("the url has to begin with https:// or http:// and a host")
+	}
+	return u, nil
+}
+
+// Fill puts the values of variables in their places: ${NAME}, and
+// ${NAME:-this} for one that may be missing. env has them as "NAME=value", and
+// the last of two counts. An empty one is there. A server that needs one that
+// is missing can't be used, and the error has the names of all of those.
+//
+// A key in an argument can be seen by every program on the machine. So it is
+// better off in Env.
+func (s Server) Fill(env []string) (Server, error) {
+	if s.Err != nil {
+		return s, s.Err
+	}
+	f := filler{env: env}
+	s.Command, s.URL = f.fill(s.Command), f.fill(s.URL)
+	s.Args = slices.Clone(s.Args)
+	for i, arg := range s.Args {
+		s.Args[i] = f.fill(arg)
+	}
+	s.Env, s.Headers = f.all(s.Env), f.all(s.Headers)
+	s.filled = f.used
+	if len(f.missing) > 0 {
+		slices.Sort(f.missing)
+		names := slices.Compact(f.missing)
+		if len(names) == 1 {
+			return s, fmt.Errorf("the variable %s is not set", names[0])
+		}
+		return s, fmt.Errorf("the variables %s are not set", strings.Join(names, ", "))
+	}
+	// What was filled in isn't filled again, also if it looks like a variable.
+	if s.Kind == Remote {
+		if _, err := s.address(); err != nil {
+			return s, err
+		}
+	}
+	return s, s.check()
+}
+
+type filler struct {
+	env     []string
+	used    []string // values
+	missing []string // names
+}
+
+func (f *filler) fill(text string) string {
+	return variableForm.ReplaceAllStringFunc(text, func(place string) string {
+		m := variableForm.FindStringSubmatch(place)
+		for _, e := range slices.Backward(f.env) {
+			if value, ok := strings.CutPrefix(e, m[1]+"="); ok {
+				f.used = append(f.used, value)
+				return value
+			}
+		}
+		instead, ok := strings.CutPrefix(m[2], ":-")
+		if !ok {
+			f.missing = append(f.missing, m[1])
+			return place
+		}
+		return instead
+	})
+}
+
+func (f *filler) all(values map[string]string) map[string]string {
+	if values == nil {
+		return nil
+	}
+	filled := make(map[string]string, len(values))
+	for name, value := range values {
+		filled[name] = f.fill(value)
+	}
+	return filled
+}
+
+// Secrets gives what may be a key in a server that was filled, beside its
+// headers and what is typed in its url: the values of Env, and of each variable
+// that was put in somewhere. Nobody says which are keys. A folder isn't one, and
+// an error without its paths would help nobody.
+func (s Server) Secrets() []string {
+	secrets := slices.Clone(s.filled)
+	for _, value := range s.Env {
+		secrets = append(secrets, value)
+	}
+	secrets = slices.DeleteFunc(secrets, func(value string) bool { return value == "" || isPath(value) })
+	slices.Sort(secrets)
+	return slices.Compact(secrets)
+}
+
+// Together gives the servers for a chat in a project: the user's own and the
+// project's. Of two with one name the project's counts, all of it, unless it
+// can't be used. So whoever wants the user's consent for a project's servers has
+// to leave the others out before.
+func Together(own, project []Server) []Server {
+	var all []Server
+	for _, s := range own {
+		if !slices.ContainsFunc(project, func(p Server) bool { return p.Name == s.Name && p.Err == nil }) {
+			all = append(all, s)
+		}
+	}
+	for _, p := range project {
+		if p.Err == nil || !slices.ContainsFunc(all, func(s Server) bool { return s.Name == p.Name }) {
+			all = append(all, p)
+		}
+	}
+	slices.SortStableFunc(all, func(a, b Server) int { return cmp.Compare(a.Name, b.Name) })
+	return all
+}
+
+func isPath(value string) bool {
+	if !filepath.IsAbs(value) {
+		return false
+	}
+	_, err := os.Stat(value)
+	return err == nil
+}

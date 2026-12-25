@@ -1,0 +1,193 @@
+package servers
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/files"
+)
+
+const (
+	serversName = "mcp.json"
+	lockName    = "mcp.lock"
+	fieldAll    = "mcpServers" // the one of a file's fields that is ours
+)
+
+// The most that is read of a file, in bytes. A project's comes from anybody.
+const (
+	maxOwn     = 1 << 20
+	maxProject = 256 << 10
+)
+
+// Store is the servers in one folder. Any number of programs may use the same
+// folder.
+type Store struct {
+	home     string
+	reserved []string // folded
+}
+
+// New gives the servers in home, a folder that is made when it is needed. The
+// reserved names are those of the host's own servers: no server of a file can
+// have one, nor one that only differs in its case and its separators.
+func New(home string, reserved ...string) *Store {
+	s := &Store{home: home}
+	for _, name := range reserved {
+		s.reserved = append(s.reserved, folded(name))
+	}
+	return s
+}
+
+// Path is the file with the user's own servers. It is their Source.
+func (s *Store) Path() string { return filepath.Join(s.home, serversName) }
+
+func (s *Store) lock() string { return filepath.Join(s.home, lockName) }
+
+// List gives the user's own servers in the order of the file. One that can't be
+// used is there with the reason. An error means that the file as a whole can't
+// be read.
+func (s *Store) List() ([]Server, error) {
+	_, entries, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	return s.servers(ownFormat, s.Path(), entries), nil
+}
+
+func (s *Store) servers(f format, source string, entries api.Object) []Server {
+	var all []Server
+	for _, e := range entries {
+		server := f.read(e.Name, source, e.Value)
+		if err := s.checkName(e.Name); err != nil {
+			server.Err = err
+		}
+		all = append(all, server)
+	}
+	return all
+}
+
+// Save adds a server, or changes the one of its name. Nothing else in the file
+// changes.
+func (s *Store) Save(server Server) error {
+	if err := s.checkName(server.Name); err != nil {
+		return err
+	}
+	if err := server.checkToSave(); err != nil {
+		return fmt.Errorf("the server %q can't be saved: %w", server.Name, err)
+	}
+	return s.change(func(entries api.Object) (api.Object, error) {
+		raw, err := ownFormat.write(entries.Get(server.Name), server)
+		return entries.With(server.Name, raw), err
+	})
+}
+
+// checkToSave is stricter than what a file may have: a field of the other kind
+// would be lost without a word.
+func (s Server) checkToSave() error {
+	if err := s.check(); err != nil {
+		return err
+	}
+	switch {
+	case s.filled != nil:
+		return errors.New("the values of its variables are filled in, and they don't belong in the file")
+	case s.Kind == Local && (s.URL != "" || len(s.Headers) > 0):
+		return errors.New("a program has no url and no headers")
+	case s.Kind == Remote && (s.Command != "" || len(s.Args) > 0 || len(s.Env) > 0):
+		return errors.New("a server with a url has no command, args or env")
+	}
+	return nil
+}
+
+// Remove takes a server out of the file, also one that can't be used, and
+// forgets its tools. What the key store has for it is the caller's.
+func (s *Store) Remove(name string) error {
+	return s.change(func(entries api.Object) (api.Object, error) {
+		if entries.Get(name) == nil {
+			return nil, fmt.Errorf("there is no server %q", start(name))
+		}
+		left := slices.DeleteFunc(entries, func(e api.Field) bool { return e.Name == name })
+		return left, s.forget(name)
+	})
+}
+
+// read gives the file's object, and the servers in it.
+func (s *Store) read() (whole, entries api.Object, err error) {
+	f, err := os.Open(s.Path())
+	if errors.Is(err, fs.ErrNotExist) {
+		return api.Object{}, api.Object{}, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = f.Close() }()
+	whole, entries, err = parse(f, maxOwn)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s can't be read: %w", s.Path(), err)
+	}
+	return whole, entries, nil
+}
+
+// change reads the servers, changes them and writes them back, while no other
+// program does the same. A file that can't be read is left as it is.
+func (s *Store) change(do func(api.Object) (api.Object, error)) error {
+	return files.Locked(s.lock(), func() error {
+		whole, entries, err := s.read()
+		if err != nil {
+			return err
+		}
+		if entries, err = do(entries); err != nil {
+			return err
+		}
+		raw, err := api.Encode(entries)
+		if err != nil {
+			return err
+		}
+		if raw, err = api.Encode(whole.With(fieldAll, raw)); err != nil {
+			return err
+		}
+		// Some keep such files elsewhere, with a link to them here.
+		path := s.Path()
+		if target, err := filepath.EvalSymlinks(path); err == nil {
+			path = target
+		}
+		return files.WriteJSON(path, raw)
+	})
+}
+
+// parse reads a file of servers: an object that has them by name. Of two with
+// one name the last counts, as for every program that reads JSON.
+func parse(r io.Reader, most int64) (whole, entries api.Object, err error) {
+	data, err := io.ReadAll(io.LimitReader(r, most+1))
+	if err != nil {
+		return nil, nil, err
+	}
+	if int64(len(data)) > most {
+		return nil, nil, fmt.Errorf("it is larger than %d KB", most>>10)
+	}
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // some editors put it there
+	var valid json.RawMessage
+	if err := json.Unmarshal(data, &valid); err != nil {
+		if at, ok := errors.AsType[*json.SyntaxError](err); ok {
+			return nil, nil, fmt.Errorf("line %d is not JSON: %w", bytes.Count(data[:min(at.Offset, int64(len(data)))], []byte("\n"))+1, err)
+		}
+		return nil, nil, err
+	}
+	if whole, err = api.ParseObject(data); err != nil {
+		return nil, nil, err
+	}
+	raw := whole.Get(fieldAll)
+	if raw == nil || string(raw) == "null" {
+		return whole, api.Object{}, nil
+	}
+	if entries, err = api.ParseObject(raw); err != nil {
+		return nil, nil, fmt.Errorf("%q in it is not a JSON object", fieldAll)
+	}
+	return whole, entries, nil
+}
