@@ -710,22 +710,24 @@ func TestTheAPIInAPublicList(t *testing.T) {
 	no := Found{No: true}
 	for name, c := range map[string]struct {
 		conn   Connection
+		public API
 		listed []API
 		found  map[API]Found
 		want   []API
 		from   Source
 	}{
-		"nobody else says":       {Connection{}, nil, nil, []API{Chat, Responses, Messages}, FromCatalog},
-		"the user does":          {Connection{API: Messages}, nil, nil, []API{Messages}, FromUser},
-		"the server does":        {Connection{}, []API{Messages}, nil, []API{Messages, Chat, Responses}, FromServer},
-		"the server lists some":  {Connection{}, []API{Responses, Chat}, nil, []API{Chat, Responses, Messages}, FromServer},
-		"a turn has shown it":    {Connection{}, nil, map[API]Found{Chat: no}, []API{Responses, Messages, Chat}, FromRefusal},
-		"and took it elsewhere":  {Connection{}, nil, map[API]Found{Responses: no, Messages: {}}, []API{Messages, Chat, Responses}, FromRefusal},
-		"another one is refused": {Connection{}, nil, map[API]Found{Responses: no}, []API{Chat, Messages, Responses}, FromCatalog},
+		"nobody else says":       {Connection{}, Chat, nil, nil, []API{Chat, Responses, Messages}, FromCatalog},
+		"the user does":          {Connection{API: Messages}, Chat, nil, nil, []API{Messages}, FromUser},
+		"the server does":        {Connection{}, Chat, []API{Messages}, nil, []API{Messages, Responses, Chat}, FromServer},
+		"the server lists some":  {Connection{}, Chat, []API{Responses, Chat}, nil, []API{Responses, Chat, Messages}, FromServer},
+		"the server lists all":   {Connection{}, Messages, Order, nil, []API{Messages, Responses, Chat}, FromServer},
+		"a turn has shown it":    {Connection{}, Chat, nil, map[API]Found{Chat: no}, []API{Responses, Messages, Chat}, FromRefusal},
+		"and took it elsewhere":  {Connection{}, Chat, nil, map[API]Found{Responses: no, Messages: {}}, []API{Messages, Chat, Responses}, FromRefusal},
+		"another one is refused": {Connection{}, Chat, nil, map[API]Found{Responses: no}, []API{Chat, Messages, Responses}, FromCatalog},
 	} {
 		l := Listing{
 			Models: []Model{{ID: "rye", APIs: c.listed}}, Found: map[string]map[API]Found{"rye": c.found},
-			Public: func(string) Public { return Public{API: Chat} },
+			Public: func(string) Public { return Public{API: c.public} },
 		}
 		if apis, from := l.APIsFor(c.conn, "rye"); !slices.Equal(apis, c.want) || from != c.from {
 			t.Errorf("%s: got %q from %q", name, apis, from)

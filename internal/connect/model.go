@@ -45,6 +45,8 @@ func (l Listing) public(id string) Public {
 // so of that one. If the user does, there are no others. What a public list says
 // only decides where the server leaves it open, in what it lists and in what it did:
 // an API that it took the model over after it had refused another is a sure one.
+// Chat Completions is only what the list falls back to, for a maker with an API of
+// its own: it doesn't come before another one that the server says it has.
 func (l Listing) APIsFor(c Connection, id string) ([]API, Source) {
 	if said := cmp.Or(c.Models[id].API, c.API); said != "" {
 		return []API{said}, FromUser
@@ -54,6 +56,9 @@ func (l Listing) APIsFor(c Connection, id string) ([]API, Source) {
 		listed = l.Models[i].APIs
 	}
 	apis, public, found := slices.Clone(Order), l.public(id).API, l.Found[id]
+	if public == Chat && len(listed) > 0 {
+		public = ""
+	}
 	refused := func(a API) bool { return found[a].No }
 	moved := slices.ContainsFunc(apis, refused)
 	took := func(a API) bool {
