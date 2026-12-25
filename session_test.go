@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/afrase/deshi/fake"
+	"github.com/afrase/deshi/internal/log"
 )
 
 var took = regexp.MustCompile(`\d+\.\d s`)
@@ -75,7 +76,7 @@ end done`
 	first := string(b.posts()[0].Body)
 	for _, want := range []string{
 		`"effort":"high"`, `"max_tokens":8000`, `"type":"adaptive"`, "Use rye.", "Which flour?", `"media_type":"image/png"`,
-		"You are a coding agent. Folder: " + b.folder,
+		`"system":"You are a coding agent working with a user in ` + b.folder + `, on `, `not typed by the user."`,
 	} {
 		if !strings.Contains(first, want) {
 			t.Errorf("the first request has no %s:\n%s", want, first)
@@ -130,6 +131,30 @@ func TestAChatGoesOnAfterItWasClosed(t *testing.T) {
 	}
 	if err := c.Send(t.Context(), Prompt{Text: "Hello?"}); !errors.Is(err, ErrClosed) {
 		t.Errorf("a closed chat says %v", err)
+	}
+}
+
+// The model's earlier thinking is tied to the text it was told first, so a chat
+// of an older version keeps its own.
+func TestAnOldChatKeepsItsSystemPrompt(t *testing.T) {
+	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")})
+	l, _, err := log.Create(b.sessions(), log.Session{Folder: b.folder, System: "You bake.", Tool: tool()})
+	b.must(err)
+	b.must(l.Close())
+	s, err := b.Open(t.Context(), filepath.Base(l.Dir()))
+	b.must(err)
+	c := b.watch(s)
+	b.must(c.SetOptions(t.Context(), Options{Connection: "work", Model: "baker-1"}))
+	for _, chat := range []*chat{c, c.fork(0, "")} {
+		if chat == c {
+			chat.asks("Bake")
+		} else {
+			b.server.Add(fake.Reply{fake.Text("Yes.")})
+			chat.asks("Slice")
+		}
+		if last := string(b.last().Body); !strings.Contains(last, `"system":"You bake."`) {
+			t.Errorf("the model got %s", last)
+		}
 	}
 }
 
