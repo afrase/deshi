@@ -168,7 +168,7 @@ func (h *Harness) resolve(o Options) (Connection, log.Options, error) {
 	for _, m := range models {
 		if m.ID == o.Model {
 			picked.Window, picked.Output = m.Limits.Window, m.Limits.Output
-			picked.Adaptive, picked.Efforts = m.Adaptive, m.Efforts
+			picked.Adaptive, picked.Efforts = m.Adaptive != nil && *m.Adaptive, m.Efforts
 		}
 	}
 	return c, picked, nil

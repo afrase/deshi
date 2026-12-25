@@ -111,8 +111,8 @@ func (a *Adapter) Build(r api.Request) ([]byte, error) {
 		CacheControl: option{Type: "ephemeral"}, // marks the last block, whichever that is
 		System:       r.Chat.System, Tools: []log.Tool{r.Chat.Tool},
 	}
-	// Only when the server says so: some models refuse it, and the newest
-	// ones think without being asked.
+	// Not always: some models refuse it, and the newest ones think without
+	// being asked.
 	if r.Adaptive {
 		b.Thinking = &option{Type: "adaptive", Display: "summarized"}
 	}

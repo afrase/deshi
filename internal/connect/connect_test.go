@@ -384,12 +384,12 @@ func TestModels(t *testing.T) {
 	want(c, typed)
 
 	must(t, s.SaveModels(c, []Model{
-		{ID: "wheat", Name: "Wheat", Limits: Limits{Window: 1, Output: 2}, Adaptive: true, Efforts: []string{"low", "high"}},
-		{ID: "rye", Limits: Limits{Window: 3, Output: 4}, Efforts: []string{}},
+		{ID: "wheat", Name: "Wheat", Limits: Limits{Window: 1, Output: 2}, Adaptive: new(true), Efforts: []string{"low", "high"}},
+		{ID: "rye", Limits: Limits{Window: 3, Output: 4}, Adaptive: new(false), Efforts: []string{}},
 	}))
 	want(c, []Model{
-		{ID: "wheat", Name: "Wheat", Limits: Limits{Window: 1, Output: 2}, Adaptive: true, Efforts: []string{"low", "high"}},
-		{ID: "rye", Limits: Limits{Window: 3, Output: 5}, Efforts: []string{}},
+		{ID: "wheat", Name: "Wheat", Limits: Limits{Window: 1, Output: 2}, Adaptive: new(true), Efforts: []string{"low", "high"}},
+		{ID: "rye", Limits: Limits{Window: 3, Output: 5}, Adaptive: new(false), Efforts: []string{}},
 		{ID: "oat"},
 		{ID: "spelt", Limits: Limits{Window: 7}},
 	})
@@ -401,4 +401,27 @@ func TestModels(t *testing.T) {
 
 	must(t, s.Delete("bakery"))
 	want(c, typed)
+}
+
+// What a server didn't say is another answer than no, also in a file of an
+// older version, which left a no out.
+func TestWhatAServerDidNotSay(t *testing.T) {
+	s, _ := newStore(t)
+	c := Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example"}
+	must(t, s.Save(c))
+	must(t, os.WriteFile(filepath.Join(s.home, modelsName), []byte(`{"bakery":{"from":"messages https://oven.example","models":[
+		{"id":"rye","efforts":["low"]},{"id":"oat","efforts":[]},{"id":"spelt","adaptive":true,"efforts":["low"]},{"id":"wheat"}]}}`), 0o600))
+	want := func(want ...Model) {
+		t.Helper()
+		if got, err := s.Models(c); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("got  %+v, %v\nwant %+v", got, err, want)
+		}
+	}
+	want(
+		Model{ID: "rye", Adaptive: new(false), Efforts: []string{"low"}}, Model{ID: "oat", Adaptive: new(false), Efforts: []string{}},
+		Model{ID: "spelt", Adaptive: new(true), Efforts: []string{"low"}}, Model{ID: "wheat"},
+	)
+	now := []Model{{ID: "rye", Adaptive: new(false)}, {ID: "oat", Adaptive: new(true)}, {ID: "wheat"}}
+	must(t, s.SaveModels(c, now))
+	want(now...)
 }

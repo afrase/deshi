@@ -19,7 +19,7 @@ type savedModel struct {
 	Name     string   `json:"name,omitempty"`
 	Window   int64    `json:"window,omitempty"`
 	Output   int64    `json:"output,omitempty"`
-	Adaptive bool     `json:"adaptive,omitempty"`
+	Adaptive *bool    `json:"adaptive,omitempty"`
 	Efforts  []string `json:"efforts,omitzero"` // an empty list is an answer too
 }
 
@@ -43,6 +43,11 @@ func (s *Store) Models(c Connection) ([]Model, error) {
 	typed := maps.Clone(c.Limits)
 	if saved.From == c.asked() { // else it is another server's list
 		for _, m := range saved.Models {
+			// Older versions left a no out. The servers that said it have
+			// always listed efforts too.
+			if m.Adaptive == nil && m.Efforts != nil {
+				m.Adaptive = new(bool)
+			}
 			limits := Limits{Window: m.Window, Output: m.Output}
 			if l := typed[m.ID]; l.Window > 0 {
 				limits.Window = l.Window

@@ -34,7 +34,7 @@ type Request struct {
 	Model    string
 	Effort   string // "" is the server's default, and isn't sent
 	Output   int64  // tokens in the longest reply; 0: unknown
-	Adaptive bool   // the server says the model takes adaptive thinking
+	Adaptive bool   // ask for adaptive thinking
 	NoCalls  bool   // the model has to answer in words
 	// Image reads an image of the chat.
 	Image func(log.Image) ([]byte, error)
@@ -48,6 +48,6 @@ type Delta struct{ Text, Thinking string }
 type Model struct {
 	ID, Name       string
 	Window, Output int64    // tokens; 0: not said
-	Adaptive       bool     // it takes adaptive thinking
+	Adaptive       *bool    // it takes adaptive thinking; nil: not said
 	Efforts        []string // weakest first; nil: not said
 }

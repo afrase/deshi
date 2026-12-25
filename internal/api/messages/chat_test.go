@@ -151,8 +151,8 @@ func TestModels(t *testing.T) {
 	)
 	got, err := a.Models(t.Context())
 	want := []api.Model{
-		{ID: "baker-1", Name: "Baker", Window: 1_000_000, Output: 128_000, Adaptive: true, Efforts: []string{"low", "high", "max"}},
-		{ID: "baker-0", Name: "baker-0", Window: 200_000, Efforts: []string{}},
+		{ID: "baker-1", Name: "Baker", Window: 1_000_000, Output: 128_000, Adaptive: new(true), Efforts: []string{"low", "high", "max"}},
+		{ID: "baker-0", Name: "baker-0", Window: 200_000, Adaptive: new(false), Efforts: []string{}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v, %v\nwant %+v", got, err, want)
@@ -181,19 +181,40 @@ func connectTo(t *testing.T, answer string) *Adapter {
 	return New(api.Connection{URL: web.URL, HTTP: client})
 }
 
-// A compatible server may say no more than the names.
+// A compatible server may say no more than the names. That it says nothing is
+// another answer than no.
 func TestModelsOfFewWords(t *testing.T) {
-	for page, want := range map[string]string{
-		`{"data":[{"id":"loaf"},{"id":"bun","capabilities":null,"max_tokens":null}]}`: `[{"ID":"loaf","Name":"loaf","Window":0,"Output":0,"Adaptive":false,"Efforts":null},` +
-			`{"ID":"bun","Name":"bun","Window":0,"Output":0,"Adaptive":false,"Efforts":null}]`,
-		`{"data":[{"id":"loaf","capabilities":{"effort":{"supported":true,"ultra":{"supported":true},"low":{"supported":true},"max":null}}}]}`: `[{"ID":"loaf","Name":"loaf","Window":0,"Output":0,"Adaptive":false,"Efforts":["low","ultra"]}]`,
-		`{"data":[],"has_more":true}`: `null`,
+	for capabilities, want := range map[string]string{
+		``:                             `null null`,
+		`null`:                         `null null`,
+		`{}`:                           `null null`,
+		`["thinking","effort"]`:        `null null`,
+		`{"thinking":true,"effort":1}`: `null null`,
+		`{"thinking":{"types":["adaptive"]},"effort":null}`:                                            `null null`,
+		`{"thinking":{"supported":true},"effort":{"supported":true}}`:                                  `null null`,
+		`{"thinking":{"supported":false},"effort":{"supported":false}}`:                                `false []`,
+		`{"thinking":{"types":{"adaptive":{}}},"effort":{"low":{}}}`:                                   `null null`,
+		`{"thinking":{"types":{"adaptive":{"supported":false}}},"effort":{}}`:                          `false null`,
+		`{"thinking":{"supported":true,"types":{"adaptive":{"supported":true}}}}`:                      `true null`,
+		`{"effort":{"supported":true,"low":{"supported":false},"max":{"supported":null}}}`:             `null []`,
+		`{"effort":{"supported":true,"ultra":{"supported":true},"low":{"supported":true},"max":null}}`: `null ["low","ultra"]`,
+		`{"effort":["low"],"thinking":{"types":{"adaptive":{"supported":true}}}}`:                      `true null`,
 	} {
-		a := connectTo(t, page)
-		models, err := a.Models(t.Context())
-		if got, _ := json.Marshal(models); err != nil || string(got) != want {
-			t.Errorf("got  %s, %v\nwant %s", got, err, want)
+		if capabilities != "" {
+			capabilities = `,"capabilities":` + capabilities
 		}
+		models, err := connectTo(t, `{"data":[{"id":"loaf"`+capabilities+`},{"id":"bun","max_tokens":null}]}`).Models(t.Context())
+		if err != nil || len(models) != 2 || models[0].ID != "loaf" || !reflect.DeepEqual(models[1], api.Model{ID: "bun", Name: "bun"}) {
+			t.Fatalf("%s gave %+v, %v", capabilities, models, err)
+		}
+		adaptive, _ := json.Marshal(models[0].Adaptive)
+		efforts, _ := json.Marshal(models[0].Efforts)
+		if got := string(adaptive) + " " + string(efforts); got != want {
+			t.Errorf("%s\ngot  %s\nwant %s", capabilities, got, want)
+		}
+	}
+	if models, err := connectTo(t, `{"data":[],"has_more":true}`).Models(t.Context()); err != nil || models != nil {
+		t.Errorf("of an empty list came %+v, %v", models, err)
 	}
 	for page, want := range map[string]string{
 		`<title>Sign in</title>`: "Sign in",

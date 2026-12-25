@@ -48,8 +48,8 @@ type Limits struct {
 type Model struct {
 	ID, Name string
 	Limits   Limits
-	Adaptive bool     // the server says it takes adaptive thinking
-	Efforts  []string // as the server lists them; nil is unknown
+	Adaptive *bool    // whether it takes adaptive thinking; nil if the server doesn't say
+	Efforts  []string // the weakest first; nil is unknown
 }
 
 // Address is where the API's paths begin, without a slash at its end.
