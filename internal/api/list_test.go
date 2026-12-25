@@ -138,14 +138,18 @@ func TestTheOtherWay(t *testing.T) {
 		status    int // of a request that is right
 		want      string
 	}{
-		"right at once":          {"/v1", "Authorization", false, 200, ""},
-		"the other header":       {"/v1", "X-Api-Key", true, 200, "x-api-key /v1"},
-		"and then it is refused": {"/v1", "X-Api-Key", true, 400, ", refused (400)"},
-		"and then it fails":      {"/v1", "X-Api-Key", true, 500, ", server error (500)"},
-		"no header":              {"/v1", "X-Bread", true, 200, ", key refused (401)"},
-		"the other root":         {"", "Authorization", false, 200, "bearer "},
-		"the root is known":      {"", "Authorization", true, 200, ", not found (404)"},
-		"there is no such model": {"/v1", "Authorization", false, 404, ", not found (404)"},
+		"right at once":           {"/v1", "Authorization", false, 200, ""},
+		"the other header":        {"/v1", "X-Api-Key", true, 200, "x-api-key /v1"},
+		"and then it is refused":  {"/v1", "X-Api-Key", true, 400, ", refused (400)"},
+		"and then it fails":       {"/v1", "X-Api-Key", true, 500, ", server error (500)"},
+		"no header":               {"/v1", "X-Bread", true, 200, ", key refused (401)"},
+		"the other root":          {"", "Authorization", false, 200, "bearer "},
+		"the root is known":       {"", "Authorization", true, 200, ", not found (404)"},
+		"there is no such model":  {"/v1", "Authorization", false, 404, ", not found (404)"},
+		"nor in the other header": {"/v1", "X-Api-Key", true, 404, ", not found (404)"},
+		"both are others":         {"", "X-Api-Key", false, 200, "x-api-key "},
+		"and it is refused there": {"", "X-Api-Key", false, 400, ", refused (400)"},
+		"no way is right":         {"", "X-Bread", false, 200, ", not found (404)"},
 	} {
 		conn := offline(func(r *http.Request) (*http.Response, error) {
 			resp := respond(strings.NewReader("data: 1\n\n"))

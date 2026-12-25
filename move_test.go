@@ -384,6 +384,23 @@ func TestStopAndACrashInAMove(t *testing.T) {
 	c.closeAndCompare()
 }
 
+// The header that a server wants for the key may be found on the way to its API. It
+// says that the key is wrong only until then.
+func TestAServerWithAnotherHeaderAndOneAPI(t *testing.T) {
+	for _, only := range connect.Order {
+		b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")}, fake.Reply{fake.Text("Yes.")})
+		b.elsewhere(only, nil) // the list was open to the key in X-Api-Key
+		b.server.SetKeyHeader("Authorization")
+		c := b.createSilent("")
+		c.asks("Bake")
+		n := len(b.posts())
+		c.asks("Again")
+		if got := len(b.posts()); got != n+1 || path.Base(b.last().Path) != path.Base(pathOf[only]) {
+			t.Errorf("%s: then %d requests were sent, the last to %s", only, got-n, b.last().Path)
+		}
+	}
+}
+
 // A server without a list has another root than most: the way to it is found
 // first, and the API then.
 func TestAServerWithAnotherRootAndOneAPI(t *testing.T) {
