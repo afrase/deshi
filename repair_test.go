@@ -74,6 +74,9 @@ func TestTheBooksOfCallsToServers(t *testing.T) {
 		"and a second crash in here":  {calls, []log.Body{log.Result{Call: "c1", How: log.HowNotRun, Text: "[not run: the program was closed]"}}, "result c2 " + closed + "result c3 " + closed},
 		"after it was asked":          {calls, []log.Body{asked}, "result c1 unknown " + shell.CutOff + "\nresult c2 " + closed + "result c3 " + closed},
 		"after it had answered":       {calls, []log.Body{asked, log.Result{Call: "c1", How: log.HowEnded, Text: "[done]"}}, "result c2 " + closed + "result c3 " + closed},
+		"after nobody could say what became of one": {
+			[]log.Call{calls[0], calls[2]}, []log.Body{asked, log.Result{Call: "c1", How: log.HowUnknown, Text: "[broke off]"}}, "result c3 unknown " + shell.CutOff + "\n",
+		},
 		"after the last one": {
 			calls[:1], []log.Body{asked, log.Result{Call: "c1", How: log.HowEnded, Text: "[done]", Images: []log.Image{{File: "img/a.png", Type: "image/png"}}}}, "",
 		},

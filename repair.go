@@ -75,7 +75,10 @@ func (b *books) read(r log.Record) {
 			b.open = b.open[1:]
 		}
 		b.behind = b.behind || body.How == log.HowRunning
-		b.crashed = b.crashed || body.How == log.HowUnknown || body.Text == notRun(log.EndInterrupted)
+		// What became of a call to a server may be unknown without a crash too,
+		// and those after it run then.
+		cutOff := body.How == log.HowUnknown && (body.Call != b.asked || body.Text == shell.CutOff)
+		b.crashed = b.crashed || cutOff || body.Text == notRun(log.EndInterrupted)
 		if body.How != log.HowRunning && !body.Left {
 			b.over(body.Call)
 		}
