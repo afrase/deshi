@@ -181,3 +181,32 @@ func TestReplaceFails(t *testing.T) {
 		t.Error("a file was made in no folder")
 	}
 }
+
+// A file that others read keeps its mode, and one that fails leaves nothing.
+func TestReplaceIn(t *testing.T) {
+	folder := t.TempDir()
+	root, err := os.OpenRoot(folder)
+	must(t, err)
+	defer func() { must(t, root.Close()) }()
+	must(t, os.Mkdir(filepath.Join(folder, "bed"), 0o700))
+	must(t, os.Symlink("..", filepath.Join(folder, "out")))
+	for _, mode := range []os.FileMode{0, 0o664, 0o600} {
+		must(t, ReplaceIn(root, "bed/seeds", []byte("rye"), mode))
+		info, err := os.Stat(filepath.Join(folder, "bed", "seeds"))
+		must(t, err)
+		if got := info.Mode(); got != mode && (mode != 0 || got&0o600 != 0o600 || got&^0o644 != 0) {
+			t.Errorf("for %v it has %v", mode, got)
+		}
+	}
+	if err := ReplaceIn(root, "out/seeds", []byte("rye"), 0); err == nil {
+		t.Error("it wrote outside")
+	}
+	if err := ReplaceIn(root, "bed", []byte("rye"), 0); err == nil {
+		t.Error("it replaced a folder")
+	}
+	for name, want := range map[string]int{".": 2, "bed": 1} {
+		if entries, err := os.ReadDir(filepath.Join(folder, name)); err != nil || len(entries) != want {
+			t.Errorf("%s has %v, %v", name, entries, err)
+		}
+	}
+}
