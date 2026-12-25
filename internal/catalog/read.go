@@ -18,7 +18,8 @@ type savedProvider struct {
 
 // entry is what is kept of a model.
 type entry struct {
-	Maker   string      `json:"maker,omitempty"`  // the provider that makes it and has it under the same id
+	Maker   string      `json:"maker,omitempty"`   // the provider that makes it
+	Renamed bool        `json:"renamed,omitempty"` // the maker has it under another id, or it makes only what this was made from
 	Efforts []string    `json:"efforts,omitzero"` // nil: not said; empty: it takes none
 	Window  int64       `json:"window,omitempty"`
 	Output  int64       `json:"output,omitempty"`
@@ -106,8 +107,8 @@ func (m *listed) entry(id, npm string) entry {
 		e.Window = input
 	}
 	_, model := split(id)
-	if maker, its, ok := strings.Cut(m.Canonical, "/"); ok && len(maker) <= maxID && alike(its) == alike(model) {
-		e.Maker = maker
+	if maker, its, ok := strings.Cut(m.Canonical, "/"); ok && maker != "" && len(maker) <= maxID {
+		e.Maker, e.Renamed = maker, alike(its) != alike(model)
 	}
 	return e
 }

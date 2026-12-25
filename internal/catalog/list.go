@@ -64,14 +64,18 @@ func newList(providers map[string]savedProvider) *List {
 	for _, p := range providers {
 		for id, e := range p.Models {
 			maker, model := split(id)
-			if e.Maker != "" {
+			if e.Maker != "" && !e.Renamed {
 				note(l.said, alike(model), e.Maker)
 				if maker != "" {
 					note(l.said, alike(maker+"/"+model), e.Maker)
 				}
 			}
-			if _, ok := l.of(maker, model); ok {
-				note(l.named, alike(model), alike(maker))
+			// A name that somebody gives only with his own in front is as good as any
+			// alias, as "auto". So the maker has to have it alone too.
+			if p := l.provider(maker); p != nil {
+				if e, ok := p.of(model); ok && (e.Maker == "" || alike(e.Maker) == alike(maker)) { // else it only serves it
+					note(l.named, alike(model), alike(maker))
+				}
 			}
 		}
 	}
@@ -138,16 +142,24 @@ func (l *List) At(address string) func(id string) connect.Public {
 	}
 }
 
-// of gives a provider's entry for a model.
-func (l *List) of(id, model string) (entry, bool) {
-	p := l.providers[id]
-	if p == nil {
-		p = l.providers[l.alike[alike(id)]]
-	}
+// of gives a provider's entry for a model. Some have their own name in front of the
+// ids of what they make.
+func (l *List) of(maker, model string) (entry, bool) {
+	p := l.provider(maker)
 	if p == nil {
 		return entry{}, false
 	}
-	return p.of(model)
+	if e, ok := p.of(model); ok {
+		return e, true
+	}
+	return p.of(maker + "/" + model)
+}
+
+func (l *List) provider(id string) *provider {
+	if p := l.providers[id]; p != nil {
+		return p
+	}
+	return l.providers[l.alike[alike(id)]]
 }
 
 func (p *provider) of(model string) (entry, bool) {

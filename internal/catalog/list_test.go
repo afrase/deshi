@@ -38,6 +38,7 @@ const sample = `{
 		"rye-5.6":      {"limit": {"context": 402000}},
 		"gone":         {"limit": {"context": 403000}},
 		"loaf":         {"limit": {"context": 404000}},
+		"oat-prime":    {"limit": {"context": 406000}, "canonical_model_id": "garden/oat"},
 		"shed/gone":    {"limit": {"context": 405000}}
 	}},
 	"plan-a": {"api": "https://plans.example/a/v1", "npm": "x", "models": {"bun": {"limit": {"context": 501000}}, "roll": {"limit": {"context": 503000}}}},
@@ -86,6 +87,8 @@ func TestWhoseEntryItIs(t *testing.T) {
 		{gate, "corn-2", 201000},
 		{gate, "oat", 103000},
 		{gate, "oat-fast", 0},
+		{gate, "oat-prime", 0}, // who has that made it from another's
+		{gate, "shed/oat-prime", 406000},
 		{gate, "spelt", 0}, // two make one of that name
 		{gate, "gone", 0},  // its maker has it no longer, and who else has it isn't its maker
 		{gate, "loaf", 0},
@@ -165,7 +168,7 @@ func TestJunkInTheList(t *testing.T) {
 		"a": null, "b": 7, "c": [], "d": "x", "e": {"models": []}, "f": {"models": {"x": 3, "y": "z", "w": []}}, "": {"models": {"x": {}}},
 		"mill": {"api": 7, "npm": [], "models": {
 			"odd": {"reasoning": "yes", "reasoning_options": {"type": "effort"}, "limit": 3, "canonical_model_id": 4, "provider": "x"},
-			"corn": {"reasoning": true, "reasoning_options": [3, null, {"type": 4}, {"type": "effort", "values": "low"}, {"type": "effort", "values": [null, {}, "high", "a b", "\u001b[2J", "waytoolongtobeawordforaneffort"]}], "limit": {"context": 90000}, "canonical_model_id": "mill/x/y"}
+			"corn": {"reasoning": true, "reasoning_options": [3, null, {"type": 4}, {"type": "effort", "values": "low"}, {"type": "effort", "values": [null, {}, "high", "a b", "\u001b[2J", "waytoolongtobeawordforaneffort"]}], "limit": {"context": 90000}, "canonical_model_id": "/x"}
 		}}
 	}`))
 	want := map[string]savedProvider{"mill": {Models: map[string]entry{
