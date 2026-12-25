@@ -146,7 +146,7 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 // it anew.
 func (q *inquiry) remedy(failure *log.Error, tokens int64) bool {
 	if q.withoutReasoning(q.records, q.half, failure, 0) || q.s.h.move(q.conn, &q.attempt, failure) ||
-		q.leaveOut(q.records, q.half, failure, 0, tokens) {
+		q.shorter(q.conn, failure) || q.leaveOut(q.records, q.half, failure, 0, tokens) {
 		return true
 	}
 	if !refused(failure) || q.half != nil {

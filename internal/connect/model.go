@@ -66,6 +66,9 @@ func (l Listing) Model(c Connection, id string, over API) Model {
 		m.API = over
 	}
 	said, found := c.Models[id], l.Found[id][m.API]
+	if c.Limits[id].Output == 0 && found.Output > 0 {
+		m.Limits.Output = found.Output
+	}
 	none := []string{}
 	if said.NoEffort {
 		m.Efforts, m.EffortsFrom = none, FromUser

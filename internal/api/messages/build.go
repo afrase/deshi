@@ -21,6 +21,12 @@ var Optional = []api.Optional{{Name: "cache_control", Words: []string{"cache_con
 // the API needs a number. It says nothing of any model.
 const firstOutput = 32_000
 
+// MaxTokens is how long a reply may be at most, for a model with that window and
+// longest reply. 0 is unknown.
+func MaxTokens(window, output int64) int64 {
+	return cmp.Or(output, min(window/4, firstOutput), firstOutput)
+}
+
 // Adapter is the api.Adapter for this API.
 type Adapter struct{ conn api.Connection }
 
@@ -93,7 +99,7 @@ type resultBlock struct {
 // Build makes the body of a request.
 func (a *Adapter) Build(r api.Request) ([]byte, error) {
 	b := body{
-		Model: r.Model, MaxTokens: cmp.Or(r.Output, min(r.Window/4, firstOutput), firstOutput), Stream: true,
+		Model: r.Model, MaxTokens: MaxTokens(r.Window, r.Output), Stream: true,
 		System: r.Chat.System, Tools: r.Chat.Tools,
 	}
 	if !slices.Contains(r.Without, "cache_control") {

@@ -37,6 +37,7 @@ type Found struct {
 	Refused  []string `json:"refused,omitempty"`   // efforts that it doesn't
 	NoEffort bool     `json:"no_effort,omitempty"` // it knows no field for an effort
 	Without  []string `json:"without,omitempty"`   // fields that it doesn't know
+	Output   int64    `json:"output,omitempty"`    // tokens in the longest reply that it took, after it had refused more
 }
 
 // Add takes in what a later refusal said.
@@ -44,7 +45,7 @@ func (f Found) Add(more Found) Found {
 	if more.Efforts != nil {
 		f.Efforts = more.Efforts
 	}
-	f.No = f.No || more.No
+	f.No, f.Output = f.No || more.No, cmp.Or(more.Output, f.Output)
 	f.Refused = union(f.Refused, more.Refused)
 	f.Without = union(f.Without, more.Without)
 	f.NoEffort = f.NoEffort || more.NoEffort

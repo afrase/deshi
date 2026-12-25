@@ -131,7 +131,8 @@ func lastCompact(records []log.Record) (log.Compact, bool) {
 
 // remedy gives what may help after the server refused a request for what is in
 // it, or nil. Reasoning that it can't use goes first, and if it doesn't take the
-// model over this API, the next one is tried. Then new pictures are left out, and
+// model over this API, the next one is tried. A reply that may not be as long as
+// was asked for is asked for shorter. Then new pictures are left out, and
 // fields that nobody said the model takes, also from a request that is a trial
 // already. Before anything is lost it then tries half of the images and outputs,
 // or none of the old images if the server names those. If it is clear that the
@@ -147,7 +148,7 @@ func (s *Session) remedy(failure *log.Error) func() {
 		size = t.unseen.Before
 	}
 	if t.withoutReasoning(s.records, t.trial, failure, size) || s.h.move(t.conn, &t.attempt, failure) ||
-		t.leaveOut(s.records, t.trial, failure, size, t.tokens) {
+		t.shorter(t.conn, failure) || t.leaveOut(s.records, t.trial, failure, size, t.tokens) {
 		return s.send
 	}
 	if !refused(failure) {
