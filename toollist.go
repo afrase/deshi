@@ -90,9 +90,9 @@ func (t Tool) explained(server string) finding {
 		text += about + "\n"
 	}
 	if takesNothing(t.Schema) {
-		return finding{log.HowEnded, text + "It takes no arguments.", "Call it with `arguments` {}."}
+		return finding{log.HowEnded, text + "It takes no arguments.", "Call it with `arguments` {}.", t.Asks}
 	}
-	return finding{log.HowEnded, text + "Its arguments as a JSON Schema: " + string(t.Schema), "To call it, give its `arguments` too."}
+	return finding{log.HowEnded, text + "Its arguments as a JSON Schema: " + string(t.Schema), "To call it, give its `arguments` too.", t.Asks}
 }
 
 // signature is a tool with its arguments, as bake(loaves: integer, flour?).

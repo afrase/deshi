@@ -34,7 +34,7 @@ type turn struct {
 	cuts    int        // how many replies in a row were cut inside a call
 	calls   []log.Call // of the last reply, those without a result
 	command *command   // the one that runs in front
-	asks    bool       // or the call in front waits for the user
+	asks    bool       // or the call in front is a question to the user
 	steers  []*steer   // the messages that wait for the next step
 	end     *log.End   // set when the turn is to end as soon as it isn't busy
 

@@ -31,8 +31,12 @@ type errand struct {
 }
 
 // finding is what a call gets for which no server's tool is called: what it
-// looked up, or why it can't be done. last says how it went.
-type finding struct{ how, text, last string }
+// looked up, or why it can't be done. last says how it went. asks says that the
+// tool is a question to the user.
+type finding struct {
+	how, text, last string
+	asks            bool
+}
 
 func notCalled(format string, args ...any) finding {
 	return finding{how: log.HowNotRun, last: "[not run: " + fmt.Sprintf(format, args...) + "]"}
@@ -57,7 +61,10 @@ func (s *Session) consult(call log.Call) {
 		if e == nil {
 			r := log.Result{Call: call.Call, How: found.how, Bytes: int64(len(found.text))}
 			r.Text, r.Out = s.keepText(call.Call, found.text, found.last, share(t.options.Window))
-			s.report(t, func() { s.ran(nil, r) })
+			s.report(t, func() {
+				t.asks = found.asks
+				s.ran(nil, r)
+			})
 			return
 		}
 		began := false
@@ -102,7 +109,7 @@ func (s *Session) lookUp(ctx context.Context, input json.RawMessage) (*errand, f
 		return nil, notCalled("%s gave no list of its tools: %s", oneLine(has.name), wordsOf(err))
 	}
 	if asked.Tool == "" {
-		return nil, finding{log.HowEnded, has.whole(), "[to have one explained, give its name as `tool`]"}
+		return nil, finding{how: log.HowEnded, text: has.whole(), last: "[to have one explained, give its name as `tool`]"}
 	}
 	i = slices.IndexFunc(has.tools, func(t Tool) bool { return t.Name == asked.Tool })
 	if i < 0 {
@@ -124,7 +131,8 @@ func (s *Session) lookUp(ctx context.Context, input json.RawMessage) (*errand, f
 	default:
 		return &errand{server, tool, arguments}, finding{}
 	}
-	return nil, finding{log.HowNotRun, explained.text, notCalled("%s", why).last}
+	explained.how, explained.last = log.HowNotRun, notCalled("%s", why).last
+	return nil, explained
 }
 
 // argumentsOf gives those of a call, nil if they are no JSON object. Some models
@@ -217,7 +225,8 @@ func (s *Session) carryOut(ctx context.Context, cancel context.CancelCauseFunc, 
 var errTakenBack = errors.New("the user sent a message instead")
 
 const (
-	notRunAsked = "[not run: the call before it asked the user]"
+	// It holds too for a question that was never put, as its arguments were wrong.
+	notRunAsked = "[not run: the call before it is a question to the user]"
 	maybeDone   = "It may or may not have been done"
 )
 
