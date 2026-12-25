@@ -54,7 +54,7 @@ type Session struct {
 
 func newSession(h *Harness, dir string, records []log.Record) *Session {
 	s := &Session{h: h, id: filepath.Base(dir), dir: dir, inbox: make(chan func()), over: make(chan struct{})}
-	s.user = &userServers{s: s}
+	s.user = &userServers{s: s, gone: map[string]<-chan struct{}{}}
 	s.first, _ = records[0].Body.(log.Session) // it is always the first
 	s.live.readers = map[*reader]bool{}
 	s.live.n = int64(len(records))

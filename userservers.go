@@ -1,6 +1,7 @@
 package deshi
 
 import (
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -19,6 +20,7 @@ type userServers struct {
 	last         int64            // the look that the rest is from
 	own, project []servers.Server // as the files could last be read
 	all          []*userServer
+	gone         map[string]<-chan struct{} // by name: closed when the last one that left is gone
 	closed       bool
 	leaving      sync.WaitGroup // of those that are being ended
 }
@@ -58,13 +60,13 @@ func (us *userServers) look() {
 // have makes these the servers of the chat. The caller holds the lock.
 func (us *userServers) have(entries []servers.Server) {
 	h := us.s.h
-	before := us.all
+	before := slices.Clone(us.all)
 	us.all = nil
 	for _, entry := range entries {
 		i := slices.IndexFunc(before, func(u *userServer) bool { return u.entry.Name == entry.Name })
 		if i >= 0 && before[i].stays(entry) {
 			us.all = append(us.all, before[i])
-			before = slices.Delete(slices.Clone(before), i, i+1)
+			before = slices.Delete(before, i, i+1)
 			continue
 		}
 		mark, err := h.servers.Mark(entry)
@@ -72,6 +74,8 @@ func (us *userServers) have(entries []servers.Server) {
 			h.config.Log.Warn("a change of a tool server can't be told from now on", "chat", us.s.id, "server", entry.Name, "error", err)
 		}
 		u := newUserServer(us.s, entry, mark)
+		// One that was turned off may still be ending when it is turned on again.
+		u.after = us.gone[entry.Name]
 		if i >= 0 {
 			u.after = before[i].gone
 			if o := before[i].offers(); o.entry == mark { // only a key is another one
@@ -80,7 +84,16 @@ func (us *userServers) have(entries []servers.Server) {
 		}
 		us.all = append(us.all, u)
 	}
+	maps.DeleteFunc(us.gone, func(_ string, gone <-chan struct{}) bool {
+		select {
+		case <-gone:
+			return true
+		default:
+			return false
+		}
+	})
 	for _, u := range before {
+		us.gone[u.entry.Name] = u.gone
 		us.leaving.Go(func() { us.s.protect(u.close) })
 	}
 	us.remember()

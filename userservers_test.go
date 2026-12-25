@@ -152,6 +152,35 @@ func TestAServerEndsWithItsEntry(t *testing.T) {
 	}
 }
 
+// A server that is turned off and on again, or deleted and saved again, starts
+// when the old one is gone: both want the same port or folder.
+func TestAServerIsStartedAgainAtOnce(t *testing.T) {
+	for name, again := range map[string]func(*bakery, MCPServer) error{
+		"turned": func(b *bakery, _ MCPServer) error {
+			return errors.Join(b.TurnMCPServer("shop", false), b.TurnMCPServer("shop", true))
+		},
+		"saved": func(b *bakery, server MCPServer) error {
+			return errors.Join(b.DeleteMCPServer("shop"), b.SaveMCPServer(server))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := larder(t, nil, fake.Reply{echoes("shop", "rye")}, yes, fake.Reply{echoes("shop", "oat")}, yes)
+			server, journal := program(t, "shop", mcptest.Script{})
+			server.Env["SHOP"], server.Env["LATCH"] = server.Command, filepath.Join(t.TempDir(), "latch")
+			// Like many it takes a while to end.
+			server.Command, server.Args = "bash", []string{"-c", `mkdir "$LATCH" || exit 7; "$SHOP"; sleep 0.5; rmdir "$LATCH"`}
+			b.must(b.SaveMCPServer(server))
+			c := b.create()
+			c.asks("Bake")
+			b.must(again(b, server))
+			c.asks("Again")
+			if got := c.result("c2"); got != "oat\n[done in T s. The server was started anew: what it held before is gone]" {
+				t.Errorf("got %q after %q", got, journal.Lines())
+			}
+		})
+	}
+}
+
 // What a server is called for while its entry goes away may have been done.
 func TestAServerIsRemovedDuringACall(t *testing.T) {
 	b := larder(t, nil, fake.Reply{asksFor("shop", "wait", `{}`), echoes("shop", "rye")}, yes)
