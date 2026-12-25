@@ -244,9 +244,10 @@ func (a *Account) doubt(ctx context.Context, id string) {
 
 // SignOut forgets the sign-in, in this program and in the key store, and then
 // tells the authorization server if it wants to know. Also after an error of the
-// server it is forgotten.
+// server it is forgotten. But if the key store can't be read nothing changes, since
+// without the tokens nobody could take them back any more.
 func (a *Account) SignOut(ctx context.Context) error {
-	g, kept := a.forget(ctx)
+	g, kept := a.forget(ctx, true)
 	if g.RevokeURL == "" {
 		return kept
 	}
@@ -267,11 +268,12 @@ func (a *Account) Forget(ctx context.Context) error {
 	if a.marked() == "" && !a.SignedIn() {
 		return nil
 	}
-	_, err := a.forget(ctx)
+	_, err := a.forget(ctx, false)
 	return err
 }
 
-func (a *Account) forget(ctx context.Context) (grant, error) {
+// forget gives what it has forgotten. needed says that it is no use without that.
+func (a *Account) forget(ctx context.Context, needed bool) (grant, error) {
 	unlock, err := keys.Lock(ctx, a.host.Folder, a.name) // or a refresh could bring it back
 	if err != nil {
 		return grant{}, err
@@ -279,10 +281,14 @@ func (a *Account) forget(ctx context.Context) (grant, error) {
 	defer unlock()
 	g := a.now()
 	there := a.marked() != ""
-	if kept, err := a.host.Keys.Fresh(ctx, a.name); err == nil {
+	kept, err := a.host.Keys.Fresh(ctx, a.name)
+	switch {
+	case err == nil:
 		g, there = read(kept), true
-	} else if ctx.Err() != nil {
+	case ctx.Err() != nil:
 		return grant{}, ctx.Err()
+	case needed && !errors.Is(err, keys.ErrNotFound) && a.marked() == markIn:
+		return grant{}, fmt.Errorf("nothing has changed, since the tokens to take back can't be read: %w", err)
 	}
 	a.take(g) // so that its tokens are in no error
 	a.take(grant{})

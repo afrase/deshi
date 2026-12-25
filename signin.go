@@ -69,7 +69,8 @@ func (h *Harness) SignIn(ctx context.Context, folder, name string, open func(add
 // SignOut forgets the sign-in to an MCP server, here and in the key store, and
 // tells the authorization server if that wants to know. folder and name are as in
 // CheckMCPServers. Open chats lose it with their next call. After an error of the
-// server it is forgotten all the same. That nobody was signed in is no error.
+// server it is forgotten all the same, but if the key store can't be read nothing
+// changes: the tokens in it are what has to be taken back. That nobody was signed in is no error.
 func (h *Harness) SignOut(ctx context.Context, folder, name string) error {
 	ctx, done, err := h.checking(ctx)
 	if err != nil {

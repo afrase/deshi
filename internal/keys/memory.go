@@ -38,3 +38,10 @@ func Broken(t interface{ Cleanup(f func()) }) {
 	set = func(context.Context, string, string, []byte) error { return gone }
 	remove = func(context.Context, string, string) error { return gone }
 }
+
+// Locked lets nobody read until a test ends, after InMemory.
+func Locked(t interface{ Cleanup(f func()) }) {
+	old := get
+	t.Cleanup(func() { get = old })
+	get = func(context.Context, string, string) ([]byte, error) { return nil, ErrLocked }
+}

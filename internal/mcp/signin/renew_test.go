@@ -288,6 +288,30 @@ func TestWithoutAMark(t *testing.T) {
 	})
 }
 
+// Tokens that can't be read can't be taken back, so they are not thrown away
+// either.
+func TestSignOutOfALockedStore(t *testing.T) {
+	b := newBakery(t, mcptest.Rules{})
+	must(t, b.program(nil).SignIn(t.Context(), nil, opens))
+	a := b.program(nil)
+	t.Run("locked", func(t *testing.T) {
+		keys.Locked(t)
+		if err := a.SignOut(t.Context()); !errors.Is(err, keys.ErrLocked) || !a.SignedIn() {
+			t.Errorf("got %v", err)
+		}
+	})
+	must(t, a.SignOut(t.Context()))
+	if n := b.journal.Count("revoke refresh_token"); n != 1 || a.SignedIn() {
+		t.Errorf("it was asked %q", b.journal.Lines())
+	}
+	must(t, b.program(nil).SignIn(t.Context(), nil, opens))
+	keys.Locked(t)
+	must(t, a.Forget(t.Context())) // the server is gone from the file, so nobody would ask again
+	if a.SignedIn() {
+		t.Error("it is still there")
+	}
+}
+
 // What a server says is shown in one line without anything that is secret.
 func TestWords(t *testing.T) {
 	a, err := newAgent(Server{URL: "https://bakery.example", Secrets: []string{"salt"}}, http.DefaultClient, func(s string) string { return s })
