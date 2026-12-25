@@ -1,0 +1,173 @@
+package catalog
+
+import (
+	"encoding/json"
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/afrase/deshi/internal/connect"
+)
+
+// savedProvider is what is kept of a provider.
+type savedProvider struct {
+	URL    string           `json:"url,omitempty"`
+	Models map[string]entry `json:"models"`
+}
+
+// entry is what is kept of a model.
+type entry struct {
+	Maker   string      `json:"maker,omitempty"`  // the provider that makes it and has it under the same id
+	Efforts []string    `json:"efforts,omitzero"` // nil: not said; empty: it takes none
+	Window  int64       `json:"window,omitempty"`
+	Output  int64       `json:"output,omitempty"`
+	API     connect.API `json:"api,omitempty"`
+}
+
+func (e entry) public() connect.Public {
+	return connect.Public{API: e.API, Efforts: e.Efforts, Limits: connect.Limits{Window: e.Window, Output: e.Output}}
+}
+
+// The list comes from outside, so what is taken from it has bounds. Smaller sizes
+// are taken for a mistake, as those that a server says.
+const (
+	maxID       = 200
+	maxEfforts  = 16
+	leastWindow = 8_000
+	leastOutput = 1_000
+	mostTokens  = 1_000_000_000
+)
+
+// effortForm is a short plain word.
+var effortForm = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,19}$`)
+
+// listed is a model in the list. The types of its fields are checked one by one, since
+// one odd value is no reason to do without the others.
+type listed struct {
+	Reasoning any
+	Options   []struct {
+		Type   string
+		Values []any
+	} `json:"reasoning_options"`
+	Limit     struct{ Context, Input, Output any }
+	Canonical string                      `json:"canonical_model_id"` // MAKER/MODEL
+	Provider  struct{ NPM, Shape string } // where it differs from the provider's
+}
+
+// reduce takes from the list what is used of it. What has another form is passed
+// over.
+func reduce(data []byte) (map[string]savedProvider, error) {
+	var raws map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raws); err != nil {
+		return nil, err
+	}
+	providers := map[string]savedProvider{}
+	for id, raw := range raws {
+		var p struct {
+			API, NPM string
+			Models   map[string]json.RawMessage
+		}
+		_ = json.Unmarshal(raw, &p) // what doesn't fit is not said
+		if len(id) > maxID || len(p.API) > maxID {
+			continue
+		}
+		saved := savedProvider{URL: p.API, Models: map[string]entry{}}
+		for id, raw := range p.Models {
+			var m listed
+			if err := json.Unmarshal(raw, &m); id == "" || len(id) > maxID || isNoObject(err) {
+				continue
+			}
+			saved.Models[id] = m.entry(id, p.NPM)
+		}
+		if id != "" && len(saved.Models) > 0 {
+			providers[id] = saved
+		}
+	}
+	if len(providers) == 0 {
+		return nil, errors.New("it has no models in it")
+	}
+	return providers, nil
+}
+
+// isNoObject says whether the value as a whole had another type, and not a field of it.
+func isNoObject(err error) bool {
+	e, ok := errors.AsType[*json.UnmarshalTypeError](err)
+	return ok && e.Field == ""
+}
+
+func (m *listed) entry(id, npm string) entry {
+	e := entry{
+		Efforts: m.efforts(), API: m.api(npm),
+		Window: tokens(m.Limit.Context, leastWindow), Output: tokens(m.Limit.Output, leastOutput),
+	}
+	// With a window for the chat and the reply together the chat alone may take less.
+	if input := tokens(m.Limit.Input, leastWindow); input > 0 && (e.Window == 0 || input < e.Window) {
+		e.Window = input
+	}
+	_, model := split(id)
+	if maker, its, ok := strings.Cut(m.Canonical, "/"); ok && len(maker) <= maxID && alike(its) == alike(model) {
+		e.Maker = maker
+	}
+	return e
+}
+
+func tokens(v any, least float64) int64 {
+	if n, ok := v.(float64); ok && n >= least && n <= mostTokens {
+		return int64(n)
+	}
+	return 0
+}
+
+// efforts gives nil if a model reasons and the list names no level of it: a switch
+// or a number of tokens is none. "default" is no level either, but what a server does
+// that is told none.
+func (m *listed) efforts() []string {
+	var efforts []string
+	for _, o := range m.Options {
+		if o.Type != "effort" {
+			continue
+		}
+		for _, v := range o.Values {
+			word, _ := v.(string)
+			if effortForm.MatchString(word) && word != "default" && !slices.Contains(efforts, word) && len(efforts) < maxEfforts {
+				efforts = append(efforts, word)
+			}
+		}
+	}
+	if reasons, ok := m.Reasoning.(bool); ok && !reasons && len(m.Options) == 0 {
+		return []string{}
+	}
+	return efforts
+}
+
+// packages are the clients that speak something else than Chat Completions. The list
+// names for each provider a package for programs in JavaScript, and that is all
+// that it says of an API. The names are those of the packages.
+var packages = map[string]connect.API{
+	"@ai-sdk/anthropic": connect.Messages,
+	"@ai-sdk/openai":    connect.Responses,
+	"@ai-sdk/azure":     connect.Responses,
+}
+
+// api gives the API over which a model is served by the one who has it. With any other
+// package that is one of its own or Chat Completions, and that is what gateways
+// translate to with the least loss.
+func (m *listed) api(npm string) connect.API {
+	switch m.Provider.Shape {
+	case "responses":
+		return connect.Responses
+	case "completions":
+		return connect.Chat
+	}
+	if m.Provider.NPM != "" {
+		npm = m.Provider.NPM
+	}
+	if npm == "" {
+		return ""
+	}
+	if api, ok := packages[npm]; ok {
+		return api
+	}
+	return connect.Chat
+}
