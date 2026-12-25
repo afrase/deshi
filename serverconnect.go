@@ -1,10 +1,12 @@
 package deshi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
 	"net/http"
+	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -57,10 +59,35 @@ func configFor(server servers.Server) client.Config {
 	}
 }
 
-// connect reaches a server that is written down as entry. A program runs in
-// folder, an absolute path. If the user has signed in, that goes with it.
+// projectVariable has the folder that a server is for. Other agents set it too, so
+// servers and the files of projects count on it.
+const projectVariable = "CLAUDE_PROJECT_DIR"
+
+// projectFolder gives the folder of the .mcp.json that a server is from, or "" for
+// one of the user's own.
+func (h *Harness) projectFolder(entry servers.Server) string {
+	if entry.Source == "" || entry.Source == h.servers.Path() {
+		return ""
+	}
+	return filepath.Dir(entry.Source)
+}
+
+// projectEnv is what the variables in an entry are taken from. That of a project
+// can name its folder.
+func (h *Harness) projectEnv(entry servers.Server, env []string) []string {
+	folder := h.projectFolder(entry)
+	if folder == "" {
+		return env
+	}
+	return append(slices.Clone(env), projectVariable+"="+folder)
+}
+
+// connect reaches a server that is written down as entry. A program of the user's
+// own runs in folder, an absolute path. A project's runs where its .mcp.json is,
+// also for a chat in a folder below: else a path in it would mean something else
+// in each. If the user has signed in, that goes with it.
 func (h *Harness) connect(ctx context.Context, entry servers.Server, env []string, folder string, changed func()) (*client.Client, error) {
-	filled, err := entry.Fill(env)
+	filled, err := entry.Fill(h.projectEnv(entry, env))
 	if err != nil {
 		return nil, &serverError{entry.Name, " can't be used: " + err.Error(), err}
 	}
@@ -78,7 +105,8 @@ func (h *Harness) connect(ctx context.Context, entry servers.Server, env []strin
 		}
 	} else {
 		between = " did not start: "
-		config.Dir, config.Env = folder, slices.Clone(env)
+		config.Dir = cmp.Or(h.projectFolder(entry), folder)
+		config.Env = append(slices.Clone(env), projectVariable+"="+config.Dir)
 		for _, name := range slices.Sorted(maps.Keys(filled.Env)) {
 			config.Env = append(config.Env, name+"="+filled.Env[name])
 		}

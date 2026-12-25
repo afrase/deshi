@@ -37,7 +37,7 @@ func (h *Harness) SignIn(ctx context.Context, folder, name string, open func(add
 	if err != nil {
 		return err
 	}
-	server, err := entry.Fill(h.config.Env(""))
+	server, err := entry.Fill(h.projectEnv(entry, h.config.Env("")))
 	if err != nil {
 		return &serverError{name, " can't be used: " + err.Error(), err}
 	}
@@ -151,7 +151,7 @@ func (h *Harness) account(server servers.Server) (*signin.Account, error) {
 // accountOf gives the sign-in to a server as it is written down. The account is
 // for the address alone, so nothing else of the entry has to be right.
 func (h *Harness) accountOf(entry servers.Server) (*signin.Account, error) {
-	server, err := entry.FillURL(h.config.Env(""))
+	server, err := entry.FillURL(h.projectEnv(entry, h.config.Env("")))
 	if err != nil {
 		return nil, err
 	}

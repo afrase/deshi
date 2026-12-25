@@ -99,7 +99,7 @@ func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
 			states[i].Tools = o.tools
 		}
 		states[i].SignedIn = h.signedIn(server)
-		_, unfilled := server.Fill(env)
+		_, unfilled := server.Fill(h.projectEnv(server, env))
 		switch {
 		case server.Off:
 			states[i].How = MCPOff
@@ -182,7 +182,8 @@ const maxChecks = 8
 // returns. What tools they have is kept, so that chats know them from then on. A
 // server that is off or not allowed isn't started.
 //
-// The user's own programs run in an empty folder, and a project's in folder. Each
+// The user's own programs run in an empty folder, and a project's in that of its
+// .mcp.json. Each
 // has a minute to start, since the first time it may have to be downloaded. The
 // error is that of MCPServers, or of ctx if that is done first. What is wrong
 // with a server is in its state.

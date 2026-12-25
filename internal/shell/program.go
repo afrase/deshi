@@ -146,6 +146,9 @@ func findProgram(env []string, dir, name string) (string, error) {
 			path = filepath.Join(dir, path)
 		}
 		if _, err := os.Stat(path); err != nil {
+			if path != name {
+				return "", fmt.Errorf("the program %q was not found in %s", name, dir)
+			}
 			return "", fmt.Errorf("the program %q was not found", name)
 		}
 		if !executable(path) {

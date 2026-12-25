@@ -1,6 +1,7 @@
 package deshi
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -319,7 +320,7 @@ func TestWhereAServerIsChecked(t *testing.T) {
 	}
 	theirs, err := os.ReadFile(filepath.Join(out, "theirs"))
 	b.must(err)
-	if string(theirs) != b.folder+"|loaf|" {
+	if folder, _ := filepath.EvalSymlinks(b.folder); string(theirs) != folder+"|loaf|" {
 		t.Errorf("a project's saw %s", theirs)
 	}
 	own, err := os.ReadFile(filepath.Join(out, "own"))
@@ -327,6 +328,42 @@ func TestWhereAServerIsChecked(t *testing.T) {
 	folder, files, _ := strings.Cut(string(own), "|")
 	if _, err := os.Stat(folder); files != "*|" || !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the user's own saw %s, and then: %v", own, err)
+	}
+}
+
+// A project's server is the same one from every folder of the project.
+func TestAServerBelowItsProject(t *testing.T) {
+	b := larder(t, nil, fake.Reply{echoes("theirs", "rye"), asksFor("theirs", "env", `{"name": "CLAUDE_PROJECT_DIR"}`), asksFor("theirs", "env", `{"name": "BED"}`)}, yes,
+		fake.Reply{asksFor("own", "env", `{"name": "CLAUDE_PROJECT_DIR"}`)}, yes)
+	theirs, _ := program(t, "theirs", mcptest.Script{})
+	top, err := filepath.EvalSymlinks(b.folder)
+	b.must(err)
+	b.must(os.MkdirAll(filepath.Join(top, ".git"), 0o700))
+	b.must(os.Symlink(theirs.Command, filepath.Join(top, "garden")))
+	theirs.Env["BED"] = "${CLAUDE_PROJECT_DIR}/bed"
+	entry, err := json.Marshal(map[string]any{"command": "./garden", "env": theirs.Env})
+	b.must(err)
+	b.project(`"theirs": ` + string(entry) + `, "lost": {"command": "./shed"}`)
+	own, _ := program(t, "own", mcptest.Script{})
+	b.must(b.SaveMCPServer(own))
+	b.folder = filepath.Join(top, "beds")
+	b.must(os.Mkdir(b.folder, 0o700))
+
+	states, err := b.CheckMCPServers(t.Context(), b.folder, "theirs", "lost")
+	b.must(err)
+	if s := states[1]; s.How != MCPOK {
+		t.Errorf("got %+v", s)
+	}
+	if got := states[0].Err.Error(); got != `lost did not start: the program "./shed" was not found in `+top {
+		t.Errorf("got %s", got)
+	}
+	c := b.create()
+	c.asks("Bake")
+	c.asks("And yours?")
+	for call, want := range map[string]string{"c1": "rye", "c2": top, "c3": top + "/bed", "c4": b.folder} {
+		if got := c.result(call); !strings.HasPrefix(got, want+"\n[done") {
+			t.Errorf("%s: got %q, want %q", call, got, want)
+		}
 	}
 }
 

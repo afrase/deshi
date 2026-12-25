@@ -141,7 +141,8 @@ func TestProgramNotFound(t *testing.T) {
 		{name: "oven", path: "/usr/bin:/bin", wrong: `the program "oven" was not found in the folders of PATH`},
 		{name: "oven", path: ".", wrong: `the program "oven" was not found in the folders of PATH`},
 		{name: "recipe", path: dir, wrong: `the program "recipe" was not found in the folders of PATH`},
-		{name: "./bakery", wrong: `the program "./bakery" was not found`},
+		{name: "./bakery", wrong: `the program "./bakery" was not found in ` + dir},
+		{name: "/no/bakery", wrong: `the program "/no/bakery" was not found`},
 		{name: "./recipe", wrong: `"./recipe" can't be run as a program`},
 		{wrong: "no program is named"},
 	} {
