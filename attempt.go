@@ -30,6 +30,23 @@ func newAttempt(o log.Options) attempt {
 	return attempt{options: o, logged: o}
 }
 
+// leaveOut is less for a refusal, of a request with so many tokens. If that is
+// more than the window, the size was the reason, whatever the server said,
+// unless it names a field: the tokens are only estimated. The failure gets the
+// kind for the size then.
+func (a *attempt) leaveOut(p view.Proof, failure *log.Error, bytes, tokens int64) bool {
+	if ErrorKind(failure.Kind) != KindRefused {
+		return false
+	}
+	if a.options.Window > 0 && tokens > a.options.Window {
+		if thinking, effort := a.named(p, failure); !thinking && !effort {
+			failure.Kind = string(KindTooBig)
+			return false
+		}
+	}
+	return a.less(p, failure, bytes)
+}
+
 // less leaves one more field out after a failure, or says no if there is none
 // that the failure can be about. Only a field that the server never listed and
 // has not been proven to take is ever left out. That goes for the model's own
@@ -39,13 +56,8 @@ func newAttempt(o log.Options) attempt {
 // server refuses the request without it too, it comes back. bytes is the size
 // of what was refused.
 func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
-	thinking := !p.Thinking && a.options.Adaptive && a.options.Unsure
-	if !a.options.Adaptive { // a rewind may have brought it back
-		thinking = !p.Thinking && p.Carries && a.forget == nil
-	}
-	effort := a.options.Effort != "" && a.options.Efforts == nil && !p.Effort
-	namesThinking := thinking && names(failure, a.options.Model, "thinking", "adaptive")
-	namesEffort := effort && names(failure, a.options.Model, "effort", "output_config")
+	thinking, effort := a.unproven(p)
+	namesThinking, namesEffort := a.named(p, failure)
 	named := namesThinking || namesEffort
 	switch {
 	case a.begun:
@@ -79,6 +91,26 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 		o.Refused, o.Effort = o.Effort, ""
 	}
 	return true
+}
+
+// unproven says which of the two may be left out.
+func (a *attempt) unproven(p view.Proof) (thinking, effort bool) {
+	switch {
+	case a.begun:
+		return false, false
+	case a.options.Adaptive:
+		thinking = a.options.Unsure && !p.Thinking
+	default: // a rewind may have brought it back
+		thinking = p.Carries && a.forget == nil && !p.Thinking
+	}
+	return thinking, a.options.Effort != "" && a.options.Efforts == nil && !p.Effort
+}
+
+// named says which of those a failure speaks of.
+func (a *attempt) named(p view.Proof, failure *log.Error) (thinking, effort bool) {
+	thinking, effort = a.unproven(p)
+	return thinking && names(failure, a.options.Model, "thinking", "adaptive"),
+		effort && names(failure, a.options.Model, "effort", "output_config")
 }
 
 // goBack takes back a guess. The request without the fields was refused as

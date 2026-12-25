@@ -146,13 +146,10 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 // remedy is that of a turn, but it halves the chat only once and never makes
 // it anew.
 func (q *inquiry) remedy(failure *log.Error, tokens int64) bool {
-	if !refused(failure, tokens, q.options.Window) {
-		return false
-	}
-	if ErrorKind(failure.Kind) == KindRefused && q.less(q.proof, failure, 0) {
+	if q.leaveOut(q.proof, failure, 0, tokens) {
 		return true
 	}
-	if q.half != nil {
+	if !refused(failure) || q.half != nil {
 		return false
 	}
 	drop, ok := q.halve(q.records)

@@ -203,3 +203,65 @@ func TestThinkingThatIsOnlyCarried(t *testing.T) {
 		})
 	}
 }
+
+// A chat that is long for the silent model it moves to, behind a gateway that
+// refuses a field, the size, or both.
+func TestAFieldAndTheSize(t *testing.T) {
+	const thinking = "thinking is not supported"
+	for name, c := range map[string]struct {
+		window int64
+		says   func(what string, large bool) (int, string)
+		want   string
+		asked  string // the same for a question
+		logs   string // what was changed in the chat
+	}{
+		"over the window by our estimate": {
+			2000, func(what string, _ bool) (int, string) { return refuses(400, thinking, "T")(what, 0) },
+			"TE sum 400 | E sum ok | E anew ok", "TE 400 | E ok", "options compact",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, g := gated(t)
+			if c.window > 0 {
+				b.typeSize(c.window)
+			}
+			chat := b.filledChat()
+			posts := b.posts()
+			most := len(posts[len(posts)-1].Body) * 8 / 10
+			b.must(chat.SetOptions(t.Context(), Options{Connection: "work", Model: "loaf", Effort: "max"}))
+			for range 3 {
+				b.server.Add(fake.Reply{fake.Text("Yes.")})
+			}
+			says := func(what string, size int) (int, string) { return c.says(what, size > most) }
+
+			g.set(says)
+			if answer, err := chat.Ask(t.Context(), question); err != nil || answer.Text != "Yes." {
+				t.Errorf("got %+v, %v", answer, err)
+			}
+			if got := g.requests(); got != c.asked {
+				t.Errorf("a question\ngot  %s\nwant %s", got, c.asked)
+			}
+			g.set(says)
+			chat.say("Are you there?")
+			if end := chat.ends(7); end.How != "done" {
+				t.Errorf("it ended as %+v, %v", end, end.Error)
+			}
+			if got := g.requests(); got != c.want {
+				t.Errorf("a turn\ngot  %s\nwant %s", got, c.want)
+			}
+			var logs []string
+			events := chat.closeAndCompare()
+			start := slices.IndexFunc(events, func(e Event) bool { s, ok := e.Body.(TurnStarted); return ok && s.Turn == 7 })
+			for _, e := range events[start:] {
+				switch e.Body.(type) {
+				case OptionsChanged, Shrunk, Compacted:
+					logs = append(logs, e.Body.event())
+				default:
+				}
+			}
+			if got := strings.Join(logs, " "); got != c.logs {
+				t.Errorf("the chat has %s, want %s", got, c.logs)
+			}
+		})
+	}
+}

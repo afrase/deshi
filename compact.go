@@ -139,15 +139,16 @@ func lastCompact(records []log.Record) (log.Compact, bool) {
 // It sets the kind of the failure if more is known than the server said.
 func (s *Session) remedy(failure *log.Error) func() {
 	t := s.turn
-	if !refused(failure, t.tokens, t.options.Window) {
+	if t.leaveOut(view.Proven(s.records), failure, t.bytes, t.tokens) {
+		t.trial = nil
+		return s.send
+	}
+	if !refused(failure) {
 		return nil
 	}
 	t.full = t.full || ErrorKind(failure.Kind) == KindTooBig
 	tried := t.trial != nil
 	t.trial = nil // refused, so nothing has changed
-	if ErrorKind(failure.Kind) == KindRefused && t.less(view.Proven(s.records), failure, t.bytes) {
-		return s.send
-	}
 	if !tried && t.halvings < maxHalvings {
 		if drop, ok := t.halve(s.records); ok {
 			t.halvings++
@@ -165,12 +166,8 @@ func (s *Session) remedy(failure *log.Error) func() {
 }
 
 // refused says whether the server refused what is in a request, so that a
-// smaller one may do. If the request was larger than the window, the size was
-// the reason, whatever the server said.
-func refused(failure *log.Error, tokens, window int64) bool {
-	if ErrorKind(failure.Kind) == KindRefused && window > 0 && tokens > window {
-		failure.Kind = string(KindTooBig)
-	}
+// smaller one may do.
+func refused(failure *log.Error) bool {
 	return ErrorKind(failure.Kind) == KindTooBig || ErrorKind(failure.Kind) == KindRefused
 }
 
