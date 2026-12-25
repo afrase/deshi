@@ -24,7 +24,8 @@ type Adapter interface {
 	// complete reply may run a command. The error is an *Error, or that of
 	// ctx if the caller gave up.
 	Stream(ctx context.Context, body []byte, on func(Delta)) (log.Reply, error)
-	// Models asks for the server's whole list.
+	// Models asks for the server's whole list. What a gateway leaves out of it
+	// is asked for apart, for a few seconds, and is no error if it isn't there.
 	Models(ctx context.Context) ([]Model, error)
 }
 

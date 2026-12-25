@@ -39,7 +39,8 @@ type capabilities struct {
 	}
 }
 
-// Models asks for the whole list, page by page.
+// Models asks for the whole list, page by page, and a gateway also for what is
+// missing in it.
 func (a *Adapter) Models(ctx context.Context) ([]api.Model, error) {
 	var models []api.Model
 	query := url.Values{"limit": {"1000"}}
@@ -64,6 +65,9 @@ func (a *Adapter) Models(ctx context.Context) ([]api.Model, error) {
 			break
 		}
 		query.Set("after_id", page.LastID)
+	}
+	if !Vendors(a.conn.URL) {
+		a.conn.Complete(ctx, a.header(), models)
 	}
 	return models, nil
 }

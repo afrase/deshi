@@ -84,6 +84,11 @@ func (h *Harness) models(c Connection) ([]Model, error) {
 // Refresh asks the server of a connection for its models and keeps the list.
 // So it also tells whether the address and the key are right. An error of
 // the server is an *Error.
+//
+// If the list has a model without its window, and is not the API vendor's own,
+// the server is also asked for /v1/model/info and /model_group/info, where
+// LiteLLM's proxy has the limits. That takes a few seconds at most and only adds
+// what the list left out. If nothing comes of it the list stands as it is.
 func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, error) {
 	c, err := h.connections.Get(connection)
 	if err != nil {

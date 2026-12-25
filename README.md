@@ -47,6 +47,8 @@ Requests for a chat to any other address than Anthropic's own carry the chat's i
 
 A header with `${DESHI_SESSION}` is left out where no chat is involved, as when the server is asked for its models.
 
+When a server is asked for its models and lists one without the size of its window, it is also asked for `/v1/model/info` and `/model_group/info`, with the same key. LiteLLM's proxy has the sizes there. Anthropic's own server is not asked, and one that has neither address does no harm. Without a window a chat is only made shorter once the server has refused it. The connection's `limits` in `connections.json` come before all that a server says: `"limits": {"MODEL": {"window": 200000, "output": 32000}}`.
+
 Some servers list no more than the names of their models. Such a model is asked for thinking and may be given any `--effort` that the API has. If the server refuses one of the two, the chat goes on without it, and says so if it was the effort.
 
 **The model's commands run as you, without asking.** They can do what you can do. Use it in a folder you can restore.
