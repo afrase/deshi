@@ -74,10 +74,15 @@ func checkTools(raw json.RawMessage) (string, error) {
 	if err := strict(raw, &tools); err != nil {
 		return "", invalid("tools: %v", err)
 	}
+	names := map[string]bool{}
 	for i, t := range tools {
 		if !callID.MatchString(t.Name) || t.Schema.Type != "object" {
 			return "", invalid("tools.%d: it needs a name and an input_schema of the type object", i)
 		}
+		if names[t.Name] {
+			return "", invalid("tools: tool names must be unique")
+		}
+		names[t.Name] = true
 	}
 	if len(tools) == 0 {
 		return "", nil

@@ -85,7 +85,7 @@ type messagesBlock struct {
 // conversation is a request that was found good.
 type conversation struct {
 	prefix        *prefix
-	model, tool   string
+	model, tool   string // the first tool; "" for none
 	showsThinking bool
 	images        int
 	imageBytes    int
@@ -252,8 +252,8 @@ func (c *conversation) call(at string, b messagesBlock) error {
 	if _, ok := c.calls[b.ID]; ok {
 		return invalid("%s: `tool_use` ids must be unique", at)
 	}
-	if b.Name == "" {
-		return invalid("%s.name: Field required", at)
+	if !callID.MatchString(b.Name) {
+		return invalid("%s.name: String should match pattern '^[a-zA-Z0-9_-]{1,64}$'", at)
 	}
 	var input map[string]any
 	if err := json.Unmarshal(b.Input, &input); err != nil || input == nil {

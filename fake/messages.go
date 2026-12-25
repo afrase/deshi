@@ -155,10 +155,13 @@ func (m *messagesStream) play(parts Reply, number, tokens int) {
 				input["wait"] = p.Wait
 			}
 			end = ToolUse
-			m.call(string(mustJSON(input)))
+			m.call(cmp.Or(m.talk.tool, "none"), string(mustJSON(input)))
 		case Arguments:
 			end = ToolUse
-			m.call(string(p))
+			m.call(cmp.Or(m.talk.tool, "none"), string(p))
+		case Call:
+			end = ToolUse
+			m.call(p.Tool, p.Arguments)
 		case Stop:
 			stop = p
 		case Silence:
@@ -227,8 +230,7 @@ func (m *messagesStream) thinking(text string) {
 	}
 }
 
-func (m *messagesStream) call(arguments string) {
-	name := cmp.Or(m.talk.tool, "none")
+func (m *messagesStream) call(name, arguments string) {
 	block := object{"type": "tool_use", "id": m.newID(), "name": name, "input": object{}}
 	m.begin(block, func() {
 		// What is no object comes back as an empty one.

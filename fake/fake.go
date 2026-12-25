@@ -11,6 +11,7 @@
 package fake
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net/http"
@@ -37,7 +38,7 @@ func (Reply) step()     {}
 func (HTTPError) step() {}
 
 // Part is a piece of a Reply: Thinking, Redacted, Text, Command, Arguments,
-// Stop, Break, StreamError or Silence.
+// Call, Stop, Break, StreamError or Silence.
 type Part interface{ part() }
 
 // Thinking is a block of thinking. The server signs it for the request it
@@ -51,15 +52,18 @@ type Redacted struct{}
 // Text is a block of text.
 type Text string
 
-// Command calls the request's tool.
+// Command calls the request's first tool.
 type Command struct {
 	Command string
 	Wait    int // seconds; 0: left out
 }
 
-// Arguments calls the request's tool with this text as its arguments, to
-// send what is cut or no JSON at all.
+// Arguments calls the request's first tool with this text as its arguments,
+// to send what is cut or no JSON at all.
 type Arguments string
+
+// Call calls the tool of that name, which the request need not have.
+type Call struct{ Tool, Arguments string }
 
 // Stop is the reason the reply gives for its end, in no API's own words.
 type Stop string
@@ -89,6 +93,7 @@ func (Redacted) part()    {}
 func (Text) part()        {}
 func (Command) part()     {}
 func (Arguments) part()   {}
+func (Call) part()        {}
 func (Stop) part()        {}
 func (Break) part()       {}
 func (StreamError) part() {}
@@ -206,6 +211,27 @@ func (s *Server) Violations() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.violations)
+}
+
+// Changed gives the requests for a reply, counted from 1, that don't go on
+// from the bytes of the one before: something in front of the last message, or
+// in it, is another. A real server has to read all from there on anew. It may
+// be right, so it is no violation.
+func (s *Server) Changed() []int {
+	var changed []int
+	var before []byte
+	n := 0
+	for _, r := range s.Requests() {
+		if !strings.HasSuffix(r.Path, "/v1/messages") {
+			continue
+		}
+		n++
+		if !bytes.HasPrefix(r.Body, before) {
+			changed = append(changed, n)
+		}
+		before = bytes.TrimSuffix(r.Body, []byte("]}]}")) // more may come in the last message
+	}
+	return changed
 }
 
 // ServeHTTP answers a request.

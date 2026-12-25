@@ -54,7 +54,7 @@ func TestCompact(t *testing.T) {
 	}
 	c.say("And now?")
 	c.ends(3)
-	b.checkPrefixesUpTo(3)
+	b.checkPrefixesBut(4)
 
 	posts := b.posts()
 	asked := blocks(t, posts[2])
@@ -111,18 +111,6 @@ func textOf(t *testing.T, block string) string {
 		t.Fatal(err)
 	}
 	return b.Text
-}
-
-// checkPrefixesUpTo is checkPrefixes for the first n requests.
-func (b *bakery) checkPrefixesUpTo(n int) {
-	b.t.Helper()
-	posts := b.posts()
-	for i := 1; i < n; i++ {
-		before, now := blocks(b.t, posts[i-1]), blocks(b.t, posts[i])
-		if len(now) < len(before) || !slices.Equal(now[:len(before)], before) {
-			b.t.Errorf("request %d changes what was sent before:\n%q\n%q", i+1, before, now)
-		}
-	}
 }
 
 // A model that runs a command instead is asked once more, and then nobody is.

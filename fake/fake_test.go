@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -160,6 +161,42 @@ func TestPlaysAReply(t *testing.T) {
 	}
 }
 
+// Any tool can be called by its name, also one that the request doesn't have.
+func TestCallsByName(t *testing.T) {
+	s := New(Reply{Call{"mcp", `{"server":"oven"}`}, Call{"show", ""}, Command{Command: "ls"}})
+	blocks := content(t, post(t, serve(t, s), strings.Replace(request(hello), `"object"}}]`, `"object"}},{"name":"mcp","input_schema":{"type":"object"}}]`, 1)).body)
+	for _, want := range []string{`{"id":"toolu_01","input":{"server":"oven"},"name":"mcp","type":"tool_use"}`, `"input":{},"name":"show"`, `"input":{"command":"ls"},"name":"bash"`} {
+		if !strings.Contains(blocks, want) {
+			t.Errorf("no %s in %s", want, blocks)
+		}
+	}
+	if v := s.Violations(); v != nil {
+		t.Error(v)
+	}
+}
+
+func TestChanged(t *testing.T) {
+	first := `{"role":"user","content":[{"type":"text","text":"Hello"}]}`
+	more := `{"role":"user","content":[{"type":"text","text":"Hello"},{"type":"text","text":"Rye!"}]}`
+	reply := `,{"role":"assistant","content":[{"type":"text","text":"Hi"}]},` + first
+	s := New(slices.Repeat([]Step{Reply{Text("Hi")}}, 7)...)
+	url := serve(t, s)
+	for _, body := range []string{
+		request(first), request(first), request(more), request(more + reply), // each goes on
+		request(first + reply), // the first message is shorter
+		strings.Replace(request(first+reply), "You bake.", "You garden.", 1),
+		request(first),
+	} {
+		post(t, url, body)
+	}
+	if got := s.Changed(); !slices.Equal(got, []int{5, 6, 7}) {
+		t.Errorf("got %v", got)
+	}
+	if v := s.Violations(); v != nil {
+		t.Error(v)
+	}
+}
+
 func TestStops(t *testing.T) {
 	for reply, want := range map[*Reply]string{
 		{Text("Hi")}:         `"stop_reason":"end_turn"`,
@@ -250,8 +287,11 @@ func TestStrict(t *testing.T) {
 		request(user(`{"type":"thinking","thinking":"","signature":""}`)):                "can't be in a message",
 		request(user(`{"type":"text","text":"Hi","colour":"red"}`)):                      "unknown field",
 		request(user("")): "non-empty content",
-		strings.Replace(request(hello), `"stream":true`, `"stream":true,"temperature":1`, 1): "unknown field",
-		strings.Replace(request(hello), `"max_tokens":100,`, "", 1):                          "max_tokens",
+		request(hello + "," + strings.Replace(use, `"bash"`, `"a b"`, 1) + "," + hello):                                   "name: String should match",
+		strings.Replace(request(hello), `"object"}}]`, `"object"}},{"name":"mcp"}]`, 1):                                   "tools.1: it needs a name and",
+		strings.Replace(request(hello), `"object"}}]`, `"object"}},{"name":"bash","input_schema":{"type":"object"}}]`, 1): "must be unique",
+		strings.Replace(request(hello), `"stream":true`, `"stream":true,"temperature":1`, 1):                              "unknown field",
+		strings.Replace(request(hello), `"max_tokens":100,`, "", 1):                                                       "max_tokens",
 		request(hello) + "x": "after the JSON value",
 		strings.Replace(request(hello), `"model":"baker-1",`, "", 1): "model: Field required",
 		strings.Replace(request(hello), `"stream":true,`, "", 1):     "only streams",

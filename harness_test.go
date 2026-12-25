@@ -329,13 +329,18 @@ func (b *bakery) posts() []fake.Request {
 // checkPrefixes checks that each request goes on from the one before.
 func (b *bakery) checkPrefixes() {
 	b.t.Helper()
-	var before []string
-	for i, r := range b.posts() {
-		now := blocks(b.t, r)
-		if len(now) < len(before) || !slices.Equal(now[:len(before)], before) {
-			b.t.Errorf("request %d changes what was sent before:\n%q\n%q", i+1, before, now)
+	b.checkPrefixesBut()
+}
+
+// checkPrefixesBut is that for a chat of which some requests may change what
+// was sent before, and have to.
+func (b *bakery) checkPrefixesBut(changed ...int) {
+	b.t.Helper()
+	if got := b.server.Changed(); !slices.Equal(got, changed) {
+		b.t.Errorf("the requests %v change what was sent before, not %v", got, changed)
+		for i, r := range b.posts() {
+			b.t.Logf("%d: %s", i+1, r.Body)
 		}
-		before = now
 	}
 }
 
