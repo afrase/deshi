@@ -60,7 +60,7 @@ func (s *Session) start(cause string, in log.Input) error {
 	if err != nil {
 		return err
 	}
-	n := due(s.records, false)
+	n := s.news(false, share(options.Window))
 	files, given := givenFiles(s.records)
 	if moved := n.told != nil && n.told.Folder != ""; !given || moved {
 		in.Files = s.instructions(share(options.Window))

@@ -43,7 +43,7 @@ type summary struct {
 //
 // The errors are those of Send.
 func (s *Session) Compact(ctx context.Context, hint string, plain bool) error {
-	return s.ask(ctx, func() error {
+	return s.speak(ctx, func() error {
 		if s.turn != nil {
 			return ErrRunning
 		}

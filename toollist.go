@@ -16,6 +16,9 @@ const maxNames = 1500
 // whole says all there is to say of a server but the shape of nested arguments:
 // a line on itself, and one for each tool.
 func (o offer) whole() string {
+	if !o.listed {
+		return o.unknown()
+	}
 	var b strings.Builder
 	b.WriteString(o.head(len(o.about)))
 	if len(o.tools) == 0 {
@@ -28,6 +31,19 @@ func (o offer) whole() string {
 		}
 	}
 	return b.String()
+}
+
+// short has only names of tools, and at most so many bytes of them and of what
+// the server says of itself.
+func (o offer) short(about, names int) string {
+	if !o.listed {
+		return o.unknown()
+	}
+	return o.head(about) + " " + o.names(names)
+}
+
+func (o offer) unknown() string {
+	return oneLine(o.name) + ": not connected yet: call mcp with this server to see its tools"
 }
 
 // head is the name of a server with at most so many bytes of what it says of

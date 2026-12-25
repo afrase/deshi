@@ -46,6 +46,7 @@ type Session struct {
 	owed     []log.Body // records that could not be written yet
 	turn     *turn      // nil in a quiet chat
 	commands []*command // left running, or what they left behind
+	offers   []offer    // of the servers, when somebody last spoke to the chat; nil: not since it was opened
 	closing  bool
 	quit     bool
 }
@@ -122,7 +123,7 @@ func (s *Session) SetOptions(ctx context.Context, o Options) error {
 // error if the chat did not take it: ErrRunning while a turn runs, a
 // *BusyError while another program works in the chat.
 func (s *Session) Send(ctx context.Context, p Prompt) error {
-	return s.ask(ctx, func() error {
+	return s.speak(ctx, func() error {
 		if s.turn != nil {
 			return ErrRunning
 		}
@@ -143,7 +144,7 @@ func (s *Session) Send(ctx context.Context, p Prompt) error {
 // had the last word a note that it should go on. If that turn was to make the
 // chat shorter, it is begun again. The errors are those of Send.
 func (s *Session) Continue(ctx context.Context) error {
-	return s.ask(ctx, func() error {
+	return s.speak(ctx, func() error {
 		if s.turn != nil {
 			return ErrRunning
 		}

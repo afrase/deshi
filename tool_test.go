@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/afrase/deshi/fake"
@@ -51,6 +52,12 @@ func (o *oven) called() []string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return slices.Clone(o.calls)
+}
+
+func (o *oven) change(about string, tools ...Tool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.about, o.tools = about, tools
 }
 
 var (
@@ -265,6 +272,7 @@ func TestStopDuringALook(t *testing.T) {
 	b := newBakery(t, nil, fake.Reply{uses(`{"server":"mute"}`)})
 	c := b.create()
 	mute := &muteServer{asked: make(chan struct{}, 1)}
+	mute.answers.Store(1) // before the message
 	c.Serve(mute)
 	c.say("Bake")
 	<-mute.asked
@@ -275,12 +283,19 @@ func TestStopDuringALook(t *testing.T) {
 	}
 }
 
-// muteServer says what it has only when nobody waits for it any more.
-type muteServer struct{ asked chan struct{} }
+// muteServer says so many times what it has, and then only when nobody waits
+// for it any more.
+type muteServer struct {
+	answers atomic.Int32
+	asked   chan struct{}
+}
 
 func (m *muteServer) Name() string { return "mute" }
 
 func (m *muteServer) Tools(ctx context.Context) (about string, tools []Tool, err error) {
+	if m.answers.Add(-1) >= 0 {
+		return "", nil, nil
+	}
 	m.asked <- struct{}{}
 	<-ctx.Done()
 	return "", nil, ctx.Err()

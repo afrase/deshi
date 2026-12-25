@@ -128,12 +128,13 @@ func TestAForkOfAnOldChat(t *testing.T) {
 		t.Fatalf("the old first line is %+v", s.first)
 	}
 	c = b.watch(s)
+	c.Serve(newOven(nil)) // it has no tool for that, so the model isn't told
 	c.asks("Bake")
 	fork := c.fork(0, "")
 	c.asks("And here?")
 	fork.asks("And here?")
 	b.checkPrefixes()
-	if posts := b.posts(); !bytes.Equal(posts[1].Body, posts[2].Body) {
+	if posts := b.posts(); !bytes.Equal(posts[1].Body, posts[2].Body) || strings.Contains(string(posts[1].Body), "oven") {
 		t.Errorf("the chat sent\n%s\nand the fork\n%s", posts[1].Body, posts[2].Body)
 	}
 }

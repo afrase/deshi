@@ -72,20 +72,25 @@ func (s *Session) serving() []served {
 
 // offer is what a server has to offer.
 type offer struct {
-	name  string
-	about string
-	tools []Tool // sorted by name
+	name   string
+	about  string
+	tools  []Tool // sorted by name
+	listed bool   // false: it gave no list
 }
 
 // offerOf asks a server for its tools.
 func (s *Session) offerOf(ctx context.Context, server served) (offer, error) {
-	return away(ctx, s, func() (offer, error) {
+	o, err := away(ctx, s, func() (offer, error) {
 		about, tools, err := server.Tools(ctx)
 		// A host that gives them in another order each time has changed nothing.
 		tools = slices.Clone(tools)
 		slices.SortStableFunc(tools, func(a, b Tool) int { return cmp.Compare(a.Name, b.Name) })
-		return offer{server.name, about, tools}, err
+		return offer{server.name, about, tools, err == nil}, err
 	})
+	if err != nil {
+		return offer{name: server.name}, err
+	}
+	return o, nil
 }
 
 // away runs f, which calls the host, in a goroutine of its own. It returns when

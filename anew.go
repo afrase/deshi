@@ -81,7 +81,7 @@ func (s *Session) anew(how, text string) log.Compact {
 	all := room(s.records, s.turn.options.Window)
 	third := all / 3
 	earlier, now := said(s.records)
-	news := due(s.records, true)
+	news := s.news(true, all)
 	c := log.Compact{Told: news.told, Files: s.instructions(third)}
 	used := 0
 	for _, f := range c.Files {
@@ -90,6 +90,9 @@ func (s *Session) anew(how, text string) log.Compact {
 
 	state, more := fitting(news.notes, third/2)
 	c.More = more // the file has them then, as the text says
+	if len(more) > 0 {
+		news.told.Servers = nil // theirs is among those, so it is told again
+	}
 	left := min(third, maxSummary) - len(state) - len(whereText) - len(view.Note("summary", nil, ""))
 	if how == log.CompactPlain {
 		text = plainText + listed(earlier, left-len(plainText))
@@ -179,7 +182,11 @@ func again(now []log.Input, known []string, limit, images int) (told, text strin
 	named := max(0, len(all)-images)
 	seen := 0
 	for _, in := range now {
-		for _, note := range in.Notes {
+		before := in.Notes
+		if in.Told != nil && in.Told.Servers != nil {
+			before = before[1:] // that on the servers, which are told anew
+		}
+		for _, note := range before {
 			if !slices.Contains(known, note) {
 				notes = append(notes, note)
 			}

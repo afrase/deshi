@@ -30,7 +30,7 @@ type steer struct {
 // shorter takes no message.
 func (s *Session) Steer(ctx context.Context, p Prompt) (taken bool, err error) {
 	var m *steer
-	err = s.ask(ctx, func() error {
+	err = s.speak(ctx, func() error {
 		if s.turn == nil {
 			return nil
 		}
@@ -83,7 +83,7 @@ func (s *Session) take() bool {
 	if t.summary != nil {
 		return true
 	}
-	n := due(s.records, false)
+	n := s.news(false, share(t.options.Window))
 	put := func(in log.Input) bool {
 		in.Notes, in.Told = slices.Concat(n.notes, in.Notes), n.told
 		n = news{}

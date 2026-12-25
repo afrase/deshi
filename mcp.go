@@ -98,7 +98,7 @@ func (s *Session) lookUp(ctx context.Context, input json.RawMessage) (*errand, f
 	server := servers[i]
 	has, err := s.offerOf(ctx, server)
 	if err != nil {
-		return nil, notCalled("%s gave no list of its tools: %s", oneLine(server.name), wordsOf(err))
+		return nil, notCalled("%s gave no list of its tools: %s", oneLine(has.name), wordsOf(err))
 	}
 	if asked.Tool == "" {
 		return nil, finding{log.HowEnded, has.whole(), "[to have one explained, give its name as `tool`]"}
