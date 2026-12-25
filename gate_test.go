@@ -312,6 +312,7 @@ func TestAFieldAndTheSize(t *testing.T) {
 // If thinking goes on a guess and the effort has to go too, thinking may have
 // been fine.
 func TestWhatIsLearned(t *testing.T) {
+	const level = "Thinking level MAX is not supported for this model. Please retry with other thinking level."
 	for name, c := range map[string]struct {
 		says   map[string]string // the words of the refusals
 		want   string
@@ -321,6 +322,8 @@ func TestWhatIsLearned(t *testing.T) {
 		"the effort by name, after a guess":   {map[string]string{"TE": "what?", "E": "no effort"}, "TE 400 | E 400 | ok", true},
 		"the effort by name, then a guess":    {map[string]string{"TE": "no effort", "T": "what?"}, "TE 400 | T 400 | ok", false},
 		"thinking by name, then the effort":   {map[string]string{"TE": "no thinking", "E": "what?"}, "TE 400 | E 400 | ok", false},
+		"the effort, as a thinking level":     {map[string]string{"TE": level, "E": level}, "TE 400 | T ok", true},
+		"the same, of a vague gateway":        {map[string]string{"TE": "thinking: bad", "E": "thinking: bad"}, "TE 400 | E 400 | ok", true},
 		"thinking by name, after wrong words": {map[string]string{"TE": "thinking and effort", "E": "no effort"}, "TE 400 | E 400 | ok", false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -344,7 +347,7 @@ func TestWhatIsLearned(t *testing.T) {
 			if c.thinks {
 				want = c.want + " | T ok"
 			}
-			if got := strings.Replace(g.requests(), "2 x ok", "ok | ok", 1); got != want {
+			if got := strings.NewReplacer("2 x ok", "ok | ok", "2 x T ok", "T ok | T ok").Replace(g.requests()); got != want {
 				t.Errorf("got  %s\nwant %s", got, want)
 			}
 		})

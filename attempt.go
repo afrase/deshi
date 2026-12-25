@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"path"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -22,7 +23,7 @@ type attempt struct {
 	before  *log.Options // to go back to if a guess was wrong; nil: none was made
 	guessed bool         // a guess was wrong, so there are no more of them for this chat
 	forget  *log.Shrink  // the model's own thinking is left out too; nil: it isn't
-	doubt   bool         // that thinking had to go: on a guess that was not enough
+	doubt   bool         // that thinking had to go: the effort had to as well, and may have been all that was wrong
 	begun   bool         // the server has begun to answer with these options, so it takes them
 }
 
@@ -88,7 +89,9 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 		}
 		return true
 	}
-	a.doubt = a.before != nil && a.before.Adaptive && !a.options.Adaptive
+	// A server that speaks of thinking when none is asked for may have meant
+	// the effort all along.
+	a.doubt = !a.options.Adaptive && (a.before != nil && a.before.Adaptive || a.says(failure, "thinking", "adaptive"))
 	for _, o := range from {
 		o.Refused, o.Effort = o.Effort, ""
 	}
@@ -111,8 +114,7 @@ func (a *attempt) unproven(p view.Proof) (thinking, effort bool) {
 // named says which of those a failure speaks of.
 func (a *attempt) named(p view.Proof, failure *log.Error) (thinking, effort bool) {
 	thinking, effort = a.unproven(p)
-	return thinking && names(failure, a.options.Model, "thinking", "adaptive"),
-		effort && names(failure, a.options.Model, "effort", "output_config")
+	return thinking && a.says(failure, "thinking", "adaptive"), effort && a.says(failure, "effort", "output_config")
 }
 
 // proven is view.Proven for the chat as it was sent. half is what was taken out
@@ -150,11 +152,17 @@ func (a *attempt) shown() log.Options {
 	return o
 }
 
-// names says whether a failure speaks of one of these. The model's name may
-// have such a word in it, with or without what stands before its last slash.
-func names(failure *log.Error, model string, words ...string) bool {
-	model = strings.ToLower(model)
+// thinkingLevel is what a gateway to another API may call the effort.
+var thinkingLevel = regexp.MustCompile(`thinking[ _-]?level`)
+
+// says is whether a failure speaks of one of these. The model's name may have
+// such a word in it, with or without what stands before its last slash.
+func (a *attempt) says(failure *log.Error, words ...string) bool {
+	model := strings.ToLower(a.options.Model)
 	said := strings.NewReplacer(model, " ", path.Base(model), " ").Replace(strings.ToLower(failure.Message))
+	if a.options.Effort != "" { // else a level can only come from the field for thinking
+		said = thinkingLevel.ReplaceAllString(said, "effort")
+	}
 	return slices.ContainsFunc(words, func(word string) bool { return strings.Contains(said, word) })
 }
 

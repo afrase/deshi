@@ -63,7 +63,7 @@ func TestASilentModel(t *testing.T) {
 		"no thinking":                   {noThinking, "TE|E", "", false},
 		"no effort":                     {fake.Model{Adaptive: true}, "TE|T", "max", false},
 		"neither":                       {fake.Model{}, "TE|E|-", "max", false},
-		"both named at once":            {with(fake.Model{}, names("thinking, output_config: unknown fields")), "TE|E|-", "max", false},
+		"both named at once":            {with(fake.Model{}, names("thinking, output_config: unknown fields")), "TE|E|-", "max", true},
 		"in odd words":                  {with(noThinking, names("Extra inputs are not permitted")), "TE|E", "", false},
 		"the effort, in odd words":      {with(fake.Model{Adaptive: true}, names("Extra inputs are not permitted")), "TE|E|-", "max", true},
 		"422":                           {with(noThinking, answers(422)), "TE|E", "", false},
