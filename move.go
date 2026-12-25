@@ -169,5 +169,5 @@ func (a *attempt) namesAField(failure *log.Error) bool {
 		}
 	}
 	return a.says(failure, "image") || a.options.Adaptive && a.says(failure, thinkingWords...) ||
-		a.options.Effort != "" && a.says(failure, effortWords...)
+		a.saysEffort(failure)
 }

@@ -154,7 +154,17 @@ var (
 func (a *attempt) named(p view.Proof, failure *log.Error) (thinking, effort bool) {
 	thinking, _ = a.unproven(p)
 	effort = !a.begun && a.options.Effort != "" && !p.Effort
-	return thinking && a.says(failure, thinkingWords...), effort && a.says(failure, effortWords...)
+	return thinking && a.says(failure, thinkingWords...), effort && a.saysEffort(failure)
+}
+
+// saysEffort is whether a failure speaks of the effort. Some servers call it the
+// value for reasoning or thinking, and quote it.
+func (a *attempt) saysEffort(failure *log.Error) bool {
+	said := strings.ToLower(failure.Message)
+	quotes := slices.ContainsFunc([]string{"'", `"`, "`"}, func(q string) bool {
+		return strings.Contains(said, q+strings.ToLower(a.options.Effort)+q)
+	})
+	return a.options.Effort != "" && (a.says(failure, effortWords...) || quotes && a.says(failure, "reason", "think"))
 }
 
 // proven is view.Proven for the chat as it was sent. half is what was taken out

@@ -1,6 +1,7 @@
 package deshi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -111,6 +112,37 @@ func testARefusalNamesTheEfforts(t *testing.T, over API) {
 	}
 	if !slices.Equal(named, want) {
 		t.Errorf("the chat says that these were named: %q", named)
+	}
+}
+
+// Not every server calls it an effort. The levels that it names count all the same,
+// and the fields that were not wrong stay.
+func TestAnEffortByAnotherName(t *testing.T) { both(t, testAnEffortByAnotherName) }
+
+func testAnEffortByAnotherName(t *testing.T, over API) {
+	for message, want := range map[string][]string{
+		`invalid reasoning value: "max" (must be "low", "medium", "high", "ultra", or "none")`: {"low", "medium", "high", "ultra", "none"},
+		`think value "max" is not supported for this model`:                                    nil,
+	} {
+		body, err := json.Marshal(map[string]any{"error": map[string]any{"message": message, "type": "invalid_request_error", "param": nil, "code": nil}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := newBakery(t, nil, fake.Reply{fake.Text("Baked.")})
+		b.over(over)
+		b.silent(fake.Model{Adaptive: true, Refuses: fake.HTTPError{Status: 400, Body: string(body)}})
+		c := b.createSilent("max")
+		c.asks("Bake")
+		if got := b.efforts(); got != "max|-" {
+			t.Errorf("%s: the requests had %s", message, got)
+		}
+		if m := b.loaf(); !slices.Equal(m.Efforts, want) {
+			t.Errorf("%s: then it is %+v", message, m)
+		}
+		if o, _ := lastOptions(readLog(t, c.dir)); o.Without != nil || o.Refused != "max" {
+			t.Errorf("%s: the chat has the options %+v", message, o)
+		}
+		c.closeAndCompare()
 	}
 }
 
