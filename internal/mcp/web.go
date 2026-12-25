@@ -180,6 +180,9 @@ func (w *web) RoundTrip(req *http.Request) (resp *http.Response, err error) {
 			w.lost()
 		}
 	}
+	if err := noServer(req, resp); err != nil {
+		d.note(func(d *delivery) { d.refused = err })
+	}
 	if streams(resp) {
 		resp.Body = &strained{Closer: resp.Body, from: bufio.NewReader(resp.Body), sieve: w.sieve, over: d}
 	} else {
@@ -278,6 +281,21 @@ func mediaType(resp *http.Response) string {
 // of each itself, but reads everything else whole.
 func streams(resp *http.Response) bool {
 	return resp.StatusCode >= 200 && resp.StatusCode < 300 && mediaType(resp) == eventStream
+}
+
+// noServer says of an answer that no MCP server gives why the SDK won't take it.
+func noServer(req *http.Request, resp *http.Response) error {
+	if req.Method != http.MethodPost || resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	switch mediaType(resp) {
+	case eventStream, "application/json":
+		return nil
+	case "text/html":
+		return errors.New("it answered with a web page and not as an MCP server: check the address")
+	default:
+		return errors.New("it did not answer as an MCP server: check the address")
+	}
 }
 
 // limited is a body that fails after so many bytes.

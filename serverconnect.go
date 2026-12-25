@@ -27,10 +27,18 @@ func (e *serverError) Error() string { return e.server + e.what }
 
 func (e *serverError) Unwrap() error { return e.cause }
 
+// unreachable goes between the name of a server at an address and why it can't be
+// used.
+const unreachable = " can't be reached: "
+
 func troubled(server servers.Server, err error, between string) error {
+	what := between + err.Error()
+	if between == unreachable { // it may say so itself
+		what = between + strings.TrimPrefix(err.Error(), client.Unreachable)
+	}
 	wrong, ok := errors.AsType[*client.Error](err)
 	if !ok {
-		return &serverError{server.Name, between + err.Error(), err}
+		return &serverError{server.Name, what, err}
 	}
 	var more []string
 	if wrong.Status == http.StatusForbidden {
@@ -38,14 +46,14 @@ func troubled(server servers.Server, err error, between string) error {
 	}
 	switch {
 	case !wrong.WantsSignIn() && more == nil:
-		return &serverError{server.Name, between + err.Error(), err}
+		return &serverError{server.Name, what, err}
 	case server.SignsIn():
 		return &SignInError{
 			Server: server.Name, Scopes: more, Said: wrong.Said, cause: err,
 			Keyed: !signin.Offers(wrong.Challenge) && (len(server.Headers) > 0 || strings.Contains(server.URL, "?")),
 		}
 	case more != nil:
-		return &serverError{server.Name, between + err.Error(), err}
+		return &serverError{server.Name, what, err}
 	default: // no sign-in would change that
 		return &serverError{server.Name, " did not take the key in its headers (HTTP 401)" + itSays(wrong.Said), err}
 	}
@@ -93,7 +101,7 @@ func (h *Harness) connect(ctx context.Context, entry servers.Server, env []strin
 	}
 	config := configFor(filled)
 	config.Changed = changed
-	between := " can't be reached: "
+	between := unreachable
 	if filled.Kind == servers.Remote {
 		if filled.SignsIn() {
 			if account, err := h.account(filled); err != nil { // it may need no sign-in

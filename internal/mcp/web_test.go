@@ -237,6 +237,26 @@ func TestNobodyThere(t *testing.T) {
 	}
 }
 
+// An address of something else says so, in words for whoever typed it.
+func TestNoServerThere(t *testing.T) {
+	config, _, f := behind(t, mcptest.Script{})
+	for kind, want := range map[string]string{
+		"text/html; charset=utf-8": "it answered with a web page and not as an MCP server: check the address",
+		"text/plain":               "it did not answer as an MCP server: check the address",
+		"":                         "it did not answer as an MCP server: check the address",
+	} {
+		f.set(func(w http.ResponseWriter, _ *http.Request, _ string) bool {
+			w.Header()["Content-Type"] = []string{kind}
+			_, _ = w.Write([]byte("<html>Rye bread</html>"))
+			return true
+		})
+		c, err := Connect(t.Context(), config)
+		if e := failure(t, c, err); e.Text != want {
+			t.Errorf("%q: %s", kind, e.Text)
+		}
+	}
+}
+
 func TestWrapThatFails(t *testing.T) {
 	config, v, _ := behind(t, mcptest.Script{})
 	var trouble func()
