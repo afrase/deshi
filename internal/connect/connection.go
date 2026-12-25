@@ -44,7 +44,7 @@ type Connection struct {
 	// Extra has an object for an API, which is merged into the body of each of
 	// its requests. null removes a field.
 	Extra     map[API]json.RawMessage
-	Reasoning string            // Chat Completions: the field to send reasoning back in; "" for none
+	Reasoning string            // Chat Completions: the field to send reasoning back in; "" is where it came from, and "none" nowhere
 	Silence   time.Duration     // no byte for this long is a break; 0 is the default
 	Limits    map[string]Limits // by model id, as the user typed them
 	Models    map[string]Said   // by model id, what else the user says of them

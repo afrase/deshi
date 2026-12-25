@@ -63,7 +63,9 @@ func TestTheUserChangesTheAPI(t *testing.T) {
 	b := newBakery(t, nil)
 	c := b.create()
 	c.Serve(newOven(nil))
-	for i, over := range []API{APIMessages, APIResponses, APIMessages, APIResponses, APIMessages} {
+	turns := map[API]int{}
+	// From each to each.
+	for i, over := range []API{APIMessages, APIResponses, APIChat, APIMessages, APIChat, APIResponses, APIMessages} {
 		b.over(over)
 		b.must(c.SetOptions(t.Context(), c.Options()))
 		b.server.Add(fake.Reply{fake.Thinking("Hm"), fake.Text("Look"), fake.Command{Command: "echo rye"}, fake.Command{Command: "exit 2"}}, fake.Reply{fake.Thinking("So"), fake.Text("Yes.")})
@@ -72,11 +74,12 @@ func TestTheUserChangesTheAPI(t *testing.T) {
 			t.Fatalf("over %s it ended as %+v, %v", over, end, end.Error)
 		}
 		body := string(b.last().Body)
-		if got, want := len(aThought.FindAllString(body, -1)), 2*(i/2)+1; got != want {
+		if got, want := len(aThought.FindAllString(body, -1)), 2*turns[over]+1; got != want {
 			t.Errorf("turn %d over %s has reasoning %d times, not %d", i+1, over, got, want)
 		}
+		turns[over]++
 	}
-	if got := b.asked(); got != "MMRRMMRRMM" {
+	if got := b.asked(); got != "MMRRCCMMCCRRMM" {
 		t.Errorf("it was asked over %s", got)
 	}
 	c.closeAndCompare()

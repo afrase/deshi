@@ -1,0 +1,142 @@
+package deshi
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/afrase/deshi/fake"
+)
+
+// Not every server takes back what its own model has thought. If it says so, it is
+// never sent to it again; if not, it is left out of the chat.
+func TestAServerDoesNotTakeItsThinkingBack(t *testing.T) {
+	const named = `{"error":{"message":"'messages.2' : property 'reasoning_content' is unsupported"}}`
+	thinks := fake.Reply{fake.Thinking("Hm"), fake.Command{Command: "echo rye"}}
+	yes := fake.Reply{fake.Thinking("So"), fake.Text("Yes.")}
+	for name, c := range map[string]struct {
+		no      string
+		want    string // T is a request with thinking in it
+		shrunk  int
+		another string
+	}{
+		"named":  {named, "0 0T 0 0", 0, "0 0"},
+		"a word": {`{"error":{"message":"Bad request"}}`, "0 0T 0 0T", 1, "0 0T"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, thinks, fake.HTTPError{Status: 400, Body: c.no}, yes, yes, thinks, yes)
+			b.over(APIChat)
+			b.silent(fake.Model{Efforts: []string{"high"}})
+			chat := b.createSilent("high")
+			chat.asks("Bake")
+			chat.asks("Again")
+			if got := looks(b.posts()); got != c.want || b.efforts() != "high|high|high|high" {
+				t.Errorf("the requests had %s and the efforts %s", got, b.efforts())
+			}
+			if n := count[Shrunk](chat.closeAndCompare(), nil); n != c.shrunk {
+				t.Errorf("something was left out of the chat %d times", n)
+			}
+			b.createSilent("high").asks("Bake")
+			if got := looks(b.posts()[4:]); got != c.another {
+				t.Errorf("in another chat the requests had %s", got)
+			}
+		})
+	}
+}
+
+// A model that takes tools and an effort together only over another API says which.
+// If that one isn't to be had, the chat goes on without the effort.
+func TestAnEffortBesideTools(t *testing.T) {
+	no := fake.HTTPError{Status: 400, Body: `{"error":{"param":"reasoning_effort","message":"Function tools with reasoning_effort are not supported for loaf in /v1/chat/completions. Please use /v1/responses instead."}}`}
+	yes := fake.Reply{fake.Text("Yes.")}
+	for name, c := range map[string]struct {
+		over  API
+		steps []fake.Step
+		want  string
+	}{
+		"the user wants this API": {APIChat, []fake.Step{no, yes, yes}, "CCC high|-|-"},
+		"the server has no other": {"", []fake.Step{no, yes, yes}, "RMCCC high|high|high|-|-"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, c.steps...)
+			b.elsewhere(APIChat, nil)
+			b.over(c.over)
+			chat := b.createSilent("high")
+			chat.asks("Bake")
+			chat.asks("Again")
+			if got := b.asked() + " " + b.efforts(); got != c.want {
+				t.Errorf("the requests were %s", got)
+			}
+			if got := refusedEfforts(chat.closeAndCompare()); got != "high" {
+				t.Errorf("the chat says that these were refused: %q", got)
+			}
+		})
+	}
+}
+
+// What a server doesn't know of our own fields is left out from then on, however it
+// says so, and the reply still comes.
+func TestAServerLacksFieldsOfChatCompletions(t *testing.T) {
+	yes := fake.Reply{fake.Text("Yes.")}
+	lacks := []string{"stream_options", "store", "prompt_cache_key", "cache_control"}
+	for name, c := range map[string]struct {
+		refuses fake.Step
+		most    int // requests for the first message
+	}{
+		"one at a time": {nil, 5},
+		"all at once":   {fake.HTTPError{Status: 422, Body: `{"detail":[{"loc":["body","stream_options"]},{"loc":["body","store"]},{"loc":["body","prompt_cache_key"]},{"loc":["body","cache_control"]}]}`}, 2},
+		"in odd words":  {fake.HTTPError{Status: 400, Body: "what?"}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, yes, yes, yes)
+			b.over(APIChat)
+			b.silent(fake.Model{Efforts: []string{"high"}, Lacks: lacks, Refuses: c.refuses})
+			chat := b.createSilent("high")
+			chat.asks("Bake")
+			n := len(b.posts())
+			chat.asks("Again")
+			b.createSilent("high").asks("Bake")
+			if len(b.posts()) != n+2 || n > c.most {
+				t.Errorf("%d requests were sent for the first message, and then %d", n, len(b.posts())-n)
+			}
+			last := string(b.last().Body)
+			if slices.ContainsFunc(lacks, func(field string) bool { return strings.Contains(last, `"`+field+`"`) }) || !strings.Contains(last, `"reasoning_effort":"high"`) {
+				t.Errorf("the last one is %s", last)
+			}
+		})
+	}
+}
+
+// The server's list may name the one API that a model has. Then no other is tried.
+func TestTheListNamesChatCompletions(t *testing.T) {
+	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")})
+	b.over("")
+	b.server.SetModels(fake.Model{ID: "loaf", APIs: []string{pathOf[APIChat]}})
+	if _, err := b.Refresh(t.Context(), "work"); err != nil {
+		t.Fatal(err)
+	}
+	if m := b.loaf(); m.API != APIChat || m.APIFrom != FromServer {
+		t.Errorf("it is said to be %+v", m)
+	}
+	b.createSilent("").asks("Bake")
+	if got := b.asked(); got != "C" {
+		t.Errorf("it was asked over %s", got)
+	}
+}
+
+// The user may say in which field a server wants its model's thinking back.
+func TestTheFieldForReasoning(t *testing.T) {
+	yes := fake.Reply{fake.Thinking("Hm"), fake.Text("Yes.")}
+	for field, want := range map[string]string{"": "0 0T", "none": "0 0"} {
+		b := newBakery(t, nil, yes, yes)
+		b.over(APIChat)
+		b.silent(fake.Model{})
+		b.edit(func(c *Connection) { c.Reasoning = field })
+		chat := b.createSilent("")
+		chat.asks("Bake")
+		chat.asks("Again")
+		if got := looks(b.posts()); got != want {
+			t.Errorf("with %q the requests had %s", field, got)
+		}
+	}
+}

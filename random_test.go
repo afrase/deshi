@@ -12,6 +12,7 @@ import (
 
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -144,7 +145,7 @@ func (p *player) act() {
 
 func (p *player) pick() {
 	model := fmt.Sprintf("baker-%d", p.rng.IntN(2))
-	over := []string{"messages", "responses"}[p.rng.IntN(2)]
+	over := string(connect.Order[p.rng.IntN(3)])
 	p.options = log.Options{Connection: "work", API: over, URL: "https://api.example", Model: model}
 	p.add(p.options)
 }
@@ -300,7 +301,7 @@ func (p *player) call() fake.Part {
 func (p *player) send(req view.Request) (log.Reply, error) {
 	p.t.Helper()
 	now := pieces(p.t, p.options.API, req)
-	if last := p.sent[p.by()]; len(last) > len(now) || !slices.Equal(last, now[:len(last)]) {
+	if last := p.sent[p.by()]; !goesOn(last, now) {
 		p.t.Fatalf("a request changed what was sent before:\n%q\n%q", last, now)
 	}
 	p.sent[p.by()] = now

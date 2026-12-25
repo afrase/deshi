@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/api/completions"
 	"github.com/afrase/deshi/internal/api/messages"
 	"github.com/afrase/deshi/internal/api/responses"
 	"github.com/afrase/deshi/internal/log"
@@ -19,6 +20,8 @@ func optional(a string) []api.Optional {
 		return messages.Optional
 	case APIResponses:
 		return responses.Optional
+	case APIChat:
+		return completions.Optional
 	default:
 		return nil
 	}

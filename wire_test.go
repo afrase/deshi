@@ -7,6 +7,7 @@ import (
 
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/api/completions"
 	"github.com/afrase/deshi/internal/api/messages"
 	"github.com/afrase/deshi/internal/api/responses"
 	"github.com/afrase/deshi/internal/log"
@@ -32,10 +33,14 @@ func adapterTo(server *fake.Server, over string) api.Adapter {
 		return w.Result(), nil
 	})
 	conn := api.Connection{URL: "http://oven.example", Root: "/v1", RootKnown: true, Key: "k", HTTP: &http.Client{Transport: transport}}
-	if over == "responses" {
+	switch API(over) {
+	case APIResponses:
 		return responses.New(conn)
+	case APIChat:
+		return completions.New(conn)
+	default:
+		return messages.New(conn)
 	}
-	return messages.New(conn)
 }
 
 func wireBody(t *testing.T, server *fake.Server, by log.By, req view.Request) []byte {

@@ -45,8 +45,8 @@ func (b *bakery) shown() *chat {
 
 // How a picture and the model's thinking are written in a request, over any API.
 var (
-	aPicture = regexp.MustCompile(`"type":"(image|input_image)"`)
-	aThought = regexp.MustCompile(`"(signature|encrypted_content)":`)
+	aPicture = regexp.MustCompile(`"type":"(image|input_image|image_url)"`)
+	aThought = regexp.MustCompile(`"(signature|encrypted_content|data)":"fake`)
 )
 
 // looks says for each request how many pictures it had, and T if there was

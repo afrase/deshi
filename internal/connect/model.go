@@ -5,9 +5,11 @@ import (
 	"slices"
 )
 
-// Order has the APIs that this version speaks, in the order in which a model is
-// tried of which nobody says anything: most are served over OpenAI's.
-var Order = []API{Responses, Messages}
+// Order has the three APIs in the order in which a model is tried of which nobody
+// says anything. Most are served over OpenAI's. Chat Completions comes last since a
+// chat loses the most there: it has no field for reasoning, and results are only
+// text.
+var Order = []API{Responses, Messages, Chat}
 
 // APIsFor gives the APIs to ask a model over, the likeliest first, and who says
 // so of that one. If the user does, there are no others.

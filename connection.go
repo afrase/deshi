@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/api/completions"
 	"github.com/afrase/deshi/internal/api/messages"
 	"github.com/afrase/deshi/internal/api/responses"
 	"github.com/afrase/deshi/internal/connect"
@@ -39,7 +40,7 @@ const (
 	FromRefusal = connect.FromRefusal // of something else, as another effort
 )
 
-// The three APIs. The last one can't be used yet.
+// The three APIs.
 const (
 	APIMessages  = connect.Messages  // Anthropic Messages
 	APIResponses = connect.Responses // OpenAI Responses
@@ -58,17 +59,7 @@ func (h *Harness) Connections() ([]Connection, error) { return h.connections.Lis
 
 // SaveConnection adds a connection or changes the one of its name. If its
 // address is on another host than before, the key has to be set again.
-func (h *Harness) SaveConnection(c Connection) error {
-	if err := spoken(c.API); err != nil {
-		return err
-	}
-	for _, m := range c.Models {
-		if err := spoken(m.API); err != nil {
-			return err
-		}
-	}
-	return h.connections.Save(c)
-}
+func (h *Harness) SaveConnection(c Connection) error { return h.connections.Save(c) }
 
 // SetKey keeps the key of a connection in the system's own store. Nothing
 // gives it back.
@@ -145,20 +136,9 @@ func public(err error) error {
 	return err
 }
 
-// spoken says no to an API that has no adapter yet.
-func spoken(a API) error {
-	if a != "" && !slices.Contains(connect.Order, a) {
-		return fmt.Errorf("this version can't speak the API %q yet, only %q", a, connect.Order)
-	}
-	return nil
-}
-
 // adapter makes what speaks to a connection over an API, with its key, for a chat
 // or for none.
 func (h *Harness) adapter(ctx context.Context, c Connection, over, session string) (api.Adapter, error) {
-	if err := spoken(API(over)); err != nil {
-		return nil, err
-	}
 	conn, err := h.reach(ctx, c, API(over), session)
 	if err != nil {
 		return nil, err
@@ -166,8 +146,12 @@ func (h *Harness) adapter(ctx context.Context, c Connection, over, session strin
 	switch API(over) {
 	case APIResponses:
 		return responses.New(conn), nil
-	default:
+	case APIMessages:
 		return messages.New(conn), nil
+	case APIChat:
+		return completions.New(conn), nil
+	default: // the log is of a newer version
+		return nil, fmt.Errorf("this version can't speak the API %q, only %q", over, connect.Order)
 	}
 }
 
@@ -184,7 +168,7 @@ func (h *Harness) reach(ctx context.Context, c Connection, over API, session str
 	}
 	conn := api.Connection{
 		URL: c.Address(), Root: api.Roots(c.Address())[0], RootKnown: l.Root != nil, Key: key, KeyForm: l.Key,
-		Session: session, Headers: c.Headers, Env: env, Extra: c.Extra[over], Silence: c.Silence, HTTP: h.config.HTTP,
+		Session: session, Headers: c.Headers, Env: env, Extra: c.Extra[over], Reasoning: c.Reasoning, Silence: c.Silence, HTTP: h.config.HTTP,
 		Learned: func(form connect.KeyForm, root string) {
 			if err := h.connections.Reached(c, form, root); err != nil {
 				h.config.Log.Warn("how a server is reached could not be kept", "connection", c.Name, "error", err)
@@ -237,7 +221,7 @@ func (h *Harness) resolve(o Options, last log.Options) (Connection, log.Options,
 	}
 	over := API("")
 	stays := last.Connection == o.Connection && last.URL == c.Address() && last.Model == o.Model &&
-		spoken(API(last.API)) == nil && !l.Found[o.Model][API(last.API)].No
+		slices.Contains(connect.Order, API(last.API)) && !l.Found[o.Model][API(last.API)].No
 	if _, from := l.APIsFor(c, o.Model); stays && from != FromUser {
 		over = API(last.API)
 	}

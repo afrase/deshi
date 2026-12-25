@@ -218,7 +218,7 @@ func TestNoKey(t *testing.T) {
 	if n := len(b.posts()); n != 0 {
 		t.Errorf("%d requests were sent", n)
 	}
-	if err := b.SaveConnection(Connection{Name: "chat", API: APIChat, BaseURL: oven.BaseURL}); err == nil {
-		t.Error("an API without an adapter was taken")
+	if err := b.SaveConnection(Connection{Name: "chat", API: "telex", BaseURL: oven.BaseURL}); err == nil {
+		t.Error("an unknown API was taken")
 	}
 }

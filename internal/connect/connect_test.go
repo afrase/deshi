@@ -548,16 +548,17 @@ func TestTheAPIOfAModel(t *testing.T) {
 		want   []API
 		from   Source
 	}{
-		"nobody says":             {Connection{}, nil, nil, []API{Responses, Messages}, FromNobody},
-		"the server does":         {Connection{}, []API{Messages}, nil, []API{Messages, Responses}, FromServer},
-		"it lists them all":       {Connection{}, []API{Messages, Chat, Responses}, nil, []API{Responses, Messages}, FromServer},
-		"a turn has shown it":     {Connection{}, nil, map[API]Found{Responses: no}, []API{Messages, Responses}, FromRefusal},
-		"the list was wrong":      {Connection{}, []API{Responses}, map[API]Found{Responses: no}, []API{Messages, Responses}, FromRefusal},
-		"the user, for all":       {Connection{API: Messages}, []API{Responses}, nil, []API{Messages}, FromUser},
-		"the user, for this one":  {Connection{API: Messages, Models: map[string]Said{"rye": {API: Responses}}}, nil, map[API]Found{Responses: no}, []API{Responses}, FromUser},
-		"the user, for another":   {Connection{Models: map[string]Said{"oat": {API: Messages}}}, nil, nil, []API{Responses, Messages}, FromNobody},
-		"of an older version":     {Connection{old: true}, nil, nil, []API{Responses, Messages}, FromNobody},
-		"only one we can't speak": {Connection{}, []API{Chat}, nil, []API{Responses, Messages}, FromNobody},
+		"nobody says":            {Connection{}, nil, nil, []API{Responses, Messages, Chat}, FromNobody},
+		"the server does":        {Connection{}, []API{Messages}, nil, []API{Messages, Responses, Chat}, FromServer},
+		"it lists them all":      {Connection{}, []API{Messages, Chat, Responses}, nil, []API{Responses, Messages, Chat}, FromServer},
+		"a turn has shown it":    {Connection{}, nil, map[API]Found{Responses: no}, []API{Messages, Chat, Responses}, FromRefusal},
+		"two have refused it":    {Connection{}, nil, map[API]Found{Responses: no, Messages: no}, []API{Chat, Responses, Messages}, FromRefusal},
+		"the list was wrong":     {Connection{}, []API{Responses}, map[API]Found{Responses: no}, []API{Messages, Chat, Responses}, FromRefusal},
+		"the user, for all":      {Connection{API: Messages}, []API{Responses}, nil, []API{Messages}, FromUser},
+		"the user, for this one": {Connection{API: Messages, Models: map[string]Said{"rye": {API: Responses}}}, nil, map[API]Found{Responses: no}, []API{Responses}, FromUser},
+		"the user, for another":  {Connection{Models: map[string]Said{"oat": {API: Messages}}}, nil, nil, []API{Responses, Messages, Chat}, FromNobody},
+		"of an older version":    {Connection{old: true}, nil, nil, []API{Responses, Messages, Chat}, FromNobody},
+		"only the last one":      {Connection{}, []API{Chat}, nil, []API{Chat, Responses, Messages}, FromServer},
 	} {
 		l := Listing{Models: []Model{{ID: "rye", APIs: c.listed}}, Found: map[string]map[API]Found{"rye": c.found}}
 		if got, from := l.APIsFor(c.conn, "rye"); !slices.Equal(got, c.want) || from != c.from {

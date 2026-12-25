@@ -105,7 +105,7 @@ func (b *bakery) createSilent(effort string) *chat {
 	return b.watch(s)
 }
 
-var sentEffort = regexp.MustCompile(`"(?:output_config|reasoning)":\{"effort":"(\w+)"`)
+var sentEffort = regexp.MustCompile(`"(?:output_config":\{"effort|reasoning":\{"effort|reasoning_effort)":"(\w+)"`)
 
 // efforts gives the effort that each request had, - for none.
 func (b *bakery) efforts() string {
