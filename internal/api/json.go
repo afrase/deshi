@@ -27,6 +27,7 @@ func ParseObject(data []byte) (Object, error) {
 		return nil, err
 	}
 	o := Object{}
+	at := map[string]int{} // With would look through all of them for each
 	for dec.More() {
 		name, err := dec.Token()
 		if err != nil {
@@ -36,9 +37,16 @@ func ParseObject(data []byte) (Object, error) {
 		if err := dec.Decode(&value); err != nil {
 			return nil, err
 		}
-		if s, ok := name.(string); ok {
-			o = o.With(s, value)
+		s, ok := name.(string)
+		if !ok {
+			continue
 		}
+		if i, twice := at[s]; twice {
+			o[i].Value = value
+			continue
+		}
+		at[s] = len(o)
+		o = append(o, Field{s, value})
 	}
 	return o, nil
 }
