@@ -1,4 +1,4 @@
-package deshi_test
+package deshi_test //nolint:testableexamples // it needs a model
 
 import (
 	"context"
@@ -21,9 +21,7 @@ func (shelf) Tools(context.Context) (about string, tools []deshi.Tool, err error
 
 func (s shelf) Call(_ context.Context, _ string, arguments json.RawMessage) (deshi.ToolResult, error) {
 	var asked struct{ Kind string }
-	if err := json.Unmarshal(arguments, &asked); err != nil {
-		return deshi.ToolResult{}, err
-	}
+	_ = json.Unmarshal(arguments, &asked) // there are no loaves of what is no name
 	loaves, ok := s[asked.Kind]
 	if !ok {
 		return deshi.ToolResult{Text: "There is no such kind.", Failed: true}, nil
@@ -32,8 +30,6 @@ func (s shelf) Call(_ context.Context, _ string, arguments json.RawMessage) (des
 }
 
 // A host gives a chat a tool of its own.
-//
-//nolint:testableexamples // it needs a model
 func ExampleSession_Serve() {
 	var harness *deshi.Harness // from deshi.New
 	ctx := context.Background()
