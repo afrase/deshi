@@ -196,6 +196,47 @@ func TestAnEffortIsNotTaken(t *testing.T) {
 	}
 }
 
+// What nobody has said is said to be unknown, and what is known has its source.
+func TestWhatIsKnownOfTheModels(t *testing.T) {
+	s := newShop(t, fake.Reply{fake.Text("Baked.")})
+	if out, errs, code := s.run("models"); out != "" || !strings.Contains(errs, "there is no connection yet") || code != exitFailed {
+		t.Errorf("without a connection: got %q, %q, exit %d", out, errs, code)
+	}
+	s.server.SetModels(
+		fake.Model{ID: "baker-1", Adaptive: true, Efforts: []string{"low", "high"}},
+		fake.Model{ID: "loaf", Silent: true, Adaptive: true, Efforts: []string{"low", "high"}, APIs: []string{"chat/completions"}},
+		fake.Model{ID: "rye", Silent: true},
+	)
+	if out, errs, code := s.run("connect", "add", "work", "--url", s.url, "--key-env", "OVEN_KEY"); code != 0 {
+		t.Fatalf("got %q, %q, exit %d", out, errs, code)
+	}
+	if _, errs, code := s.run("-p", "Bake", "--model", "work/loaf", "--effort", "max"); code != 0 {
+		t.Fatalf("it ended with %q, exit %d", errs, code)
+	}
+	if out, errs, code := s.run("connect", "model", "work/rye", "--api", "chat"); code != 0 {
+		t.Fatalf("got %q, %q, exit %d", out, errs, code)
+	}
+	want := `work/baker-1
+  API: messages, from the server's list
+  efforts: low, high (from the server's list)
+work/loaf
+  API: chat, since the server refused another one
+  efforts: low, high (the server named them when it refused another)
+work/rye
+  API: chat, as you chose
+  efforts: unknown, nobody has named any; --effort takes any word
+`
+	n := len(s.server.Requests())
+	for _, args := range [][]string{{"models"}, {"models", "work"}} {
+		if out, errs, code := s.run(args...); out != want || errs != "" || code != 0 {
+			t.Errorf("%q: got %s, %q, exit %d", args, out, errs, code)
+		}
+	}
+	if len(s.server.Requests()) != n {
+		t.Error("the server was asked")
+	}
+}
+
 func TestTheAPIIsRefused(t *testing.T) {
 	const said = "The model is asked over messages now. The server refused responses: not found (404): "
 	s := newShop(t, fake.Reply{fake.Text("Baked.")}, fake.Reply{fake.Text("Sliced.")})
@@ -350,6 +391,8 @@ func TestWrongCalls(t *testing.T) {
 		{"connect model baker-1 --api chat", exitUsage, "deshi: the model is given as CONNECTION/MODEL, not as \"baker-1\": see deshi --help\n"},
 		{"connect model home/baker-1 --api chat", exitFailed, "deshi: there is no connection \"home\"\n"},
 		{"connect model work/baker-1 --api telex", exitFailed, "deshi: the model \"baker-1\": the API \"telex\" is not known: it is messages, responses or chat\n"},
+		{"models home", exitFailed, "deshi: there is no connection \"home\"\n"},
+		{"models work home", exitUsage, "deshi: \"home\" is one argument too many: see deshi --help\n"},
 		{"prompt Bake", exitUsage, "deshi: prompt takes nothing after it: a prompt to work on comes after -p: see deshi --help\n"},
 		{"-p Bake --resume x --prompt y", exitUsage, "deshi: a chat keeps the text it began with, so --resume and --prompt don't go together: see deshi --help\n"},
 		{"-p Bake --model home/baker-1", exitFailed, "deshi: there is no connection \"home\"\n"},
@@ -360,7 +403,7 @@ func TestWrongCalls(t *testing.T) {
 			t.Errorf("%s\ngot  %q, %q, exit %d\nwant %q, exit %d", c.args, out, errs, code, c.want, c.code)
 		}
 	}
-	for _, args := range []string{"--help", "connect add --help"} {
+	for _, args := range []string{"--help", "connect add --help", "models --help"} {
 		if out, errs, code := s.run(strings.Fields(args)...); out != usage || errs != "" || code != 0 {
 			t.Errorf("%s: got %q, %q, exit %d", args, out, errs, code)
 		}

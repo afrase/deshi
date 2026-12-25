@@ -38,7 +38,7 @@ Then run a prompt in the current folder:
 deshi -p "The login test fails, fix it" --model work/MODEL
 ```
 
-A call without `--model` lists the models. The chat's id goes to stderr: `--resume ID` goes on in that chat. `--json` prints every event, one to a line. `deshi --help` has the rest.
+`deshi models` lists the models, with the API that each is asked over and the efforts that are known. The chat's id goes to stderr: `--resume ID` goes on in that chat. `--json` prints every event, one to a line. `deshi --help` has the rest.
 
 Requests for a chat carry its id as `X-Session-Id`, by which gateways group what they record. The connection's `headers` in `connections.json` change that: a header of that name replaces it, and an empty value removes it. In a value `${NAME}` stands for a variable of the environment and `${DESHI_SESSION}` for the chat's id, for a gateway that wants another name:
 

@@ -32,6 +32,11 @@ const usage = `deshi is a small coding agent. It has one tool, a shell.
       Names the API for one model, for a server that answers over another one
       and loses something. With auto it is found out again.
 
+  deshi models [CONNECTION]
+      Prints what is known of each model, of one connection or of all, without
+      asking a server: the API it is asked over and the efforts it takes, and
+      who said so.
+
   deshi prompt
       Prints the text that a new chat begins with, to change it for --prompt.
 
@@ -95,10 +100,14 @@ func run(ctx context.Context, args []string, std streams) int {
 }
 
 func command(ctx context.Context, args []string, std streams) error {
-	if len(args) == 0 || args[0] != "connect" && args[0] != "prompt" {
+	if len(args) == 0 {
 		return prompt(ctx, args, std)
 	}
 	switch {
+	case args[0] == "models":
+		return printModels(args[1:], std)
+	case args[0] != "connect" && args[0] != "prompt":
+		return prompt(ctx, args, std)
 	case args[0] == "prompt" && len(args) == 1:
 		_, err := fmt.Fprintln(std.out, deshi.DefaultPrompt())
 		return err
