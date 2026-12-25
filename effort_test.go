@@ -87,8 +87,11 @@ func TestStopInASmallerRequest(t *testing.T) {
 			b.silent(fake.Model{Adaptive: true, Efforts: []string{"high"}})
 			chat := b.createSilent("high")
 			chat.say("Bake")
-			for len(b.posts()) < 3 { // an event comes before its request is out
-				time.Sleep(time.Millisecond)
+			// An event comes before its request is out, so the server is asked.
+			for end := time.Now().Add(10 * time.Second); len(b.posts()) < 3; time.Sleep(time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatalf("the requests had %q", b.efforts())
+				}
 			}
 			chat.wait("text", func(events []Event) bool { return count[Text](events, nil) > 0 || c.text == "" })
 			b.sameBytes(2)
