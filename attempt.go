@@ -29,13 +29,17 @@ func newAttempt(o log.Options) attempt {
 
 // less leaves one more field out after a failure, or says no if there is none
 // that the failure can be about. Only a field that the server never listed and
-// has not been proven to take is ever left out.
+// has not been proven to take is ever left out. That goes for the model's own
+// thinking in the chat too, which may be there when the field for it is gone.
 //
 // A field that the failure names stays out. Any other is a guess: if the
 // server refuses the request without it too, it comes back. bytes is the size
 // of what was refused.
 func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
-	thinking := a.options.Adaptive && a.options.Unsure && !p.Thinking
+	thinking := !p.Thinking && a.options.Adaptive && a.options.Unsure
+	if !a.options.Adaptive { // a rewind may have brought it back
+		thinking = !p.Thinking && p.Carries && a.forget == nil
+	}
 	effort := a.options.Effort != "" && a.options.Efforts == nil && !p.Effort
 	namesThinking := thinking && names(failure, a.options.Model, "thinking", "adaptive")
 	namesEffort := effort && names(failure, a.options.Model, "effort", "output_config")
@@ -79,7 +83,7 @@ func (a *attempt) goBack() {
 		return
 	}
 	a.options, a.before, a.guessed = *a.before, nil, true
-	if a.options.Adaptive {
+	if a.options.Adaptive { // else only a halving is left, and that has no thinking either
 		a.forget = nil
 	}
 }

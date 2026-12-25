@@ -1,0 +1,205 @@
+package deshi
+
+import (
+	"bytes"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/afrase/deshi/fake"
+	"github.com/afrase/deshi/internal/log"
+)
+
+// gate is a gateway in front of the server.
+type gate struct {
+	mu   sync.Mutex
+	says func(what string, size int) (status int, words string) // 0 lets a request through; nil: all
+	came []string                                               // each request with its status
+}
+
+// what tells of a request what it has: T the field for thinking, E an effort, s
+// thinking of the model. "half" is without old outputs, "sum" asks for a
+// summary, "anew" goes on from a compaction.
+func what(body string) string {
+	var has strings.Builder
+	for _, part := range [][2]string{
+		{"T", `"thinking":{"type":"adaptive"`}, {"E", `"output_config"`}, {"s", `"signature"`},
+		{" half", "taken out to save room"}, {" sum", "about to be cut down"}, {" anew", `<note kind=\"summary`},
+	} {
+		if strings.Contains(body, part[1]) {
+			has.WriteString(part[0])
+		}
+	}
+	return strings.TrimSpace(has.String())
+}
+
+func (g *gate) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method != http.MethodPost {
+		return http.DefaultTransport.RoundTrip(r)
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	has := what(string(body))
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.says != nil {
+		if status, words := g.says(has, len(body)); status != 0 {
+			g.came = append(g.came, strings.TrimSpace(has+" "+strconv.Itoa(status)))
+			return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(words)), Request: r}, nil
+		}
+	}
+	r = r.Clone(r.Context())
+	r.Body = io.NopCloser(strings.NewReader(string(body)))
+	g.came = append(g.came, strings.TrimSpace(has+" ok"))
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// set says what is let through from now on.
+func (g *gate) set(says func(what string, size int) (int, string)) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.says, g.came = says, nil
+}
+
+// requests gives what came since set, with a count for the same in a row.
+func (g *gate) requests() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var all []string
+	for rest := g.came; len(rest) > 0; {
+		n := slices.IndexFunc(rest, func(r string) bool { return r != rest[0] })
+		if n < 0 {
+			n = len(rest)
+		}
+		line := rest[0]
+		if n > 1 {
+			line = strconv.Itoa(n) + " x " + line
+		}
+		all, rest = append(all, line), rest[n:]
+	}
+	return strings.Join(all, " | ")
+}
+
+// gated is a bakery behind a gate, with a silent model that takes all.
+func gated(t *testing.T, script ...fake.Step) (*bakery, *gate) {
+	t.Helper()
+	g := &gate{}
+	b := newBakery(t, func(c *Config) { c.HTTP = &http.Client{Transport: g} }, script...)
+	b.silent(all)
+	return b, g
+}
+
+// cutAt opens the chat again as a crash after its record n would have left it.
+func (c *chat) cutAt(n int) *chat {
+	t := c.b.t
+	t.Helper()
+	c.b.must(c.Close(t.Context()))
+	file := filepath.Join(c.dir, "log.jsonl")
+	data, err := os.ReadFile(file)
+	c.b.must(err)
+	lines := bytes.SplitAfter(data, []byte("\n"))
+	c.b.must(os.WriteFile(file, bytes.Join(lines[:n], nil), 0o600))
+	s, err := c.b.Open(t.Context(), c.id)
+	c.b.must(err)
+	return c.b.watch(s)
+}
+
+// refuses says no to requests that have one of these.
+func refuses(status int, words, parts string) func(string, int) (int, string) {
+	return func(what string, _ int) (int, string) {
+		if strings.ContainsAny(what, parts) {
+			return status, words
+		}
+		return 0, ""
+	}
+}
+
+// Thinking that the server gives and doesn't take back is in the chat again
+// after a rewind, in a fork of an earlier point, and if a crash came before the
+// record that leaves it out. The field for it is not sent any more by then.
+func TestThinkingThatIsOnlyCarried(t *testing.T) {
+	const bad = "Bad request"
+	for name, c := range map[string]struct {
+		status int
+		words  string
+		want   string
+	}{
+		"400":          {400, bad, "Es 400 | E ok"},
+		"400, by name": {400, "no thinking, please", "Es 400 | E ok"},
+		"404":          {404, bad, "Es 404 | E ok"},
+		"500":          {500, bad, "8 x Es 500 | E ok"},
+	} {
+		noThinking := refuses(c.status, c.words, "s")
+		// begin makes a chat that has found out about it in its second turn.
+		begin := func(t *testing.T) (*bakery, *gate, *chat) {
+			t.Helper()
+			b, g := gated(t, fake.Reply{fake.Command{Command: "printf '%2000d\\nrye' 1"}}, fake.Reply{fake.Thinking("Hm"), fake.Text("Baked.")})
+			chat := b.createSilent("max")
+			chat.say("Bake")
+			chat.ends(1)
+			g.set(noThinking)
+			for range 5 {
+				b.server.Add(fake.Reply{fake.Text("Sliced.")})
+			}
+			chat.say("Slice it")
+			if end := chat.ends(2); end.How != "done" {
+				t.Fatalf("it ended as %+v, %v", end, end.Error)
+			}
+			g.set(noThinking)
+			return b, g, chat
+		}
+		check := func(t *testing.T, g *gate, end TurnEnded) {
+			t.Helper()
+			if end.How != "done" {
+				t.Errorf("it ended as %+v, %v", end, end.Error)
+			}
+			if got := g.requests(); got != c.want {
+				t.Errorf("got  %s\nwant %s", got, c.want)
+			}
+		}
+		t.Run(name+", a rewind", func(t *testing.T) {
+			_, g, chat := begin(t)
+			chat.rewind(find(t, chat.history(), says("Slice it")))
+			chat.say("Slice it thin")
+			check(t, g, chat.ends(3))
+			g.set(noThinking)
+			chat.say("And again")
+			chat.ends(4)
+			if got := g.requests(); got != "E ok" {
+				t.Errorf("then came %s", got)
+			}
+			if n := count(chat.history(), func(s Shrunk) bool { return s.Outputs > 0 }); n != 0 {
+				t.Error("outputs were taken out")
+			}
+		})
+		t.Run(name+", a fork", func(t *testing.T) {
+			_, g, chat := begin(t)
+			fork := chat.fork(find(t, chat.history(), says("Slice it")), "")
+			fork.say("Slice it thin")
+			check(t, g, fork.ends(2))
+		})
+		t.Run(name+", a question", func(t *testing.T) {
+			_, g, chat := begin(t)
+			chat.rewind(find(t, chat.history(), says("Slice it")))
+			if answer, err := chat.Ask(t.Context(), question); err != nil || answer.Text != "Sliced." {
+				t.Errorf("got %+v, %v", answer, err)
+			}
+			check(t, g, TurnEnded{How: "done"})
+		})
+		t.Run(name+", a crash", func(t *testing.T) {
+			b, g, chat := begin(t)
+			i := slices.IndexFunc(readLog(t, chat.dir), func(r log.Record) bool { _, ok := r.Body.(log.Shrink); return ok })
+			crashed := chat.cutAt(i)
+			b.must(crashed.Continue(t.Context()))
+			check(t, g, crashed.ends(3))
+		})
+	}
+}
