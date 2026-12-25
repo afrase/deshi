@@ -1,6 +1,9 @@
 package deshi
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"reflect"
 	"slices"
@@ -41,6 +44,66 @@ func TestAGatewayHasTheLimitsElsewhere(t *testing.T) {
 			c.ends(1)
 			if n := len(compactions(c.events())); n != 1 || strings.Contains(string(b.last().Body), `"thinking"`) || !strings.Contains(string(b.last().Body), `"max_tokens":2500,`) {
 				t.Errorf("it was made shorter %d times, and %.200s was sent", n, b.last().Body)
+			}
+		})
+	}
+}
+
+// Some servers refuse a request if the chat and the longest reply don't fit
+// together. What a gateway says of the limits must not make a short chat fail
+// there, also if its window is wrong and the user typed the right one.
+func TestTheLongestReplyLeavesRoomForTheChat(t *testing.T) {
+	for name, c := range map[string]struct {
+		window, typed int
+		told          fake.Model
+	}{
+		"most of the window": {65_536, 0, fake.Model{Window: 65_536, Output: 60_000}},
+		"a typed window":     {60_000, 60_000, fake.Model{Window: 200_000, Output: 64_000}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, func(config *Config) {
+				config.HTTP = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+					if r.Method != http.MethodPost {
+						return http.DefaultTransport.RoundTrip(r)
+					}
+					body, err := io.ReadAll(r.Body)
+					if err != nil {
+						return nil, err
+					}
+					var sent struct {
+						Longest int `json:"max_tokens"`
+					}
+					if err := json.Unmarshal(body, &sent); err != nil {
+						return nil, err
+					}
+					if len(body)/4+sent.Longest > c.window {
+						refusal := `{"error":{"code":"context_length_exceeded","message":"too long"}}`
+						return &http.Response{StatusCode: http.StatusBadRequest, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(refusal))}, nil
+					}
+					r = r.Clone(r.Context())
+					r.Body = io.NopCloser(bytes.NewReader(body))
+					return http.DefaultTransport.RoundTrip(r)
+				})}
+			})
+			c.told.ID, c.told.Silent = "loaf", true
+			b.server.SetModels(c.told)
+			b.server.SetInfo(fake.InfoDeployments)
+			b.typeSize(int64(c.typed))
+			if _, err := b.Refresh(t.Context(), "work"); err != nil {
+				t.Fatal(err)
+			}
+			s, err := b.Create(t.Context(), b.folder, Options{Connection: "work", Model: "loaf"})
+			b.must(err)
+			chat := b.watch(s)
+			for i := range 6 {
+				b.server.Add(fake.Reply{fake.Text("Baked.")})
+				chat.say(strings.Repeat("Bake rye. ", 1000))
+				if end := chat.ends(i + 1); end.How != "done" {
+					t.Fatalf("turn %d ended as %+v, %v", i+1, end, end.Error)
+				}
+			}
+			if n := len(compactions(chat.events())); n != 0 {
+				t.Errorf("it was made shorter %d times", n)
 			}
 		})
 	}

@@ -27,7 +27,8 @@ func (c Connection) asked() string { return string(c.API) + " " + c.Address() }
 
 // Models gives the models that c's server named when it was last asked, and
 // after them those the user typed. A limit the user typed wins over the
-// server's.
+// server's. In a window that the user typed the server's longest reply is no
+// more than a quarter of it.
 func (s *Store) Models(c Connection) ([]Model, error) {
 	lists, err := s.readModels()
 	if err != nil {
@@ -51,6 +52,9 @@ func (s *Store) Models(c Connection) ([]Model, error) {
 			limits := Limits{Window: m.Window, Output: m.Output}
 			if l := typed[m.ID]; l.Window > 0 {
 				limits.Window = l.Window
+				// The server's longest reply was for its own window. In a smaller
+				// one it could leave no room for the chat.
+				limits.Output = min(limits.Output, l.Window/4)
 			}
 			if l := typed[m.ID]; l.Output > 0 {
 				limits.Output = l.Output

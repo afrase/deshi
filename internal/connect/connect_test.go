@@ -403,6 +403,28 @@ func TestModels(t *testing.T) {
 	want(c, typed)
 }
 
+// The server's longest reply has to leave room for the chat in a window that the
+// user typed. One that the user typed too is left alone.
+func TestTheReplyInATypedWindow(t *testing.T) {
+	s, _ := newStore(t)
+	c := Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example"}
+	must(t, s.Save(c))
+	for _, l := range []struct{ server, typed, want Limits }{
+		{Limits{Window: 200_000, Output: 64_000}, Limits{}, Limits{Window: 200_000, Output: 64_000}},
+		{Limits{Window: 200_000, Output: 64_000}, Limits{Window: 60_000}, Limits{Window: 60_000, Output: 15_000}},
+		{Limits{Window: 200_000, Output: 8000}, Limits{Window: 60_000}, Limits{Window: 60_000, Output: 8000}},
+		{Limits{Window: 200_000, Output: 64_000}, Limits{Window: 60_000, Output: 32_000}, Limits{Window: 60_000, Output: 32_000}},
+		{Limits{Output: 64_000}, Limits{Window: 60_000}, Limits{Window: 60_000, Output: 15_000}},
+		{Limits{Window: 200_000}, Limits{Window: 60_000}, Limits{Window: 60_000}},
+	} {
+		c.Limits = map[string]Limits{"rye": l.typed}
+		must(t, s.SaveModels(c, []Model{{ID: "rye", Limits: l.server}}))
+		if got, err := s.Models(c); err != nil || len(got) != 1 || got[0].Limits != l.want {
+			t.Errorf("%+v with %+v typed: got %+v, %v", l.server, l.typed, got, err)
+		}
+	}
+}
+
 // What a server didn't say is another answer than no, also in a file of an
 // older version, which left a no out.
 func TestWhatAServerDidNotSay(t *testing.T) {
