@@ -161,9 +161,13 @@ func (h *Harness) changeServer(name string, account findAccount, change func() e
 // DeleteMCPServer takes a server out of the user's own file. Chats that use it
 // lose it at once. A sign-in is forgotten, but the server isn't told: SignOut
 // does that, if it is called before.
-func (h *Harness) DeleteMCPServer(name string) error {
+//
+// A sign-in is for a name and an address, whichever file has them. So it stays if
+// the project of one of these folders has the server too and may be used.
+// Nobody looks at other projects: there the user has to sign in again.
+func (h *Harness) DeleteMCPServer(name string, folders ...string) error {
 	defer h.serversChanged()
-	return h.deleteServer(name, h.ownAccount, func() error { return h.servers.Remove(name) })
+	return h.deleteServer(name, h.accountBut(folders), func() error { return h.servers.Remove(name) })
 }
 
 func (h *Harness) deleteServer(name string, account findAccount, remove func() error) error {

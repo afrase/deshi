@@ -138,7 +138,9 @@ func TestAHostLooksBeforeItAllows(t *testing.T) {
 
 // A sign-in goes with the entry, but one of the user's own keeps it.
 func TestTheSignInToAProjectsServer(t *testing.T) {
-	b := larder(t, nil)
+	var allowed atomic.Bool
+	allowed.Store(true)
+	b := larder(t, func(c *Config) { c.ProjectServers = func(string) bool { return allowed.Load() } })
 	shop, _, _ := guarded(t, "shop", mcptest.Rules{})
 	moved, _, _ := guarded(t, "shop", mcptest.Rules{})
 	signed := func(what string, want bool) {
@@ -172,5 +174,15 @@ func TestTheSignInToAProjectsServer(t *testing.T) {
 	b.must(b.SaveMCPServer(shop))
 	b.must(b.DeleteProjectMCPServer(b.folder, "shop"))
 	signed("of the user's own", true)
+
+	// The same the other way round: it moves to the project.
+	save(shop)
+	b.must(b.DeleteMCPServer("shop", b.folder))
+	signed("moved to the project", true)
+	b.must(b.SaveMCPServer(shop))
+	allowed.Store(false)
+	b.must(b.DeleteMCPServer("shop", b.folder))
+	allowed.Store(true)
+	signed("a project that isn't allowed keeps none", false)
 	b.noCrumbs()
 }

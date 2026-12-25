@@ -36,7 +36,8 @@ func (h *Harness) SaveProjectMCPEntry(folder, name string, entry json.RawMessage
 
 // DeleteProjectMCPServer takes a server out of the file that ProjectMCPServers
 // reads for folder. Chats that use it lose it at once. A sign-in is forgotten as
-// DeleteMCPServer does it, unless a server of the user's own has the same.
+// DeleteMCPServer does it, for other projects too, unless a server of the user's
+// own has the same.
 func (h *Harness) DeleteProjectMCPServer(folder, name string) error {
 	defer h.serversChanged()
 	return h.deleteServer(name, h.projectAccount(folder), func() error {
@@ -66,6 +67,24 @@ func (h *Harness) projectAccount(folder string) findAccount {
 		}
 		if own, err := h.ownAccount(name); err == nil && own == account {
 			return nil, nil // the entry there still needs it
+		}
+		return account, nil
+	}
+}
+
+// accountBut is ownAccount, but gives none that a server has too which chats in
+// one of the folders may use from their project.
+func (h *Harness) accountBut(folders []string) findAccount {
+	return func(name string) (*signin.Account, error) {
+		account, err := h.ownAccount(name)
+		if err != nil || account == nil {
+			return nil, err
+		}
+		for _, folder := range folders {
+			all, _ := h.servers.Project(folder, h.user) // a file that can't be read gives nobody a server
+			if theirs, err := h.accountIn(all, name); err == nil && theirs == account && h.projectCounts(folder) {
+				return nil, nil
+			}
 		}
 		return account, nil
 	}
