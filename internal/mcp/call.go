@@ -90,8 +90,8 @@ func (c *Client) Call(ctx context.Context, tool string, arguments json.RawMessag
 	if err == nil {
 		soon(cancel)
 		r := resultOf(result)
-		if r.Failed { // the text of a tool that worked is its own, and stays as it is
-			r.Text = c.clean.Replace(r.Text)
+		if r.Failed { // what a tool that worked says is its own, and stays as it is
+			r.clean(c.clean)
 		}
 		return r, nil
 	}
@@ -228,10 +228,31 @@ func resultOf(answer *sdk.CallToolResult) Result {
 	return result
 }
 
+// clean takes secrets out of all that a result says.
+func (r *Result) clean(secrets blank) {
+	r.Text = secrets.Replace(r.Text)
+	for i := range r.Files {
+		f := &r.Files[i]
+		f.Type, f.URI = secrets.Replace(f.Type), secrets.Replace(f.URI)
+	}
+}
+
 // repeats says whether texts have all that is in data. Some libraries wrap what
 // a tool gives into an object with the one field result, and make a text of each
 // item of a list.
 func repeats(texts []string, data any) bool {
+	if says(texts, data) {
+		return true
+	}
+	wrap, ok := data.(map[string]any)
+	if !ok {
+		return false
+	}
+	inner, ok := wrap["result"]
+	return len(wrap) == 0 || ok && len(wrap) == 1 && says(texts, inner)
+}
+
+func says(texts []string, data any) bool {
 	same := func(text string, data any) bool {
 		if one, ok := data.(string); ok && one == text {
 			return true
@@ -244,14 +265,8 @@ func repeats(texts []string, data any) bool {
 	if slices.ContainsFunc(texts, func(text string) bool { return same(text, data) }) || same(strings.Join(texts, "\n"), data) {
 		return true
 	}
-	switch data := data.(type) {
-	case map[string]any:
-		inner, ok := data["result"]
-		return len(data) == 0 || ok && len(data) == 1 && repeats(texts, inner)
-	case []any:
-		return slices.EqualFunc(texts, data, same)
-	}
-	return false
+	list, ok := data.([]any)
+	return ok && slices.EqualFunc(texts, list, same)
 }
 
 // linkText names a file that the server has, for whoever can get it.

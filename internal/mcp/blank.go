@@ -28,6 +28,10 @@ func (b blank) Replace(text string) string {
 func newBlank(config Config) blank {
 	var pairs []string
 	for _, secret := range config.Hidden() {
+		// In JSON a quote or a backslash in it looks different.
+		if typed := string(encode(secret)); len(typed) > 2 && typed[1:len(typed)-1] != secret {
+			pairs = append(pairs, typed[1:len(typed)-1], "***")
+		}
 		pairs = append(pairs, secret, "***")
 	}
 	return blank{strings.NewReplacer(pairs...), config.Clean}

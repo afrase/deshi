@@ -270,6 +270,7 @@ func TestStructuredContent(t *testing.T) {
 		{`{"result":["a",{"b":1}]}`, []string{"a", `{"b": 1}`}, "a\n{\"b\": 1}"},
 		{`{"result":["a","c"]}`, []string{"a", "b"}, "a\nb\n" + `{"result":["a","c"]}`},
 		{`{"result":"a loaf","weight":2}`, []string{"a loaf"}, "a loaf\n" + `{"result":"a loaf","weight":2}`},
+		{`{"result":{"result":"a loaf"}}`, []string{"a loaf"}, "a loaf\n" + `{"result":{"result":"a loaf"}}`}, // nobody wraps twice
 		{`{}`, []string{"done"}, "done"},
 		{rows, []string{" "}, rows},
 	} {
@@ -302,6 +303,25 @@ func TestSecretsInAnswers(t *testing.T) {
 	}
 	if r := v.call(t, "echo", `{"text": "the oven is hot"}`); r.Text != "the oven is hot" {
 		t.Errorf("a result: %+v", r)
+	}
+}
+
+func TestSecretsBesideTheText(t *testing.T) {
+	const secret = `rye"and\oat"`
+	r := resultOf(&sdk.CallToolResult{
+		IsError:           true,
+		StructuredContent: map[string]any{"key": secret},
+		Content: []sdk.Content{
+			&sdk.TextContent{Text: "refused: " + secret},
+			&sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "garden://" + secret + "/plan", MIMEType: "text/" + secret, Blob: []byte("%PDF")}},
+		},
+	})
+	r.clean(newBlank(Config{Secrets: []string{secret}}))
+	if want := "refused: ***\n" + `{"key":"***"}`; r.Text != want {
+		t.Errorf("the text is %s", r.Text)
+	}
+	if f := r.Files[0]; f.URI != "garden://***/plan" || f.Type != "text/***" {
+		t.Errorf("the file is %+v", f)
 	}
 }
 
