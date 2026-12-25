@@ -29,7 +29,7 @@ func (s *Store) fresh(ctx context.Context, account string) (key []byte, unkept b
 		read, err := get(ctx, s.service, account)
 		answered := err == nil || errors.Is(err, ErrNotFound) // else read is nil, and says nothing
 		if was, ours := s.unkept[account]; ours && (!answered || bytes.Equal(read, was)) {
-			key, unkept = bytes.Clone(s.known[account]), true
+			key, unkept = s.knows(account), true
 			return nil
 		}
 		if answered {
@@ -38,8 +38,8 @@ func (s *Store) fresh(ctx context.Context, account string) (key []byte, unkept b
 		if err != nil {
 			return err
 		}
-		s.known[account] = read
-		key = bytes.Clone(read)
+		s.know(account, read)
+		key = read
 		return nil
 	})
 	return key, unkept, err
@@ -50,9 +50,9 @@ func (s *Store) fresh(ctx context.Context, account string) (key []byte, unkept b
 // is known until the program ends, and the error is ErrNotKept.
 func (s *Store) Keep(ctx context.Context, account string, key []byte) error {
 	return s.call(context.WithoutCancel(ctx), func(ctx context.Context) error {
-		before := s.known[account]
+		before := s.knows(account)
 		s.drop(account)
-		s.known[account] = bytes.Clone(key)
+		s.know(account, key)
 		err := set(ctx, s.service, account, key)
 		if err == nil {
 			return nil

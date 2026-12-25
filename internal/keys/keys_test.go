@@ -144,3 +144,33 @@ func TestNoAnswer(t *testing.T) {
 		t.Errorf("over the limit: %v", err)
 	}
 }
+
+// While the system asks the user for a password over one account, those that need
+// the known key of another go on.
+func TestAKnownKeyNeedsNoTurn(t *testing.T) {
+	newFake(t)
+	s := New()
+	mustSet(t, s, "bakery", "crumb")
+	busy, done, over := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(over)
+		_ = s.call(context.Background(), func(context.Context) error {
+			close(busy)
+			<-done
+			return nil
+		})
+	}()
+	<-busy
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if key, err := s.Get(ctx, "bakery"); err != nil || string(key) != "crumb" {
+		t.Errorf("got %q, %v", key, err)
+	}
+	close(done)
+	<-over
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.Get(gone, "bakery"); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+}
