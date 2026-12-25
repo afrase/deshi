@@ -213,11 +213,13 @@ func (s *Session) keepTrial() error {
 	shrink, halved := t.shrink(t.trial), t.trial != nil
 	t.trial, t.attempt = nil, newAttempt(options)
 	if changed {
-		if err := s.add(options); err != nil {
-			return err
-		}
+		// Before the record, as who reads that may ask at once what the model
+		// takes now.
 		if !halved { // else that may be why the server took it
 			s.h.refused.learn(logged, shown)
+		}
+		if err := s.add(options); err != nil {
+			return err
 		}
 	}
 	if shrink == nil {

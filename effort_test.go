@@ -1,7 +1,10 @@
 package deshi
 
 import (
+	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -229,5 +232,32 @@ func TestAnotherEffortKeepsTheThinking(t *testing.T) {
 	}
 	if n := count[Shrunk](c.closeAndCompare(), nil); n != 0 {
 		t.Error("the thinking was taken out")
+	}
+}
+
+// A refused effort is known before the record that says so: whoever reads that
+// asks for the model's efforts at once. Here it can't be written at all.
+func TestARefusedEffortIsKnownFirst(t *testing.T) {
+	b, g := gated(t, fake.Reply{fake.Text("Baked.")})
+	c := b.createSilent("max")
+	file := filepath.Join(c.dir, "log.jsonl")
+	g.set(func(what string, _ int) (int, string) {
+		if strings.Contains(what, "E") {
+			return 400, "no effort"
+		}
+		var closed error
+		c.do(func() { closed = c.log.Close() })
+		if err := errors.Join(closed, os.Chmod(file, 0o400)); err != nil {
+			t.Error(err)
+		}
+		return 0, ""
+	})
+	c.say("Bake")
+	if end := c.ends(1); end.Error == nil || end.Error.Kind != KindNotWritten {
+		t.Errorf("it ended as %+v, %v", end, end.Error)
+	}
+	b.must(os.Chmod(file, 0o600))
+	if m := b.loaf(); slices.Contains(m.Efforts, "max") {
+		t.Errorf("then it is %+v", m)
 	}
 }
