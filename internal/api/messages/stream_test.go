@@ -185,7 +185,7 @@ func TestCallArguments(t *testing.T) {
 		`ls`:                                  {Bad: `ls`},
 		``:                                    {Bad: `{}`},
 	} {
-		if got := callOf("", input); got != want {
+		if got := callOf("", input); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s\ngot  %+v\nwant %+v", input, got, want)
 		}
 	}

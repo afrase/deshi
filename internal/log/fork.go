@@ -114,6 +114,8 @@ func filesOf(b Body) []string {
 		names = imageFiles(b.Images)
 	case Compact:
 		names = imageFiles(b.Images)
+	case Result:
+		names = append(imageFiles(b.Images), b.Out)
 	default:
 	}
 	var files []string

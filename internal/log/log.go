@@ -48,7 +48,7 @@ type file interface {
 type counter struct {
 	n     int64 // records
 	size  int64 // bytes, up to the last whole line
-	calls int   // commands asked for
+	calls int   // calls asked for
 }
 
 func (c *counter) add(r Record, line []byte) {
@@ -171,7 +171,7 @@ func (l *Log) ReadOnly() error { return l.readOnly }
 // Dir is the chat's folder.
 func (l *Log) Dir() string { return l.dir }
 
-// Calls counts the commands asked for so far, those in a part that was
+// Calls counts the calls asked for so far, those in a part that was
 // rewound included. So the next one's id is new, and so is its file.
 func (l *Log) Calls() int { return l.lines.calls }
 
@@ -272,6 +272,8 @@ func durable(b Body) bool {
 		return true
 	case Reply:
 		return len(b.Calls) > 0
+	case Command:
+		return b.Server != "" // it says that the server may have done it
 	default:
 		return false
 	}

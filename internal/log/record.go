@@ -9,8 +9,9 @@ import (
 )
 
 // Version is the format this code writes. A chat with a higher one can
-// only be read.
-const Version = 1
+// only be read. A chat keeps the one it began with: those of format 1 have a
+// single tool, in Session.Tool, and go on.
+const Version = 2
 
 // Record is one line of the log.
 type Record struct {
@@ -22,7 +23,7 @@ type Record struct {
 // Body is what a record says: one of the types below, or Unknown.
 type Body interface{ kind() string }
 
-// Session is the first line. System and Tool stay as the chat got them,
+// Session is the first line. System and the tools stay as the chat got them,
 // because a change would make the model's earlier reasoning invalid.
 type Session struct {
 	V      int    `json:"v"`
@@ -31,7 +32,16 @@ type Session struct {
 	From   *From  `json:"from,omitempty"`
 	First  *First `json:"first,omitempty"`
 	System string `json:"system"`
-	Tool   Tool   `json:"tool"`
+	Tool   Tool   `json:"tool,omitzero"` // of a chat that began in format 1, or of its fork
+	Tools  []Tool `json:"tools,omitempty"`
+}
+
+// Offered gives the tools that the model is told of.
+func (s Session) Offered() []Tool {
+	if len(s.Tools) > 0 {
+		return s.Tools
+	}
+	return []Tool{s.Tool}
 }
 
 // From says what a fork was copied from. Every command and turn up to At
@@ -49,7 +59,10 @@ type First struct {
 	Folder string `json:"folder"`
 }
 
-// Tool is the one tool as the model is told of it.
+// Bash is the name of the tool that a call without one is for.
+const Bash = "bash"
+
+// Tool is a tool as the model is told of it. It goes into a request as it is.
 type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
@@ -98,6 +111,14 @@ type Told struct {
 	Elsewhere []string `json:"elsewhere,omitempty"` // commands of the chat this one was copied from
 	Folder    string   `json:"folder,omitempty"`    // where commands run from here on
 	LeftOut   bool     `json:"left_out,omitempty"`  // commands ran in a part that is left out
+	// Servers are the tool servers by name. nil is one that is gone.
+	Servers map[string]*Server `json:"servers,omitempty"`
+}
+
+// Server says by two hashes which state of a tool server was told.
+type Server struct {
+	Entry string `json:"entry,omitempty"` // of how it is reached; "" for one of the host's own
+	Tools string `json:"tools,omitempty"` // of its list; "": nobody had it yet
 }
 
 // File is an instruction file as it was read.
@@ -173,12 +194,16 @@ type Reply struct {
 	Usage *Usage          `json:"usage,omitempty"`
 }
 
-// Call is a command the model asked for.
+// Call is a use of a tool that the model asked for: a command, or for any
+// other tool than Bash its name and its arguments.
 type Call struct {
 	Call    string `json:"call"` // ours: c1, c2, ...
 	ID      string `json:"id"`   // the server's
 	Command string `json:"command"`
 	Wait    int    `json:"wait,omitempty"` // seconds; 0: not said
+	Tool    string `json:"tool,omitempty"` // "" is Bash
+	// Input is a JSON object, as it came.
+	Input json.RawMessage `json:"input,omitempty"`
 	// Bad is what came instead of usable arguments. If it isn't a JSON
 	// object, Raw holds {} for it.
 	Bad string `json:"bad,omitempty"`
@@ -196,9 +221,14 @@ type Usage struct {
 
 // Command is a started command. Start and PID together name its process
 // after a restart.
+//
+// Or it is a call that is about to go to a tool server. That one has no
+// process here, and it is written before the server is asked.
 type Command struct {
 	Call    string    `json:"call"`
-	Command string    `json:"command"`
+	Command string    `json:"command,omitempty"`
+	Server  string    `json:"server,omitempty"` // "" for a command
+	Tool    string    `json:"tool,omitempty"`   // the server's
 	PID     int       `json:"pid"`
 	Start   time.Time `json:"start"` // the process table's, not our clock's
 	Out     string    `json:"out"`   // relative to the chat's folder
@@ -222,6 +252,12 @@ type Result struct {
 	Bytes int64  `json:"bytes,omitempty"` // of the whole output
 	Left  bool   `json:"left,omitempty"`  // it ended and left processes behind
 	Text  string `json:"text"`
+	// Failed says that the tool itself reported an error.
+	Failed bool    `json:"failed,omitempty"`
+	Images []Image `json:"images,omitempty"` // the model gets them after the results
+	// Out is the output file if there is no Command record to name it, as for
+	// a list of a server's tools.
+	Out string `json:"out,omitempty"`
 }
 
 // Ended is the later end of a command, or of what it left behind. A command
@@ -238,14 +274,17 @@ type Ended struct {
 // Shrink takes old images and outputs out of what the model is sent, and
 // with them all reasoning before this point.
 type Shrink struct {
-	Why    string `json:"why"`
+	Why string `json:"why"`
+	// New says that Drop has only images that came with results after the last
+	// reply. No reasoning was made with them, so all of it stays.
+	New    bool   `json:"new,omitempty"`
 	Drop   []Drop `json:"drop"`
 	Before int64  `json:"before"` // bytes
 	After  int64  `json:"after"`
 }
 
-// Drop is one thing taken out: an image of the input or compaction N, or
-// without Image the text of the result N. Text stands in its place.
+// Drop is one thing taken out: an image of the input, compaction or result N,
+// or without Image the text of the result N. Text stands in its place.
 type Drop struct {
 	N     int64  `json:"n"`
 	Image *int   `json:"image,omitempty"`

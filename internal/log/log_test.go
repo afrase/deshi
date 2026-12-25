@@ -183,7 +183,7 @@ func TestBrokenLineOpensForReadingUpToIt(t *testing.T) {
 
 func TestNewerVersionIsOnlyRead(t *testing.T) {
 	dir, _ := newChat(t, t.TempDir())
-	data := bytes.Replace(readFile(t, dir), []byte(`"v":1`), []byte(`"v":2`), 1)
+	data := bytes.Replace(readFile(t, dir), []byte(`"v":2`), []byte(`"v":3`), 1)
 	writeFile(t, dir, data)
 	l, read := open(t, dir)
 	if len(read) != 10 {
@@ -203,7 +203,7 @@ func TestNewerVersionWithAnotherFirstLine(t *testing.T) {
 	root := t.TempDir()
 	dir, records := newChat(t, root)
 	_, rest, _ := bytes.Cut(readFile(t, dir), []byte("\n"))
-	first := `{"n":1,"t":"2026-12-24T12:00:00Z","k":"session","tool":[],"system":[{"text":"You garden."}],"v":2,"id":"a","folder":"/src/garden"}`
+	first := `{"n":1,"t":"2026-12-24T12:00:00Z","k":"session","tool":[],"system":[{"text":"You garden."}],"v":3,"id":"a","folder":"/src/garden"}`
 	writeFile(t, dir, append([]byte(first+"\n"), rest...))
 	l, read := open(t, dir)
 	if err := l.ReadOnly(); err == nil || !strings.Contains(err.Error(), "newer version") {
@@ -409,6 +409,7 @@ func TestSyncsWhatMustNotBeLost(t *testing.T) {
 		{Reply{Text: "Hello"}, 0},
 		{Reply{Calls: []Call{{Call: "c3"}}}, 1},
 		{Command{Call: "c3"}, 0},
+		{Command{Call: "c4", Server: "oven"}, 1},
 		{Result{Call: "c3"}, 0},
 		{Rewind{To: 1}, 1},
 		{End{}, 1},

@@ -31,14 +31,16 @@ func TestFork(t *testing.T) {
 		Command{Call: "c1", Out: "out/c1.txt"},
 		Compact{Images: []Image{{File: "img/oat.png"}}},
 		Command{Call: "c2", Out: "out/c2.txt"},
+		Result{Call: "c2", Images: []Image{{File: "img/bun.png"}, {File: "../secret"}}, Out: "out/c3.txt"},
+		Result{Call: "c2", Images: []Image{{File: "img/last.png"}}},
 	} {
 		records = append(records, appendTo(t, l, b))
 	}
-	withFiles(t, dir, "../secret", "img/rye.png", "img/oat.png", "out/c1.txt", "out/c2.txt")
+	withFiles(t, dir, "../secret", "img/rye.png", "img/oat.png", "img/bun.png", "img/last.png", "out/c1.txt", "out/c2.txt", "out/c3.txt")
 	before := readFile(t, dir)
 
 	options := Options{Model: "baker-1"}
-	copied, err := Fork(t.Context(), dir, 13, Session{Folder: "/src/shed", From: &From{ID: filepath.Base(dir), At: 13}}, options)
+	copied, err := Fork(t.Context(), dir, 15, Session{Folder: "/src/shed", From: &From{ID: filepath.Base(dir), At: 15}}, options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,11 +52,11 @@ func TestFork(t *testing.T) {
 	if !ok || first.ID != filepath.Base(copied) || first.Folder != "/src/shed" || first.V != Version {
 		t.Errorf("the first line is %+v", got[0])
 	}
-	if !reflect.DeepEqual(got[1:13], records[1:13]) || len(got) != 14 || !reflect.DeepEqual(got[13].Body, options) {
+	if !reflect.DeepEqual(got[1:15], records[1:15]) || len(got) != 16 || !reflect.DeepEqual(got[15].Body, options) {
 		t.Errorf("got %+v", got)
 	}
 	lines := func(data []byte) [][]byte { return bytes.SplitAfter(data, []byte("\n")) }
-	if a, b := lines(before)[1:13], lines(readFile(t, copied))[1:13]; !reflect.DeepEqual(a, b) {
+	if a, b := lines(before)[1:15], lines(readFile(t, copied))[1:15]; !reflect.DeepEqual(a, b) {
 		t.Errorf("the lines are not the same:\n%s\n%s", bytes.Join(a, nil), bytes.Join(b, nil))
 	}
 	if fork.Calls() != 2 {
@@ -78,7 +80,7 @@ func TestFork(t *testing.T) {
 			names = append(names, filepath.Join(sub, e.Name()))
 		}
 	}
-	if want := []string{"img/oat.png", "img/rye.png", "out/c1.txt", "img", "log.jsonl", "out"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"img/bun.png", "img/oat.png", "img/rye.png", "out/c1.txt", "out/c2.txt", "out/c3.txt", "img", "log.jsonl", "out"}; !reflect.DeepEqual(names, want) {
 		t.Errorf("it has %q", names)
 	}
 	if data, err := os.ReadFile(filepath.Join(copied, "out", "c1.txt")); err != nil || string(data) != "of out/c1.txt" {

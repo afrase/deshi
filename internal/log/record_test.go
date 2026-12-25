@@ -28,6 +28,11 @@ var samples = []struct {
 			`"tool":{"name":"bash","description":"Runs it.","input_schema":{"type":"object"}}}`,
 	},
 	{
+		Session{V: 2, ID: "c", Folder: "/src", System: "You bake.", Tools: []Tool{{Name: "bash"}, {Name: "mcp", Schema: json.RawMessage(`{"type":"object"}`)}}},
+		`"k":"session","v":2,"id":"c","folder":"/src","system":"You bake.",` +
+			`"tools":[{"name":"bash"},{"name":"mcp","input_schema":{"type":"object"}}]}`,
+	},
+	{
 		Options{
 			Connection: "work", API: "messages", URL: "https://api.example", Model: "baker-1", Effort: "high",
 			Window: 200000, Output: 64000, Adaptive: true, Unsure: true, Efforts: []string{"low", "high"}, Refused: "max",
@@ -56,6 +61,10 @@ var samples = []struct {
 			`"text":"Is the bread done & sliced?","files":[{"path":"/src/AGENTS.md","text":"Use rye."}],` +
 			`"images":[{"file":"img/ab.png","type":"image/png","bytes":9}]}`,
 	},
+	{ // not reached yet, known, the host's own, and gone
+		Input{Told: &Told{Servers: map[string]*Server{"shed": {Entry: "2f"}, "oven": {Entry: "1c", Tools: "9f"}, "home": {Tools: "77"}, "barn": nil}}},
+		`"k":"input","told":{"servers":{"barn":null,"home":{"tools":"77"},"oven":{"entry":"1c","tools":"9f"},"shed":{"entry":"2f"}}}}`,
+	},
 	{Request{Bytes: 2140, For: ForTurn}, `"k":"request","bytes":2140,"for":"turn"}`},
 	{
 		Void{
@@ -78,17 +87,36 @@ var samples = []struct {
 			`"usage":{"input":1,"cache_read":2,"cache_write":3,"output":4,"thinking":5,"cost":0.25}}`,
 	},
 	{
+		Reply{Stop: StopToolUse, Calls: []Call{{Call: "c2", ID: "t2", Tool: "mcp", Input: json.RawMessage(`{"server":"oven","a":[1.0,"<b>"]}`)}, {Call: "c3", ID: "t3", Tool: "mcp", Bad: "["}}},
+		`"k":"reply","request":0,"by":["","",""],"stop":"tool_use","text":"","calls":[` +
+			`{"call":"c2","id":"t2","command":"","tool":"mcp","input":{"server":"oven","a":[1.0,"<b>"]}},` +
+			`{"call":"c3","id":"t3","command":"","tool":"mcp","bad":"["}]}`,
+	},
+	{
 		Command{Call: "c1", Command: "ls", PID: 4242, Start: noon.Add(118 * time.Millisecond), Out: "out/c1.txt"},
 		`"k":"command","call":"c1","command":"ls","pid":4242,"start":"2026-12-24T12:00:00.118Z","out":"out/c1.txt"}`,
+	},
+	{
+		Command{Call: "c2", Server: "oven", Tool: "bake", Start: noon, Out: "out/c2.txt"},
+		`"k":"command","call":"c2","server":"oven","tool":"bake","pid":0,"start":"2026-12-24T12:00:00Z","out":"out/c2.txt"}`,
 	},
 	{
 		Result{Call: "c1", How: HowEnded, Exit: new(0), Took: 3200, Bytes: 812, Left: true, Text: "rye\n[exit 0, 3.2 s]"},
 		`"k":"result","call":"c1","how":"ended","exit":0,"ms":3200,"bytes":812,"left":true,"text":"rye\n[exit 0, 3.2 s]"}`,
 	},
+	{
+		Result{Call: "c2", How: HowEnded, Text: "[done]", Failed: true, Images: []Image{{File: "img/ab.png", Type: "image/png", Bytes: 9}}, Out: "out/c2.txt"},
+		`"k":"result","call":"c2","how":"ended","text":"[done]","failed":true,` +
+			`"images":[{"file":"img/ab.png","type":"image/png","bytes":9}],"out":"out/c2.txt"}`,
+	},
 	{Ended{Call: "c1", How: HowStopped, Exit: new(143), Took: 9}, `"k":"ended","call":"c1","how":"stopped","exit":143,"ms":9}`},
 	{
 		Shrink{Why: "413", Drop: []Drop{{N: 4, Image: new(0), Text: "[image]"}, {N: 9, Text: "[output]"}}, Before: 10, After: 5},
 		`"k":"shrink","why":"413","drop":[{"n":4,"image":0,"text":"[image]"},{"n":9,"text":"[output]"}],"before":10,"after":5}`,
+	},
+	{
+		Shrink{Why: "400", New: true, Drop: []Drop{{N: 9, Image: new(0), Text: "[image]"}}, Before: 10, After: 5},
+		`"k":"shrink","why":"400","new":true,"drop":[{"n":9,"image":0,"text":"[image]"}],"before":10,"after":5}`,
 	},
 	{
 		Compact{
@@ -114,6 +142,9 @@ func TestEachKindHasItsLine(t *testing.T) {
 	seen := map[string]bool{}
 	for i, s := range samples {
 		n := int64(i + 1)
+		if _, first := s.body.(Session); first {
+			n = 1
+		}
 		line, err := encode(Record{N: n, Time: noon, Body: s.body})
 		if err != nil {
 			t.Fatal(err)
