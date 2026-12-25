@@ -35,8 +35,11 @@ type Connection struct {
 	Headers map[string]string
 	Env     []string        // "NAME=value", as os.Environ gives it
 	Extra   json.RawMessage // for Merge into each request's body
-	Silence time.Duration   // no byte for this long is a break; 0: 5 minutes
-	HTTP    *http.Client    // must be set; only its handling of redirects isn't used
+	// Reasoning is where Chat Completions sends the model's own back; "" is where it
+	// came from, and "none" nowhere.
+	Reasoning string
+	Silence   time.Duration // no byte for this long is a break; 0: 5 minutes
+	HTTP      *http.Client  // must be set; only its handling of redirects isn't used
 }
 
 // NewClient makes an HTTP client that shares nothing with the default one.
