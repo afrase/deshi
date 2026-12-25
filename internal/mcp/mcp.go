@@ -96,8 +96,9 @@ type Client struct {
 // errSlow ends a start that takes too long.
 var errSlow = errors.New("too slow")
 
-// Connect starts or reaches a server and asks for its tools. The error is an
-// *Error. ctx is only for the start: Close ends the connection.
+// Connect starts or reaches a server and asks for its tools. ctx is only for the
+// start: Close ends the connection. The error is an *Error, and nothing is left
+// of what was started then.
 func Connect(ctx context.Context, config Config) (*Client, error) {
 	clean := newBlank(config)
 	c := &Client{config: config, clean: clean, begun: make(chan struct{}), ended: make(chan struct{}), alive: map[string]func(){}}
@@ -118,7 +119,7 @@ func Connect(ctx context.Context, config Config) (*Client, error) {
 			err.Text, err.cause = "the start was called off", context.Cause(ctx)
 		}
 		err.NotRun = true
-		c.finish(errClosed)
+		c.Close()
 		return nil, c.told(err)
 	}
 	c.guard(func() {

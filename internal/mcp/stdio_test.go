@@ -59,7 +59,9 @@ func TestStartCalledOff(t *testing.T) {
 	if e := failure(t, c, err); !errors.Is(e, errEnough) || !e.NotRun {
 		t.Errorf("failed: %+v", e)
 	}
-	v.journal.Wait(t, "no more input", 1) // it is ended all the same
+	if v.journal.Count("no more input") != 1 { // it has ended when the error comes
+		t.Errorf("it was asked %q", v.journal.Lines())
+	}
 }
 
 func TestEnvironment(t *testing.T) {
