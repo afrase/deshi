@@ -35,8 +35,10 @@ func (a *attempt) tries(c Connection) bool {
 // write as much as was asked for. Most servers name the right number then, and that
 // is known of the model from now on. If not, half is tried.
 //
-// If the failure is about the chat and the reply together, the chat is what has to
-// become shorter, unless it was deshi that has asked for more than at first.
+// If the failure is about the chat and the reply together, the reply is first asked for
+// as short as if nobody had said how long it can be: whoever named the number may have
+// had another window in mind, and taking something out of the chat costs more. After
+// that the chat is what has to become shorter.
 func (a *attempt) shorter(c Connection, failure *log.Error) bool {
 	if !a.tries(c) || a.begun {
 		return false
@@ -46,7 +48,7 @@ func (a *attempt) shorter(c Connection, failure *log.Error) bool {
 	if kind == KindTooBig || kind == KindRefused && a.says(failure, "max_tokens") && a.says(failure, "context", "input", "prompt") {
 		first := a.options
 		first.Asked = 0
-		for _, before := range []int64{asks(a.logged), asks(first)} {
+		for _, before := range []int64{asks(a.logged), asks(first), messages.MaxTokens(a.options.Window, 0)} {
 			if before < asked {
 				a.ask(before, 0)
 				a.found.Asked = 0

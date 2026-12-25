@@ -26,6 +26,7 @@ const publicList = `{
 // library serves the public list.
 type library struct {
 	url   string
+	text  string // that it has
 	asked atomic.Int64
 	// waits holds up each answer until it is closed; nil: it doesn't.
 	waits atomic.Pointer[chan struct{}]
@@ -33,7 +34,7 @@ type library struct {
 
 func newLibrary(t *testing.T) *library {
 	t.Helper()
-	l := &library{}
+	l := &library{text: publicList}
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		l.asked.Add(1)
 		if waits := l.waits.Load(); waits != nil {
@@ -43,7 +44,7 @@ func newLibrary(t *testing.T) *library {
 				return
 			}
 		}
-		_, _ = io.WriteString(w, publicList)
+		_, _ = io.WriteString(w, l.text)
 	}))
 	t.Cleanup(web.Close)
 	l.url = web.URL
@@ -121,6 +122,30 @@ func TestARefusalOfWhatThePublicListSays(t *testing.T) {
 	}
 	if m := b.loaf(); m.API != APIResponses || m.APIFrom != FromRefusal || slices.Contains(m.Efforts, "high") {
 		t.Errorf("then it is %+v", m)
+	}
+}
+
+// Its sizes may be those of another server's larger window. Then the chat goes on with
+// a shorter reply, and nothing is taken out of it.
+func TestThePublicListNamesTooLongAReply(t *testing.T) {
+	list := newLibrary(t)
+	list.text = strings.NewReplacer("90000", "1000000", "8000", "128000", "mill-client", "@ai-sdk/anthropic").Replace(publicList)
+	together := badRequest("input length and `max_tokens` exceed context limit: 80000 + 128000 > 200000, decrease input length or `max_tokens`")
+	b := newBakery(t, list.use, together, fake.Reply{fake.Text("Baked.")}, fake.Reply{fake.Text("Sliced.")})
+	b.over("")
+	b.silent(fake.Model{Adaptive: true})
+	b.fetched()
+	chat := b.createSilent("")
+	chat.say("Bake")
+	if end := chat.ends(1); end.How != "done" {
+		t.Fatalf("it ended as %+v, %v", end, end.Error)
+	}
+	chat.asks("Slice")
+	if got := b.asked() + " " + b.longest(); got != "MMM 128000 32000 32000" {
+		t.Errorf("the requests were %s", got)
+	}
+	if n := count[Shrunk](chat.closeAndCompare(), nil); n != 0 {
+		t.Error("the chat was made shorter")
 	}
 }
 
