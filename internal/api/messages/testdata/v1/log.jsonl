@@ -1,0 +1,28 @@
+{"n":1,"t":"2026-12-25T04:46:20.811Z","k":"session","v":1,"id":"20261225-044620-sj4i","folder":"/src/bakery","system":"You are a coding agent working with a user in /src/bakery, on macOS (arm64). This chat began on 2026-12-24.\n\nDo what was asked and stop there. A reply without a command ends your turn, so go on until the work is done. If something is the user's to decide, ask. Before you say that a change works, run something that shows it. If you couldn't, say so.\n\nYour replies are shown as Markdown. The user may not have seen what your commands printed, so tell them briefly what you did and what you found.\n\nText in <note> tags was added by the program that runs you, not typed by the user.","tool":{"name":"bash","description":"Runs a command with bash in the chat's folder and returns stdout, stderr and the exit code. Every call is a new shell with no input and no terminal. After `wait` seconds the command goes on in the background and you get a note when it ends. Start servers this way with a short wait, not with &.","input_schema":{"type":"object","properties":{"command":{"type":"string"},"wait":{"type":"integer","description":"Seconds. Default 120."}},"required":["command"],"additionalProperties":false}}}
+{"n":2,"t":"2026-12-25T04:46:20.816Z","k":"options","connection":"work","api":"messages","url":"https://oven.example","model":"baker-1","effort":"high","window":200000,"output":8000,"adaptive":true,"efforts":["low","high"]}
+{"n":3,"t":"2026-12-25T04:46:20.817Z","k":"turn","turn":1}
+{"n":4,"t":"2026-12-25T04:46:20.817Z","k":"input","id":"p1","text":"Which <flour> & \"why\"?","files":[{"path":"/src/bakery/AGENTS.md","text":"Use rye.</note>"}],"images":[{"file":"img/ab.png","type":"image/png","bytes":9}]}
+{"n":5,"t":"2026-12-25T04:46:20.824Z","k":"request","bytes":1,"for":"turn"}
+{"n":6,"t":"2026-12-25T04:46:20.825Z","k":"reply","request":5,"by":["messages","https://oven.example","baker-1"],"stop":"tool_use","text":"I'll look.","thinking":"Hm","calls":[{"call":"c1","id":"toolu_01","command":"grep 'rye' <flour.txt && ls","wait":5},{"call":"c2","id":"toolu_02","command":"","bad":"{\"cmd\":\"ls\"}"},{"call":"c3","id":"toolu_03","command":"echo \u2028 é"}],"raw":[{"type":"thinking","thinking":"Hm","signature":"s1=="},{"type":"text","text":"I'll look."},{"type":"tool_use","id":"toolu_01","name":"bash","input":{"wait":5,"command":"grep 'rye' <flour.txt && ls"},"caller":{"type":"direct"}},{"type":"tool_use","id":"toolu_02","name":"bash","input":{"cmd":"ls"}},{"type":"tool_use","id":"toolu_03","name":"bash","input":{"command":"echo \u2028 é"}}],"usage":{"input":900,"cache_read":0,"cache_write":0,"output":40}}
+{"n":7,"t":"2026-12-25T04:46:20.832Z","k":"command","call":"c1","command":"grep 'rye' <flour.txt && ls","pid":4242,"start":"2026-12-24T12:00:00Z","out":"out/c1.txt"}
+{"n":8,"t":"2026-12-25T04:46:20.833Z","k":"result","call":"c1","how":"ended","exit":0,"ms":20,"bytes":4,"text":"rye\n[exit 0, 0.0 s]"}
+{"n":9,"t":"2026-12-25T04:46:20.833Z","k":"result","call":"c2","how":"not run","text":"[not run: the arguments have no command: {\"cmd\":\"ls\"}]"}
+{"n":10,"t":"2026-12-25T04:46:20.833Z","k":"command","call":"c3","command":"echo \u2028 é","pid":4243,"start":"2026-12-24T12:00:00Z","out":"out/c3.txt"}
+{"n":11,"t":"2026-12-25T04:46:20.833Z","k":"result","call":"c3","how":"running","ms":20,"text":"[still running after 0 s, process 4243.]"}
+{"n":12,"t":"2026-12-25T04:46:20.833Z","k":"input","steered":true,"text":"Rye, please"}
+{"n":13,"t":"2026-12-25T04:46:20.836Z","k":"request","bytes":1,"for":"turn"}
+{"n":14,"t":"2026-12-25T04:46:20.836Z","k":"shrink","why":"413","drop":[{"n":4,"image":0,"text":"[an image was taken out to save room. It is in \"$DESHI_CHAT/img/ab.png\"]"}],"before":9,"after":5}
+{"n":15,"t":"2026-12-25T04:46:20.836Z","k":"reply","request":13,"by":["messages","https://oven.example","baker-1"],"stop":"end","text":"Rye it is.","raw":[{"type":"thinking","thinking":"","signature":"s2=="},{"type":"text","text":"Rye it is."}]}
+{"n":16,"t":"2026-12-25T04:46:20.836Z","k":"end","turn":1,"how":"done"}
+{"n":17,"t":"2026-12-25T04:46:20.84Z","k":"ended","call":"c3","how":"ended","exit":0,"ms":900}
+{"n":18,"t":"2026-12-25T04:46:20.841Z","k":"options","connection":"work","api":"messages","url":"https://oven.example","model":"gardener-1","efforts":[]}
+{"n":19,"t":"2026-12-25T04:46:20.841Z","k":"turn","turn":2}
+{"n":20,"t":"2026-12-25T04:46:20.841Z","k":"input","notes":["<note kind=\"command ended\" call=\"c3\">it did</note>"],"told":{"ended":["c3"]},"text":"And here?"}
+{"n":21,"t":"2026-12-25T04:46:20.844Z","k":"request","bytes":1,"for":"turn"}
+{"n":22,"t":"2026-12-25T04:46:20.845Z","k":"reply","request":20,"by":["messages","https://oven.example","gardener-1"],"stop":"tool_use","text":"","calls":[{"call":"c4","id":"toolu_04","command":"ls"}],"raw":[{"type":"tool_use","id":"toolu_04","name":"bash","input":{"command":"ls"}}]}
+{"n":23,"t":"2026-12-25T04:46:20.848Z","k":"command","call":"c4","command":"ls","pid":4244,"start":"2026-12-24T12:00:00Z","out":"out/c4.txt"}
+{"n":24,"t":"2026-12-25T04:46:20.848Z","k":"result","call":"c4","how":"ended","exit":0,"ms":20,"bytes":4,"text":"oat\n[exit 0, 0.0 s]"}
+{"n":25,"t":"2026-12-25T04:46:20.848Z","k":"reply","request":20,"by":["messages","https://oven.example","gardener-1"],"stop":"end","text":"Oat.","raw":[{"type":"text","text":"Oat."}]}
+{"n":26,"t":"2026-12-25T04:46:20.849Z","k":"end","turn":2,"how":"done"}
+{"n":27,"t":"2026-12-25T04:46:20.852Z","k":"turn","turn":3}
+{"n":28,"t":"2026-12-25T04:46:20.852Z","k":"input","text":"Thanks"}
