@@ -1,6 +1,7 @@
 package deshi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -287,6 +288,30 @@ func TestASignInWithoutAVariable(t *testing.T) {
 	b.must(b.DeleteMCPServer("shop"))
 	if !strings.Contains(b.diary.String(), "the key store still has it") {
 		t.Errorf("the log says %q", b.diary)
+	}
+}
+
+// What stands before a server may want a header, also from a program that was
+// started again and has asked the server for nothing yet.
+func TestSignOutWithAHeader(t *testing.T) {
+	b := larder(t, nil)
+	entry, gate, journal := guarded(t, "shop", mcptest.Rules{})
+	entry.URL = serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/revoke" && r.Header.Get("X-Team") != "bakers" {
+			http.Error(w, "who is that?", http.StatusForbidden)
+			return
+		}
+		gate.ServeHTTP(w, r)
+	}))
+	entry.Headers = map[string]string{"X-Team": "bakers"}
+	b.must(b.SaveMCPServer(entry))
+	b.must(b.SignIn(t.Context(), "", "shop", browser))
+	other, err := New(b.config)
+	b.must(err)
+	defer func() { b.must(other.Close(context.Background())) }()
+	b.must(other.SignOut(t.Context(), "", "shop"))
+	if n := journal.Count("revoke refresh_token"); n != 1 {
+		t.Errorf("it was asked %q", journal.Lines())
 	}
 }
 

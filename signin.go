@@ -87,7 +87,7 @@ func (h *Harness) SignOut(ctx context.Context, folder, name string) error {
 	if err != nil {
 		return err
 	}
-	account, err := h.accountOf(entry)
+	account, err := h.accountToEnd(entry)
 	if err != nil {
 		return &serverError{name, " can't be signed out of: " + err.Error(), err}
 	}
@@ -156,6 +156,15 @@ func (h *Harness) accountOf(entry servers.Server) (*signin.Account, error) {
 		return nil, err
 	}
 	return h.accountNamed(name, signin.Server{URL: server.URL, Secrets: client.Config{URL: server.URL, Secrets: server.Secrets()}.Hidden()}), nil
+}
+
+// accountToEnd gives the sign-in with all that the server wants to see in a
+// request. A variable that is not set must not keep anybody from signing out.
+func (h *Harness) accountToEnd(entry servers.Server) (*signin.Account, error) {
+	if server, err := entry.Fill(h.projectEnv(entry, h.config.Env(""))); err == nil {
+		return h.account(server)
+	}
+	return h.accountOf(entry)
 }
 
 // accountNamed gives the one of that name. server is for one that is new here.
