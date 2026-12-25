@@ -60,7 +60,7 @@ func (s *Session) consult(call log.Call) {
 		}
 		if e == nil {
 			r := log.Result{Call: call.Call, How: found.how, Bytes: int64(len(found.text))}
-			r.Text, r.Out = s.keepText(call.Call, found.text, found.last, share(t.options.Window))
+			r.Text, r.Out = s.keepText(call.Call, found.text, "", found.last, share(t.options.Window))
 			s.report(t, func() {
 				t.asks = found.asks
 				s.ran(nil, r)
@@ -212,12 +212,7 @@ func (s *Session) carryOut(ctx context.Context, cancel context.CancelCauseFunc, 
 		r.How = log.HowStopped
 		s.report(t, func() { last = stoppedCall(took, t.end) })
 	}
-	limit := share(t.options.Window)
-	if lines := s.develop(came.shots, &r); lines != "" {
-		lines = shell.Cut(lines, view.Shown("img"), limit/2)
-		last = strings.TrimSuffix(lines, "\n") + "\n" + last
-	}
-	r.Text, _ = s.keepText(call, came.Text, last, limit)
+	r.Text, _ = s.keepText(call, came.Text, s.develop(came.shots, &r), last, share(t.options.Window))
 	return r
 }
 
@@ -243,21 +238,37 @@ func stoppedCall(took time.Duration, end *log.End) string {
 
 func outputFile(call string) string { return filepath.Join("out", call+".txt") }
 
-// keepText writes all of a text to the call's output file, and gives what the
-// model gets: at most so many bytes, with the line that says how it went as the
-// last one. Without a text there is no file.
-func (s *Session) keepText(call, text, last string, limit int) (shown, file string) {
-	if strings.TrimSpace(text) == "" {
+// keepText writes all of a text, and under it the lines on its pictures, to the
+// call's output file. It gives what the model gets: at most so many bytes, with
+// the line that says how it went as the last one. If there is nothing to write
+// there is no file.
+func (s *Session) keepText(call, text, pictures, last string, limit int) (shown, file string) {
+	whole := text
+	switch {
+	case strings.TrimSpace(text) == "":
+		text, whole = "", pictures
+	case pictures != "":
+		whole = above(text, pictures)
+	}
+	if whole == "" {
 		return last, ""
 	}
 	file = outputFile(call)
-	if err := writeNew(filepath.Join(s.dir, file), text); err != nil {
+	if err := writeNew(filepath.Join(s.dir, file), whole); err != nil {
 		s.h.config.Log.Warn("the output of a call could not be kept", "chat", s.id, "call", call, "error", err)
 		last = strings.TrimSuffix(last, "]") + ". Not all of its output was kept]"
 	}
-	shown = shell.Cut(text, view.Shown(file), limit-len(last)-1) // and a newline
-	return strings.TrimSuffix(shown, "\n") + "\n" + last, file
+	// The lines on the pictures stay beside a long text.
+	if pictures != "" {
+		last = above(shell.Cut(pictures, view.Shown(file), limit/2), last)
+	}
+	if text != "" {
+		last = above(shell.Cut(text, view.Shown(file), limit-len(last)-1), last) // and a newline
+	}
+	return last, file
 }
+
+func above(text, below string) string { return strings.TrimSuffix(text, "\n") + "\n" + below }
 
 // writeNew never opens an old file: another chat may share that one.
 func writeNew(path, text string) error {

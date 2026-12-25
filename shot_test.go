@@ -97,6 +97,11 @@ func TestPicturesOfACall(t *testing.T) {
 						t.Errorf("it is not in %s", last)
 					}
 				}
+				// When the text is taken out to save room, this is where it says all of it is.
+				all, err := os.ReadFile(filepath.Join(chat.dir, "out", "c1.txt"))
+				if below, _, _ := strings.Cut(r.Text, "\n[done in"); err != nil || string(all) != below {
+					t.Errorf("the output file has\n%s\n%v", all, err)
+				}
 				fork := chat.fork(0, "")
 				for _, file := range r.Named {
 					if _, err := os.Stat(filepath.Join(fork.dir, file)); err != nil {
