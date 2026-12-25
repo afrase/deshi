@@ -270,7 +270,7 @@ func TestWrongCalls(t *testing.T) {
 		{"connect", exitUsage, "deshi: after connect comes add: see deshi --help\n"},
 		{"connect add --api messages", exitUsage, "deshi: the connection needs a name, right after add: see deshi --help\n"},
 		{"connect add home", exitUsage, "deshi: --url says where the server is: see deshi --help\n"},
-		{"connect add home --api chat --url http://oven.example", exitFailed, "deshi: this version can't speak the API \"chat\" yet, only [\"messages\"]\n"},
+		{"connect add home --api chat --url http://oven.example", exitFailed, "deshi: this version can't speak the API \"chat\" yet, only [\"responses\" \"messages\"]\n"},
 		{"-p Bake --model home/baker-1", exitFailed, "deshi: there is no connection \"home\"\n"},
 		{"-p Bake --resume 20261224-000000-abcd", exitFailed, "deshi: there is no chat \"20261224-000000-abcd\"\n"},
 	} {

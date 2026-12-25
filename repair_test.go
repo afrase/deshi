@@ -246,7 +246,9 @@ func TestAForkClosesOnlyItsOwnBooks(t *testing.T) {
 
 // A log that ends anywhere makes a chat that goes on, and no command runs
 // again.
-func TestCutAnywhere(t *testing.T) {
+func TestCutAnywhere(t *testing.T) { both(t, testCutAnywhere) }
+
+func testCutAnywhere(t *testing.T, over API) {
 	b := newBakery(
 		t, nil,
 		fake.Reply{fake.Thinking("Hm"), fake.Text("I'll look."), fake.Command{Command: "echo rye"}, fake.Arguments("{"), fake.Command{Command: "exit 1"}},
@@ -256,6 +258,7 @@ func TestCutAnywhere(t *testing.T) {
 		fake.HTTPError{Status: 413, Body: "too large"}, fake.Reply{fake.Thinking("Hm"), fake.Text("Smaller.")},
 		fake.Reply{fake.Text("The user starts servers.")},
 	)
+	b.over(over)
 	c := b.create()
 	c.say("Start the server")
 	c.ends(1)

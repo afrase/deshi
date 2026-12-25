@@ -41,7 +41,9 @@ func (b *bakery) photographed(text string, images ...Image) (*chat, log.Result) 
 
 // Pictures go to the model behind the results, as what their bytes are. What
 // can't be sent is only named, and all of them are in the chat's folder.
-func TestPicturesOfACall(t *testing.T) {
+func TestPicturesOfACall(t *testing.T) { both(t, testPicturesOfACall) }
+
+func testPicturesOfACall(t *testing.T, over API) {
 	small := func(i Image) (Image, error) {
 		switch {
 		case bytes.Contains(i.Data, []byte("half")):
@@ -76,6 +78,7 @@ func TestPicturesOfACall(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, func(config *Config) { config.Fit = c.fit })
+			b.over(over)
 			for _, text := range []string{"Seen.", ""} {
 				chat, r := b.photographed(text, c.images...)
 				want := c.want
@@ -115,10 +118,13 @@ func TestPicturesOfACall(t *testing.T) {
 
 // A model that takes no pictures is asked once more without those of each call,
 // and keeps its reasoning.
-func TestAModelWithoutPictures(t *testing.T) {
+func TestAModelWithoutPictures(t *testing.T) { both(t, testAModelWithoutPictures) }
+
+func testAModelWithoutPictures(t *testing.T, over API) {
 	look := uses(`{"server":"oven","tool":"clean","arguments":{}}`)
 	image := badRequest("This model takes no image input")
 	b := newBakery(t, nil, fake.Reply{fake.Thinking("Hm"), look}, image, fake.Reply{fake.Thinking("So"), look}, image, fake.Reply{fake.Text("Clean.")}, fake.Reply{fake.Text("Yes.")})
+	b.over(over)
 	c := b.create()
 	c.Serve(newOven(func(context.Context, string) (ToolResult, error) {
 		return ToolResult{Text: "Seen.", Images: []Image{png("loaf"), png("bun")}}, nil

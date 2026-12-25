@@ -8,6 +8,7 @@ import (
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/api/messages"
+	"github.com/afrase/deshi/internal/api/responses"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -15,7 +16,7 @@ import (
 // The real adapter with no network between it and the fake server, for the
 // random chats.
 
-func adapterTo(server *fake.Server) *messages.Adapter {
+func adapterTo(server *fake.Server, over string) api.Adapter {
 	transport := roundTripper(func(r *http.Request) (*http.Response, error) {
 		w := httptest.NewRecorder()
 		defer func() { _ = r.Body.Close() }()
@@ -30,13 +31,17 @@ func adapterTo(server *fake.Server) *messages.Adapter {
 		}()
 		return w.Result(), nil
 	})
-	return messages.New(api.Connection{URL: "http://oven.example", Key: "k", HTTP: &http.Client{Transport: transport}})
+	conn := api.Connection{URL: "http://oven.example", Root: "/v1", RootKnown: true, Key: "k", HTTP: &http.Client{Transport: transport}}
+	if over == "responses" {
+		return responses.New(conn)
+	}
+	return messages.New(conn)
 }
 
-func wireBody(t *testing.T, server *fake.Server, model string, req view.Request) []byte {
+func wireBody(t *testing.T, server *fake.Server, by log.By, req view.Request) []byte {
 	t.Helper()
-	body, err := adapterTo(server).Build(api.Request{
-		Chat: req, Model: model, Adaptive: true,
+	body, err := adapterTo(server, by[0]).Build(api.Request{
+		Chat: req, Model: by[2], Adaptive: by[0] == "messages",
 		Image: func(i log.Image) ([]byte, error) { return []byte(i.File), nil },
 	})
 	if err != nil {
@@ -48,16 +53,16 @@ func wireBody(t *testing.T, server *fake.Server, model string, req view.Request)
 // pieces gives a request's blocks as a server would see them, each with its
 // role. Requests are compared by them, since two of the user's messages in a
 // row are one.
-func pieces(t *testing.T, req view.Request) []string {
+func pieces(t *testing.T, over string, req view.Request) []string {
 	t.Helper()
-	return blocks(t, fake.Request{Body: wireBody(t, nil, "any", req)})
+	return blocks(t, fake.Request{Body: wireBody(t, nil, log.By{over, "", "any"}, req)})
 }
 
 // call sends a request and reads the reply.
-func call(t *testing.T, server *fake.Server, model string, req view.Request) (log.Reply, error) {
+func call(t *testing.T, server *fake.Server, by log.By, req view.Request) (log.Reply, error) {
 	t.Helper()
-	body := wireBody(t, server, model, req)
-	reply, err := adapterTo(server).Stream(t.Context(), body, func(api.Delta) {})
+	body := wireBody(t, server, by, req)
+	reply, err := adapterTo(server, by[0]).Stream(t.Context(), body, func(api.Delta) {})
 	if v := server.Violations(); v != nil {
 		t.Fatalf("the server found: %q\nin %s", v, body)
 	}

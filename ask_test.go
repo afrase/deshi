@@ -87,9 +87,12 @@ func TestAsk(t *testing.T) {
 
 // While a turn runs a question is about all before it. It ends with its
 // context and with the chat.
-func TestAskInATurn(t *testing.T) {
+func TestAskInATurn(t *testing.T) { both(t, testAskInATurn) }
+
+func testAskInATurn(t *testing.T, over API) {
 	hold := make(chan struct{})
 	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")}, fake.Reply{fake.Text("And"), fake.Silence(hold)}, fake.Reply{fake.Text("Bake rye")})
+	b.over(over)
 	c := b.create()
 	c.say("Bake")
 	c.ends(1)

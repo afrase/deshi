@@ -150,7 +150,7 @@ func TestRewindToEveryPoint(t *testing.T) {
 		}
 		request, _, err := c.request(to, Connection{}, records[1].Body.(log.Options), false, in)
 		b.must(err)
-		body, err := adapterTo(b.server).Build(request)
+		body, err := adapterTo(b.server, "messages").Build(request)
 		b.must(err)
 		b.server.Add(fake.Reply{fake.Thinking("Yes"), fake.Text("Gone.")}, fake.Reply{fake.Thinking("Yes"), fake.Text("Here.")})
 		c.say("Go")

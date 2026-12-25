@@ -47,13 +47,16 @@ func (c *chat) files() map[string]string {
 
 // The same message to a chat and to its fork makes the same bytes, whatever
 // was done in it. Then they go their own ways.
-func TestAForkGoesOnAsTheFirstChatWould(t *testing.T) {
+func TestAForkGoesOnAsTheFirstChatWould(t *testing.T) { both(t, testAForkGoesOnAsTheFirstChatWould) }
+
+func testAForkGoesOnAsTheFirstChatWould(t *testing.T, over API) {
 	b := newBakery(
 		t, nil,
 		fake.Reply{fake.Thinking("Hm"), fake.Command{Command: "echo rye"}}, fake.Reply{fake.Thinking("So"), fake.Text("Rye.")},
 		fake.HTTPError{Status: 413, Body: "too large"}, fake.Reply{fake.Thinking("Oh"), fake.Text("Oat.")},
 		fake.Reply{fake.Text("The user asks for flour.")}, fake.Reply{fake.Thinking("Yes"), fake.Text("Here.")},
 	)
+	b.over(over)
 	b.must(os.WriteFile(filepath.Join(b.folder, "AGENTS.md"), []byte("Use rye."), 0o600))
 	c := b.create()
 	b.must(c.Send(t.Context(), Prompt{Text: "Which flour?", Images: []Image{{Type: "image/png", Data: []byte("a loaf")}}}))

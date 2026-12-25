@@ -32,10 +32,7 @@ type Connection struct {
 	BaseURL string
 	// API is the one that the user wants for all models. "" leaves it to what is
 	// known of each.
-	API API
-	// First is for a model of which nobody says which API it takes: the one that
-	// an older version used. Save ignores it.
-	First  API
+	API    API
 	KeyEnv string // a variable to take the key from instead of the system's store
 	HasKey bool   // a key is stored for this address; Save ignores it
 	// Headers are added to each request, in place of one of the same name. An
@@ -51,6 +48,8 @@ type Connection struct {
 	Silence   time.Duration     // no byte for this long is a break; 0 is the default
 	Limits    map[string]Limits // by model id, as the user typed them
 	Models    map[string]Said   // by model id, what else the user says of them
+
+	old bool // an older version made it, for the only API that it had
 }
 
 // Limits are what is known of a model's size, in tokens. 0 is unknown.
@@ -94,6 +93,9 @@ const (
 
 // Address is where the API's paths begin, without a slash at its end.
 func (c Connection) Address() string { return strings.TrimRight(c.BaseURL, "/") }
+
+// overMessages says whether nothing but Anthropic's API was or is used here.
+func (c Connection) overMessages() bool { return c.old || c.API == Messages }
 
 var (
 	nameForm     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)

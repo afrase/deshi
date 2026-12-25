@@ -20,7 +20,9 @@ import (
 // Whole chats with calls to servers that do all that servers may do, while the
 // user stops, steers, changes the servers and goes back. TestRandomChats plays
 // more of what a log may hold, but starts nothing.
-func TestRandomCalls(t *testing.T) {
+func TestRandomCalls(t *testing.T) { both(t, testRandomCalls) }
+
+func testRandomCalls(t *testing.T, over API) {
 	seeds := []uint64{*seedFlag}
 	if *seedFlag == 0 {
 		start := uint64(time.Now().UnixNano())
@@ -29,8 +31,10 @@ func TestRandomCalls(t *testing.T) {
 	}
 	for _, seed := range seeds {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
+			b := newBakery(t, nil)
+			b.over(over)
 			g := &guest{
-				chat: newBakery(t, nil).create(), hangs: make(chan string, 100), called: map[string]int{},
+				chat: b.create(), hangs: make(chan string, 100), called: map[string]int{},
 				rng: rand.New(rand.NewPCG(seed, 0)), //nolint:gosec // it has to give the same again
 			}
 			g.change()

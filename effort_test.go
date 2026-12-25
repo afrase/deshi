@@ -18,8 +18,11 @@ const twoTries = "request\nvoid refused, again\nrequest\n"
 
 // An effort that the server never listed and doesn't take is left out, and the
 // chat goes on without it. It is said once, in a fork as well.
-func TestAnEffortIsRefused(t *testing.T) {
+func TestAnEffortIsRefused(t *testing.T) { both(t, testAnEffortIsRefused) }
+
+func testAnEffortIsRefused(t *testing.T, over API) {
 	b := newBakery(t, nil, fake.Reply{fake.Command{Command: "echo rye"}}, fake.Reply{fake.Text("Baked.")}, fake.Reply{fake.Text("Again.")})
+	b.over(over)
 	b.silent(fake.Model{Adaptive: true, Efforts: []string{"low"}})
 	c := b.createSilent("max")
 	c.say("Bake")
@@ -86,9 +89,12 @@ func TestAnEffortThatIsListed(t *testing.T) {
 
 // A server that names its levels in a refusal has told them, and they are known
 // from then on.
-func TestARefusalNamesTheEfforts(t *testing.T) {
+func TestARefusalNamesTheEfforts(t *testing.T) { both(t, testARefusalNamesTheEfforts) }
+
+func testARefusalNamesTheEfforts(t *testing.T, over API) {
 	refusal := `{"error":{"message":"output_config.effort: Input should be 'low', 'mid' or 'high'","type":"invalid_request_error"}}`
 	b := newBakery(t, nil, fake.Reply{fake.Text("Baked.")})
+	b.over(over)
 	b.silent(fake.Model{Adaptive: true, Refuses: fake.HTTPError{Status: 400, Body: refusal}})
 	c := b.createSilent("max")
 	c.say("Bake")
@@ -110,7 +116,9 @@ func TestARefusalNamesTheEfforts(t *testing.T) {
 
 // A try without a field is a try like any other: it has the same bytes again,
 // and Stop, Close and a crash find the chat as it was.
-func TestStopInASmallerRequest(t *testing.T) {
+func TestStopInASmallerRequest(t *testing.T) { both(t, testStopInASmallerRequest) }
+
+func testStopInASmallerRequest(t *testing.T, over API) {
 	no := fake.HTTPError{Status: 400, Body: "no such effort"}
 	for name, c := range map[string]struct {
 		reply fake.Reply
@@ -123,6 +131,7 @@ func TestStopInASmallerRequest(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil, no, overloaded, c.reply, fake.Reply{fake.Text("Yes.")})
+			b.over(over)
 			b.silent(fake.Model{Adaptive: true, Efforts: []string{"high"}})
 			chat := b.createSilent("high")
 			chat.say("Bake")

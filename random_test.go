@@ -56,8 +56,8 @@ type player struct {
 	path    []log.Record   // what should count now
 	before  map[int64]past // how it was before each rewind
 	options log.Options
-	sent    map[string][]string // the last request to each model, as long as nothing before it may change
-	taken   map[string][]string // the same of those that got a reply
+	sent    map[log.By][]string // the last request to each model over each API, as long as nothing before it may change
+	taken   map[log.By][]string // the same of those that got a reply
 	running []string            // commands in the background
 	offers  []offer             // of the servers
 	turns   int
@@ -66,9 +66,9 @@ type player struct {
 
 // past is a chat as it stood, and the request that would have come next.
 type past struct {
-	path  []log.Record
-	next  []string
-	model string
+	path []log.Record
+	next []string
+	by   log.By
 }
 
 func newPlayer(t *testing.T, seed uint64) *player {
@@ -83,7 +83,7 @@ func newPlayer(t *testing.T, seed uint64) *player {
 	p := &player{
 		t: t, server: fake.New(), log: l,
 		rng:    rand.New(rand.NewPCG(seed, 0)), //nolint:gosec // it has to give the same again
-		before: map[int64]past{}, sent: map[string][]string{}, taken: map[string][]string{},
+		before: map[int64]past{}, sent: map[log.By][]string{}, taken: map[log.By][]string{},
 	}
 	t.Cleanup(func() {
 		if err := p.log.Close(); err != nil {
@@ -144,7 +144,8 @@ func (p *player) act() {
 
 func (p *player) pick() {
 	model := fmt.Sprintf("baker-%d", p.rng.IntN(2))
-	p.options = log.Options{Connection: "work", API: "messages", URL: "https://api.example", Model: model}
+	over := []string{"messages", "responses"}[p.rng.IntN(2)]
+	p.options = log.Options{Connection: "work", API: over, URL: "https://api.example", Model: model}
 	p.add(p.options)
 }
 
@@ -237,7 +238,7 @@ func (p *player) step() string {
 	if isBroken(err) && p.chance(50) { // the user pressed Stop just then
 		if reply.Text != "" {
 			p.add(log.Reply{Request: request, By: p.by(), Cut: true, Text: reply.Text})
-			p.taken[p.options.Model] = p.sent[p.options.Model]
+			p.taken[p.by()] = p.sent[p.by()]
 		}
 		return log.EndStopped
 	}
@@ -298,14 +299,14 @@ func (p *player) call() fake.Part {
 // send checks a request against the last one to the same model.
 func (p *player) send(req view.Request) (log.Reply, error) {
 	p.t.Helper()
-	now := pieces(p.t, req)
-	if last := p.sent[p.options.Model]; len(last) > len(now) || !slices.Equal(last, now[:len(last)]) {
+	now := pieces(p.t, p.options.API, req)
+	if last := p.sent[p.by()]; len(last) > len(now) || !slices.Equal(last, now[:len(last)]) {
 		p.t.Fatalf("a request changed what was sent before:\n%q\n%q", last, now)
 	}
-	p.sent[p.options.Model] = now
-	reply, err := call(p.t, p.server, p.options.Model, req)
+	p.sent[p.by()] = now
+	reply, err := call(p.t, p.server, p.by(), req)
 	if err == nil {
-		p.taken[p.options.Model] = now
+		p.taken[p.by()] = now
 	}
 	return reply, err
 }
@@ -455,7 +456,7 @@ func (p *player) shrink() string {
 	req := p.build(trial)
 	if p.chance(30) {
 		p.server.Add(fake.HTTPError{Status: 413, Body: "too big"})
-		if _, err := call(p.t, p.server, p.options.Model, req); err == nil {
+		if _, err := call(p.t, p.server, p.by(), req); err == nil {
 			p.t.Fatal("a refused request got a reply")
 		}
 		p.add(log.Void{Request: request, Error: log.Error{Kind: "too big", Status: 413}})
@@ -475,7 +476,7 @@ func (p *player) shrink() string {
 func (p *player) upcoming(records []log.Record) []string {
 	p.t.Helper()
 	n := int64(len(records))
-	return pieces(p.t, p.build(append(slices.Clip(records),
+	return pieces(p.t, p.options.API, p.build(append(slices.Clip(records),
 		log.Record{N: n + 1, Body: p.options}, log.Record{N: n + 2, Body: log.Input{Text: "And now?"}})))
 }
 
@@ -534,7 +535,7 @@ func (p *player) fork() {
 }
 
 func (p *player) goBack(r log.Rewind, path []log.Record) {
-	was := past{p.path, p.upcoming(p.records), p.options.Model}
+	was := past{p.path, p.upcoming(p.records), p.by()}
 	p.path = path
 	p.before[p.add(r).N] = was
 	p.changed()
@@ -548,7 +549,7 @@ func (p *player) undo() {
 		}
 		was := p.before[r.N]
 		p.goBack(log.Rewind{To: r.N - 1, Undo: true}, was.path)
-		if got := p.upcoming(p.records); was.model == p.options.Model && !slices.Equal(got, was.next) {
+		if got := p.upcoming(p.records); was.by == p.by() && !slices.Equal(got, was.next) {
 			p.t.Fatalf("after the undo of %d\ngot  %q\nwant %q", r.N, got, was.next)
 		}
 		return

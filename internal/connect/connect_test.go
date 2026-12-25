@@ -325,7 +325,7 @@ func TestBrokenByHand(t *testing.T) {
 		"what"
 	]}`)
 	all, err := s.List()
-	if len(all) != 1 || all[0].Name != "garden" || all[0].First != Chat || all[0].API != "" || err == nil {
+	if len(all) != 1 || all[0].Name != "garden" || all[0].old || all[0].API != "" || err == nil {
 		t.Errorf("got %+v, %v", all, err)
 	}
 	for _, name := range []string{"bakery", "garden", "pond", "shed"} {
@@ -398,7 +398,7 @@ func TestListing(t *testing.T) {
 			t.Errorf("got  %+v, %v\nwant %+v", got, err, want)
 		}
 	}
-	want(c, Listing{Models: typed})
+	want(c, Listing{Key: KeyBearer, Models: typed})
 
 	wheat := Model{
 		ID: "wheat", Name: "Wheat", Limits: Limits{Window: 1, Output: 2}, APIs: []API{Responses, Chat},
@@ -421,13 +421,13 @@ func TestListing(t *testing.T) {
 	// Another address has other models.
 	moved := c
 	moved.BaseURL = "https://garden.example"
-	want(moved, Listing{Models: typed})
+	want(moved, Listing{Key: KeyBearer, Models: typed})
 	must(t, s.Learn(moved, "oat", Messages, Found{NoEffort: true}))
-	want(moved, Listing{Models: typed, Found: map[string]map[API]Found{"oat": {Messages: {NoEffort: true}}}})
-	want(c, Listing{Models: typed})
+	want(moved, Listing{Key: KeyBearer, Models: typed, Found: map[string]map[API]Found{"oat": {Messages: {NoEffort: true}}}})
+	want(c, Listing{Key: KeyBearer, Models: typed})
 
 	must(t, s.Delete("bakery"))
-	want(moved, Listing{Models: typed})
+	want(moved, Listing{Key: KeyBearer, Models: typed})
 }
 
 // The server's longest reply has to leave room for the chat in a window that the
@@ -461,14 +461,15 @@ func TestFilesOfAnOlderVersion(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(s.home, modelsName), []byte(`{"bakery":{"from":"messages https://oven.example","models":[
 		{"id":"rye","efforts":["low"]},{"id":"oat","efforts":[]},{"id":"spelt","adaptive":true,"efforts":["low"]},{"id":"wheat"}]}}`), 0o600))
 	c := get(t, s, "bakery")
-	if c.API != "" || c.First != Messages || len(c.Extra) != 1 || string(c.Extra[Messages]) != `{"a": 1}` {
+	if c.API != "" || len(c.Extra) != 1 || string(c.Extra[Messages]) != `{"a": 1}` {
 		t.Errorf("got %+v", c)
 	}
 	low := []string{"low"}
-	want := Listing{Models: []Model{
-		{ID: "rye", Adaptive: new(false), Efforts: low},
+	only := []API{Messages} // which alone names efforts so
+	want := Listing{Root: new("/v1"), Key: KeyHeader, Models: []Model{
+		{ID: "rye", Adaptive: new(false), Efforts: low, APIs: only},
 		{ID: "oat", Adaptive: new(false), Efforts: []string{}},
-		{ID: "spelt", Adaptive: new(true), Efforts: low}, {ID: "wheat"},
+		{ID: "spelt", Adaptive: new(true), Efforts: low, APIs: only}, {ID: "wheat"},
 	}}
 	check := func(when string) {
 		t.Helper()
@@ -481,15 +482,24 @@ func TestFilesOfAnOlderVersion(t *testing.T) {
 	want.Found = map[string]map[API]Found{"wheat": {Messages: {Refused: low}}}
 	check("written anew")
 
-	// The hint stays with the server, whatever the user picks.
+	// Of a model that says nothing the old API says nothing either.
+	l, err := s.Listing(c)
+	must(t, err)
+	for id, want := range map[string]API{"rye": Messages, "oat": Responses, "wheat": Responses} {
+		if m := l.Model(c, id, ""); m.API != want {
+			t.Errorf("%s is asked over %s", id, m.API)
+		}
+	}
+
+	// How the server is reached stays, whatever the user picks.
 	c.API = Chat
 	must(t, s.Save(c))
-	if now := get(t, s, "bakery"); now.API != Chat || now.First != Messages || len(now.Extra[Messages]) == 0 {
+	if now := get(t, s, "bakery"); now.API != Chat || !now.old || len(now.Extra[Messages]) == 0 {
 		t.Errorf("after a save: %+v", now)
 	}
 	c.API, c.BaseURL = "", "https://garden.example"
 	must(t, s.Save(c))
-	if now := get(t, s, "bakery"); now.API != "" || now.First != "" {
+	if now := get(t, s, "bakery"); now.API != "" || now.old {
 		t.Errorf("at another address: %+v", now)
 	}
 }
@@ -520,9 +530,58 @@ func TestWhatIsKnownOfAModel(t *testing.T) {
 		"the user knows better":   {none, Said{Efforts: low}, Found{NoEffort: true}, low, FromUser},
 	} {
 		l := Listing{Models: []Model{{ID: "rye", Efforts: c.listed}}, Found: map[string]map[API]Found{"rye": {Messages: c.found, Responses: {NoEffort: true}}}}
-		m := l.Model(Connection{Models: map[string]Said{"rye": c.said}}, "rye", "")
+		m := l.Model(Connection{Models: map[string]Said{"rye": c.said}}, "rye", Messages)
 		if !reflect.DeepEqual(m.Efforts, c.want) || m.EffortsFrom != c.from || m.API != Messages {
 			t.Errorf("%s: got %#v", name, m)
+		}
+	}
+}
+
+// The user comes first, then the server's list, then what a turn has shown, and
+// then the order in which all are tried.
+func TestTheAPIOfAModel(t *testing.T) {
+	no := Found{No: true}
+	for name, c := range map[string]struct {
+		conn   Connection
+		listed []API
+		found  map[API]Found
+		want   []API
+		from   Source
+	}{
+		"nobody says":             {Connection{}, nil, nil, []API{Responses, Messages}, FromNobody},
+		"the server does":         {Connection{}, []API{Messages}, nil, []API{Messages, Responses}, FromServer},
+		"it lists them all":       {Connection{}, []API{Messages, Chat, Responses}, nil, []API{Responses, Messages}, FromServer},
+		"a turn has shown it":     {Connection{}, nil, map[API]Found{Responses: no}, []API{Messages, Responses}, FromRefusal},
+		"the list was wrong":      {Connection{}, []API{Responses}, map[API]Found{Responses: no}, []API{Messages, Responses}, FromRefusal},
+		"the user, for all":       {Connection{API: Messages}, []API{Responses}, nil, []API{Messages}, FromUser},
+		"the user, for this one":  {Connection{API: Messages, Models: map[string]Said{"rye": {API: Responses}}}, nil, map[API]Found{Responses: no}, []API{Responses}, FromUser},
+		"the user, for another":   {Connection{Models: map[string]Said{"oat": {API: Messages}}}, nil, nil, []API{Responses, Messages}, FromNobody},
+		"of an older version":     {Connection{old: true}, nil, nil, []API{Responses, Messages}, FromNobody},
+		"only one we can't speak": {Connection{}, []API{Chat}, nil, []API{Responses, Messages}, FromNobody},
+	} {
+		l := Listing{Models: []Model{{ID: "rye", APIs: c.listed}}, Found: map[string]map[API]Found{"rye": c.found}}
+		if got, from := l.APIsFor(c.conn, "rye"); !slices.Equal(got, c.want) || from != c.from {
+			t.Errorf("%s: got %q, %q", name, got, from)
+		}
+	}
+}
+
+// What answered last is asked first, also if it was once refused.
+func TestMoved(t *testing.T) {
+	s, _ := newStore(t)
+	c := Connection{Name: "bakery", BaseURL: "https://oven.example"}
+	must(t, s.Save(c))
+	must(t, s.Learn(c, "rye", Responses, Found{Refused: []string{"max"}}))
+	for _, to := range []API{Messages, Responses, Messages} {
+		from := map[API]API{Messages: Responses, Responses: Messages}[to]
+		must(t, s.Moved(c, "rye", []API{from}, to))
+		l, err := s.Listing(c)
+		must(t, err)
+		if m := l.Model(c, "rye", ""); m.API != to || m.APIFrom != FromRefusal {
+			t.Errorf("after a move to %s it is %+v", to, m)
+		}
+		if got := l.Found["rye"][Responses].Refused; len(got) != 1 {
+			t.Errorf("the effort is forgotten: %q", got)
 		}
 	}
 }

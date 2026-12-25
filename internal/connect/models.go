@@ -13,9 +13,9 @@ import (
 // its models, and what it has named since.
 type Listing struct {
 	// Root is what stands between the address and the paths of the APIs, as
-	// "/v1" or "". nil: no list was there to show it.
+	// "/v1" or "". nil: nobody knows it yet.
 	Root   *string
-	Key    KeyForm // that the server took; "": not known
+	Key    KeyForm // that the server took, or else the likely one
 	Models []Model
 	Found  map[string]map[API]Found // by model id
 }
@@ -90,6 +90,15 @@ func (s *Store) Listing(c Connection) (Listing, error) {
 		return Listing{}, err
 	}
 	l := Listing{Root: saved.Root, Key: saved.Key, Found: saved.Found}
+	if c.old && l.Root == nil { // older versions had no other
+		l.Root = new("/v1")
+	}
+	if l.Key == "" {
+		l.Key = KeyBearer
+		if c.overMessages() {
+			l.Key = KeyHeader
+		}
+	}
 	typed := maps.Clone(c.Limits)
 	for id := range c.Models {
 		if _, ok := typed[id]; !ok {
@@ -153,6 +162,25 @@ func (s *Store) Learn(c Connection, model string, api API, found Found) error {
 	})
 }
 
+// Moved keeps that c's server took a model over one API after it had refused it
+// over others.
+func (s *Store) Moved(c Connection, model string, from []API, to API) error {
+	return s.add(c, func(saved *savedModels) {
+		if saved.Found == nil {
+			saved.Found = map[string]map[API]Found{}
+		}
+		if saved.Found[model] == nil {
+			saved.Found[model] = map[API]Found{}
+		}
+		all := saved.Found[model]
+		for _, api := range append(slices.Clip(from), to) {
+			found := all[api]
+			found.No = api != to
+			all[api] = found
+		}
+	})
+}
+
 func (s *Store) add(c Connection, more func(*savedModels)) error {
 	return s.locked(func() error {
 		saved, err := s.saved(c)
@@ -189,6 +217,9 @@ func (s *Store) saved(c Connection) (savedModels, error) {
 		for i, m := range saved.Models {
 			if m.Adaptive == nil && m.Efforts != nil { // they left a no out, but only beside efforts
 				saved.Models[i].Adaptive = new(bool)
+			}
+			if m.Adaptive != nil && *m.Adaptive || len(m.Efforts) > 0 { // which they read only in Anthropic's terms
+				saved.Models[i].APIs = []API{Messages}
 			}
 		}
 	}

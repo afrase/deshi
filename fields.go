@@ -7,6 +7,7 @@ import (
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/api/messages"
+	"github.com/afrase/deshi/internal/api/responses"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -16,6 +17,8 @@ func optional(a string) []api.Optional {
 	switch API(a) {
 	case APIMessages:
 		return messages.Optional
+	case APIResponses:
+		return responses.Optional
 	default:
 		return nil
 	}

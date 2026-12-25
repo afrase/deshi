@@ -6,8 +6,8 @@ import (
 )
 
 // Order has the APIs that this version speaks, in the order in which a model is
-// tried of which nobody says anything.
-var Order = []API{Messages}
+// tried of which nobody says anything: most are served over OpenAI's.
+var Order = []API{Responses, Messages}
 
 // APIsFor gives the APIs to ask a model over, the likeliest first, and who says
 // so of that one. If the user does, there are no others.
@@ -25,7 +25,6 @@ func (l Listing) APIsFor(c Connection, id string) ([]API, Source) {
 		return cmp.Or(
 			first(!refused(a), !refused(b)),
 			first(slices.Contains(listed, a), slices.Contains(listed, b)),
-			first(a == c.First, b == c.First),
 		)
 	})
 	switch {

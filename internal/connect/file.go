@@ -45,7 +45,7 @@ type entry struct {
 type entryFields struct {
 	Name string `json:"name"`
 	// API is what older versions used for all models. Nobody was asked whether it
-	// is right, so it is only a hint. What the user says is in Speaks.
+	// is right, so it says nothing of a model. What the user says is in Speaks.
 	API    API    `json:"api,omitempty"`
 	Speaks API    `json:"speaks,omitempty"`
 	URL    string `json:"url,omitempty"`
@@ -77,7 +77,7 @@ func (f *file) find(name string) (int, error) {
 
 func (e *entry) connection() (Connection, error) {
 	c := Connection{
-		Name: e.Name, API: e.Speaks, First: e.API, BaseURL: e.URL, KeyEnv: e.KeyEnv,
+		Name: e.Name, API: e.Speaks, old: e.API == Messages, BaseURL: e.URL, KeyEnv: e.KeyEnv,
 		Headers: e.Headers, Extra: e.Extras, Reasoning: e.Reasoning,
 	}
 	err := e.err

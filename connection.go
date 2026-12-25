@@ -10,6 +10,7 @@ import (
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/api/messages"
+	"github.com/afrase/deshi/internal/api/responses"
 	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/keys"
 	"github.com/afrase/deshi/internal/log"
@@ -162,7 +163,12 @@ func (h *Harness) adapter(ctx context.Context, c Connection, over, session strin
 	if err != nil {
 		return nil, err
 	}
-	return messages.New(conn), nil
+	switch API(over) {
+	case APIResponses:
+		return responses.New(conn), nil
+	default:
+		return messages.New(conn), nil
+	}
 }
 
 // reach gives the way to a server.
@@ -185,17 +191,8 @@ func (h *Harness) reach(ctx context.Context, c Connection, over API, session str
 			}
 		},
 	}
-	if c.First == APIMessages { // which older versions always asked there
-		conn.Root = "/v1"
-	}
 	if l.Root != nil {
 		conn.Root = *l.Root
-	}
-	if conn.KeyForm == "" {
-		conn.KeyForm = connect.KeyBearer
-		if c.API == APIMessages || c.First == APIMessages {
-			conn.KeyForm = connect.KeyHeader
-		}
 	}
 	return conn, nil
 }
@@ -224,8 +221,8 @@ func (h *Harness) key(ctx context.Context, c Connection, env []string) (string, 
 
 // resolve gives the picked connection, and the pick with what is known of the
 // model, as a chat keeps it. A chat whose last options were for the same model
-// stays with its API unless the user has picked another: a move would cost it the
-// model's reasoning.
+// stays with its API unless the user has picked another or the server has refused
+// the model over it since: a move costs it the model's reasoning.
 func (h *Harness) resolve(o Options, last log.Options) (Connection, log.Options, error) {
 	if o.Model == "" {
 		return Connection{}, log.Options{}, errors.New("no model is picked")
@@ -239,8 +236,9 @@ func (h *Harness) resolve(o Options, last log.Options) (Connection, log.Options,
 		return Connection{}, log.Options{}, err
 	}
 	over := API("")
-	if _, from := l.APIsFor(c, o.Model); from != FromUser &&
-		last.Connection == o.Connection && last.URL == c.Address() && last.Model == o.Model && spoken(API(last.API)) == nil {
+	stays := last.Connection == o.Connection && last.URL == c.Address() && last.Model == o.Model &&
+		spoken(API(last.API)) == nil && !l.Found[o.Model][API(last.API)].No
+	if _, from := l.APIsFor(c, o.Model); stays && from != FromUser {
 		over = API(last.API)
 	}
 	return c, h.optionsFor(c, l, o, over), nil
