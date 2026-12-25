@@ -133,6 +133,24 @@ func TestFetchAndKeep(t *testing.T) {
 	}
 }
 
+// A server may send it on. The next one isn't told from where, since the address may
+// have a token in it.
+func TestTheListIsElsewhere(t *testing.T) {
+	s := newSite(t)
+	s.Store = s.open(s.url + "?token=rye")
+	s.answer = func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/there" {
+			serveSample(w, r)
+			return
+		}
+		http.Redirect(w, r, "/there", http.StatusFound)
+	}
+	s.fetch()
+	if s.window() != 101000 || len(s.requests) != 2 || s.requests[1].Header.Get("Referer") != "" {
+		t.Errorf("it has the window %d after %d requests, the last with %v", s.window(), len(s.requests), s.requests[len(s.requests)-1].Header)
+	}
+}
+
 // Whatever goes wrong, the old copy stays.
 func TestAFetchThatFails(t *testing.T) {
 	says := func(status int, text string) http.HandlerFunc {

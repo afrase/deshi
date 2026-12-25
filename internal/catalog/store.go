@@ -81,6 +81,7 @@ func check(u *url.URL) error {
 }
 
 func checkRedirect(req *http.Request, via []*http.Request) error {
+	req.Header.Del("Referer") // the address may have a token in it, and that is not for the next server
 	if err := check(req.URL); err != nil {
 		return err
 	}
