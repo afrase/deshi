@@ -155,13 +155,6 @@ func (a API) check() error {
 	}
 }
 
-// sameOrigin says whether two connections send to the same place.
-func sameOrigin(a, b Connection) bool {
-	from, err := a.origin()
-	to, _ := b.origin()
-	return err == nil && from == to
-}
-
 func notAWord(effort string) bool {
 	return effort == "" || len(effort) > 64 || strings.ContainsFunc(effort, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }

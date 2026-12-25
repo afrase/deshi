@@ -532,10 +532,17 @@ func TestFilesOfAnOlderVersion(t *testing.T) {
 	if now := get(t, s, "bakery"); now.API != Chat || !now.old || len(now.Extra[Messages]) == 0 {
 		t.Errorf("after a save: %+v", now)
 	}
-	c.API, c.BaseURL = "", "https://garden.example"
+	c.API, c.BaseURL = "", "https://oven.example/"
 	must(t, s.Save(c))
-	if now := get(t, s, "bakery"); now.API != "" || now.old {
-		t.Errorf("at another address: %+v", now)
+	if now := get(t, s, "bakery"); !now.old {
+		t.Errorf("at the same address: %+v", now)
+	}
+	// With the version in the address the paths may begin right behind it.
+	c.BaseURL = "https://oven.example/v1"
+	must(t, s.Save(c))
+	c = get(t, s, "bakery")
+	if l, err := s.Listing(c); err != nil || c.old || l.Root != nil {
+		t.Errorf("at another address: %+v, %+v, %v", c, l, err)
 	}
 }
 

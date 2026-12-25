@@ -139,13 +139,14 @@ func writeEach[T any](old map[string]json.RawMessage, all map[string]T) (map[str
 }
 
 // set changes all but KeyFor, which says what is stored and not what the
-// user wants, and API, which another server need not have.
+// user wants, and API. That tells how an older version reached the server, which
+// is no longer true at another address, not even one of the same server.
 func (e *entry) set(c Connection) error {
 	fields := entryFields{
 		Name: c.Name, API: e.API, Speaks: c.API, URL: c.BaseURL, KeyEnv: c.KeyEnv, KeyFor: e.KeyFor,
 		Headers: c.Headers, Extras: c.Extra, Reasoning: c.Reasoning,
 	}
-	if e.URL != "" && !sameOrigin(Connection{BaseURL: e.URL}, c) {
+	if e.URL != "" && (Connection{BaseURL: e.URL}).Address() != c.Address() {
 		fields.API = ""
 	}
 	var err error
