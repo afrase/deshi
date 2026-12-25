@@ -60,8 +60,9 @@ type Config struct {
 	ServerNames []string
 	// ProjectServers says whether the servers in the .mcp.json of the project that
 	// folder is in may be used. Those are programs that somebody else chose, so a
-	// program may want to ask its user first. It is asked each time, so an answer
-	// can be taken back. nil: always.
+	// program may want to ask its user first: ProjectMCPServers gives them. It is
+	// asked each time, also for each message of a chat, so an answer can be taken
+	// back. It must not call MCPServers, which asks it. nil: always.
 	ProjectServers func(folder string) bool
 	// Catalog is the address of a public list of models, as ModelsDev. It says what
 	// servers leave out of theirs. Refresh fetches it if the copy is over a day old. The

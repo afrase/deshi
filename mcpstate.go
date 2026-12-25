@@ -50,7 +50,11 @@ const (
 // MCPState is a server and how it stands with it.
 type MCPState struct {
 	Server MCPServer
-	How    MCPHow
+	// Project says that it is from the .mcp.json of the project and not from the
+	// user's own file. Those are two ways to change it: the functions with Project
+	// in their names are for these.
+	Project bool
+	How     MCPHow
 	// Tools are those that it had when it was last reached, by a check or by a
 	// chat. nil means that it never was, as it is written down now.
 	Tools []Tool
@@ -61,9 +65,12 @@ type MCPState struct {
 }
 
 // MCPServers gives the servers that a chat in folder can use, and those that it
-// can't with the reason. "" is for the user's own servers alone. Of two with one
-// name a project's comes before the user's. No server is started or asked for
-// this, so a host can call it whenever it shows them.
+// can't with the reason. "" is for the user's own servers alone. No server is
+// started or asked for this, so a host can call it whenever it shows them.
+//
+// Of two with one name only the project's is there, also if it is off, but not if
+// its entry can't be used: ProjectMCPServers has all of the project's, and "" all
+// of the user's. While Config.ProjectServers says no, both are there.
 //
 // If a file can't be read the error says why, and the servers of the other one
 // are there beside it.
@@ -76,7 +83,9 @@ func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
 	allowed := true
 	var project []servers.Server
 	if folder != "" {
-		if project, err = h.servers.Project(folder, h.user); err != nil {
+		project, err = h.servers.Project(folder, h.user)
+		// If there are some beside the error, it is the user's file that is broken.
+		if err != nil && (project == nil || len(bad) == 0) {
 			bad = append(bad, err)
 		}
 		if allowed = h.projectCounts(folder); allowed {
@@ -92,7 +101,7 @@ func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
 	env := h.config.Env("")
 	states := make([]MCPState, len(all))
 	for i, server := range all {
-		states[i] = MCPState{Server: server, How: MCPNotChecked}
+		states[i] = MCPState{Server: server, Project: server.Source != h.servers.Path(), How: MCPNotChecked}
 		if lists[i] != nil {
 			var o offer
 			o.know(*lists[i])
@@ -101,7 +110,7 @@ func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
 		states[i].SignedIn = h.signedIn(server)
 		_, unfilled := server.Fill(h.projectEnv(server, env))
 		switch {
-		case !allowed && server.Source != h.servers.Path():
+		case !allowed && states[i].Project:
 			states[i].How = MCPNotAllowed
 		case server.Off:
 			states[i].How = MCPOff
@@ -123,7 +132,7 @@ func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
 func (h *Harness) SaveMCPServer(server MCPServer) error {
 	defer h.serversChanged()
 	server.Err = nil
-	return h.changeServer(server.Name, func() error { return h.servers.Save(server) })
+	return h.changeServer(server.Name, h.ownAccount, func() error { return h.servers.Save(server) })
 }
 
 // SaveMCPEntry is SaveMCPServer for an entry as JSON, as it stands beside a name
@@ -132,18 +141,18 @@ func (h *Harness) SaveMCPServer(server MCPServer) error {
 // the one that there is. One that could not be used isn't saved.
 func (h *Harness) SaveMCPEntry(name string, entry json.RawMessage) error {
 	defer h.serversChanged()
-	return h.changeServer(name, func() error { return h.servers.SaveEntry(name, entry) })
+	return h.changeServer(name, h.ownAccount, func() error { return h.servers.SaveEntry(name, entry) })
 }
 
 // changeServer forgets the sign-in to a server that has another address after the
 // change.
-func (h *Harness) changeServer(name string, change func() error) error {
-	before, _ := h.ownAccount(name)
+func (h *Harness) changeServer(name string, account findAccount, change func() error) error {
+	before, _ := account(name)
 	if err := change(); err != nil {
 		return err
 	}
 	// If a variable of the address isn't set now, that says nothing of the sign-in.
-	if after, err := h.ownAccount(name); err == nil && before != nil && before != after {
+	if after, err := account(name); err == nil && before != nil && before != after {
 		h.forgetSignIn(before, name)
 	}
 	return nil
@@ -154,8 +163,12 @@ func (h *Harness) changeServer(name string, change func() error) error {
 // does that, if it is called before.
 func (h *Harness) DeleteMCPServer(name string) error {
 	defer h.serversChanged()
-	before, unknown := h.ownAccount(name)
-	if err := h.servers.Remove(name); err != nil {
+	return h.deleteServer(name, h.ownAccount, func() error { return h.servers.Remove(name) })
+}
+
+func (h *Harness) deleteServer(name string, account findAccount, remove func() error) error {
+	before, unknown := account(name)
+	if err := remove(); err != nil {
 		return err
 	}
 	if unknown != nil {
@@ -255,7 +268,7 @@ func (h *Harness) check(ctx context.Context, folder string, state *MCPState) {
 		}
 	}
 	server := state.Server
-	if server.Source == h.servers.Path() && server.Kind == MCPLocal {
+	if !state.Project && server.Kind == MCPLocal {
 		empty, err := os.MkdirTemp("", "deshi-check-")
 		if err != nil {
 			fail(err)
