@@ -24,13 +24,13 @@ type gate struct {
 }
 
 // what tells of a request what it has: T the field for thinking, E an effort, s
-// thinking of the model. "half" is without old outputs, "sum" asks for a
+// thinking of the model. "half" is without old outputs, "cut" asks for a
 // summary, "anew" goes on from a compaction.
 func what(body string) string {
 	var has strings.Builder
 	for _, part := range [][2]string{
 		{"T", `"thinking":{"type":"adaptive"`}, {"E", `"output_config"`}, {"s", `"signature"`},
-		{" half", "taken out to save room"}, {" sum", "about to be cut down"}, {" anew", `<note kind=\"summary`},
+		{" half", "taken out to save room"}, {" cut", "about to be cut down"}, {" anew", `<note kind=\"summary`},
 	} {
 		if strings.Contains(body, part[1]) {
 			has.WriteString(part[0])
@@ -217,7 +217,7 @@ func TestAFieldAndTheSize(t *testing.T) {
 	}{
 		"over the window by our estimate": {
 			2000, func(what string, _ bool) (int, string) { return refuses(400, thinking, "T")(what, 0) },
-			"TE sum 400 | E sum ok | E anew ok", "TE 400 | E ok", "options compact",
+			"TE cut 400 | E cut ok | E anew ok", "TE 400 | E ok", "options compact",
 		},
 		"too big, and then the field": {
 			0, func(what string, large bool) (int, string) {
