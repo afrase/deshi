@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -18,7 +19,8 @@ import (
 // the model takes it.
 type attempt struct {
 	options log.Options
-	logged  log.Options  // as the log has them, without Refused
+	logged  log.Options  // as the log has them, without what was told already
+	start   log.Options  // those that were tried first
 	before  *log.Options // to go back to if a guess was wrong; nil: none was made
 	guessed bool         // a guess was wrong, so there are no more of them for this chat
 	forget  *log.Shrink  // the model's own thinking is left out too; nil: it isn't
@@ -28,11 +30,19 @@ type attempt struct {
 	unseen *log.Shrink // pictures that no reply has seen are left out; nil: they aren't
 	unsure bool        // that is a guess
 	tried  bool        // the guess was wrong
+
+	found connect.Found // what the server has named so far
 }
 
 func newAttempt(o log.Options) attempt {
-	o.Refused = ""
-	return attempt{options: o, logged: o}
+	o = untold(o)
+	return attempt{options: o, logged: o, start: o}
+}
+
+// untold is without what was news when the options were written.
+func untold(o log.Options) log.Options {
+	o.Refused, o.Named = "", nil
+	return o
 }
 
 // leaveOut is simpler for a refusal, of a request with so many tokens. If that
@@ -43,8 +53,11 @@ func (a *attempt) leaveOut(records []log.Record, half *log.Shrink, failure *log.
 	if ErrorKind(failure.Kind) != KindRefused {
 		return false
 	}
+	if a.withoutNamed(failure) {
+		return true
+	}
 	if a.options.Window > 0 && tokens > a.options.Window {
-		thinking, effort := a.named(proven(records, half), failure)
+		thinking, effort := a.named(a.proven(records, half), failure)
 		image := a.says(failure, "image") && len(a.pictures(records, half)) > 0
 		if !thinking && !effort && !image {
 			failure.Kind = string(KindTooBig)
@@ -55,9 +68,10 @@ func (a *attempt) leaveOut(records []log.Record, half *log.Shrink, failure *log.
 }
 
 // less leaves one more field out after a failure, or says no if there is none
-// that the failure can be about. Only a field that the server never listed and
-// has not been proven to take is ever left out. That goes for the model's own
-// thinking in the chat too, which may be there when the field for it is gone.
+// that the failure can be about. Only a field that the server has not been proven
+// to take is ever left out, and one that it has listed only if it names it: the
+// effort, since a list may be right for another API. That goes for the model's
+// own thinking in the chat too, which may be there when the field for it is gone.
 //
 // A field that the failure names stays out. Any other is a guess: if the
 // server refuses the request without it too, it comes back. bytes is the size
@@ -66,10 +80,12 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 	thinking, effort := a.unproven(p)
 	namesThinking, namesEffort := a.named(p, failure)
 	named := namesThinking || namesEffort
+	effort = effort || namesEffort
+	ours := a.guessable(p)
 	switch {
 	case a.begun:
 		return false
-	case !thinking && !effort:
+	case !thinking && !effort && ours == nil:
 		a.goBack()
 		return false
 	case !named && a.guessed:
@@ -82,6 +98,10 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 	from := []*log.Options{&a.options}
 	if named && a.before != nil {
 		from = append(from, a.before)
+	}
+	if !named && ours != nil {
+		a.options.Without = slices.Concat(a.options.Without, ours)
+		return true
 	}
 	// If both are named, or none is, the effort is the last to go: the user
 	// picked it.
@@ -98,6 +118,9 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 	// A server that speaks of thinking when none is asked for may have meant
 	// the effort all along.
 	a.doubt = !a.options.Adaptive && (a.before != nil && a.before.Adaptive || a.says(failure, "thinking", "adaptive"))
+	if namesEffort {
+		a.noted(failure)
+	}
 	for _, o := range from {
 		o.Refused, o.Effort = o.Effort, ""
 	}
@@ -119,13 +142,14 @@ func (a *attempt) unproven(p view.Proof) (thinking, effort bool) {
 
 // named says which of those a failure speaks of.
 func (a *attempt) named(p view.Proof, failure *log.Error) (thinking, effort bool) {
-	thinking, effort = a.unproven(p)
-	return thinking && a.says(failure, "thinking", "adaptive"), effort && a.says(failure, "effort", "output_config")
+	thinking, _ = a.unproven(p)
+	effort = !a.begun && a.options.Effort != "" && !p.Effort
+	return thinking && a.says(failure, "thinking", "adaptive"), effort && a.says(failure, "effort", "output_config", "'reasoning'")
 }
 
 // proven is view.Proven for the chat as it was sent. half is what was taken out
 // of it, or nil. A halved chat has no thinking left in it.
-func proven(records []log.Record, half *log.Shrink) view.Proof {
+func (a *attempt) proven(records []log.Record, half *log.Shrink) view.Proof {
 	if half != nil {
 		records = with(records, *half)
 	}
@@ -165,7 +189,7 @@ var thinkingLevel = regexp.MustCompile(`thinking[ _-]?level`)
 // such a word in it, with or without what stands before its last slash.
 func (a *attempt) says(failure *log.Error, words ...string) bool {
 	model := strings.ToLower(a.options.Model)
-	said := strings.NewReplacer(model, " ", path.Base(model), " ").Replace(strings.ToLower(failure.Message))
+	said := strings.NewReplacer(model, " ", path.Base(model), " ").Replace(strings.ToLower(failure.Param + " " + failure.Message))
 	if a.options.Effort != "" { // else a level can only come from the field for thinking
 		said = thinkingLevel.ReplaceAllString(said, "effort")
 	}

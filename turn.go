@@ -112,7 +112,7 @@ func (s *Session) model() (Connection, log.Options, error) {
 // modelOf is model for any log. moved says that the options are not in it.
 func (h *Harness) modelOf(records []log.Record) (conn Connection, options log.Options, moved bool, err error) {
 	picked, _ := lastOptions(records)
-	conn, now, err := h.resolve(pickOf(records))
+	conn, now, err := h.resolve(pickOf(records), picked)
 	if err != nil || now.API == picked.API && now.URL == picked.URL {
 		return conn, picked, false, err
 	}
@@ -173,7 +173,7 @@ func (s *Session) send() {
 		why, noCalls = log.ForCompact, t.summary.noCalls
 		more = append(more, log.Input{Notes: []string{view.Note("compact", nil, joined(" ", compactText, t.summary.hint))}})
 	}
-	request, tokens, err := s.request(s.records, t.options, noCalls, more...)
+	request, tokens, err := s.request(s.records, t.conn, t.options, noCalls, more...)
 	if err != nil {
 		s.halt(log.EndFailed, logged(err))
 		return
@@ -182,9 +182,10 @@ func (s *Session) send() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.busy, t.request, t.cancel = true, 0, cancel
+	over := t.options.API
 	s.work(func() {
 		defer cancel()
-		reply, err := s.exchange(ctx, t, request, why)
+		reply, err := s.exchange(ctx, t, over, request, why)
 		s.report(t, func() { s.replied(reply, err) })
 	}, func(err error) {
 		if s.turn == t {
@@ -195,14 +196,15 @@ func (s *Session) send() {
 
 // request makes the next request of a chat, as if more were in its log too,
 // and estimates its size in tokens.
-func (s *Session) request(records []log.Record, o log.Options, noCalls bool, more ...log.Body) (api.Request, int64, error) {
+func (s *Session) request(records []log.Record, c Connection, o log.Options, noCalls bool, more ...log.Body) (api.Request, int64, error) {
 	records = with(records, more...)
 	chat, err := view.Build(records)
 	if err != nil {
 		return api.Request{}, 0, fmt.Errorf("the chat makes no request: %w", err)
 	}
 	return api.Request{
-		Chat: chat, Model: o.Model, Effort: o.Effort, Output: o.Output, Adaptive: o.Adaptive, NoCalls: noCalls,
+		Chat: chat, Model: o.Model, Effort: o.Effort, Adaptive: o.Adaptive, NoCalls: noCalls, Without: o.Without,
+		Window: o.Window, Output: o.Output, Typed: c.Limits[o.Model].Output > 0,
 		Image: func(i log.Image) ([]byte, error) { return os.ReadFile(filepath.Join(s.dir, i.File)) },
 	}, view.Tokens(records), nil
 }
@@ -219,8 +221,8 @@ func with(records []log.Record, more ...log.Body) []log.Record {
 // exchange builds a request, logs it, sends it and reads the reply. It has a
 // goroutine of its own, since the key store, the server and the host's
 // environment may all take their time.
-func (s *Session) exchange(ctx context.Context, t *turn, request api.Request, why string) (log.Reply, error) {
-	adapter, err := s.h.adapter(ctx, t.conn, s.id)
+func (s *Session) exchange(ctx context.Context, t *turn, over string, request api.Request, why string) (log.Reply, error) {
+	adapter, err := s.h.adapter(ctx, t.conn, over, s.id)
 	if err != nil {
 		return log.Reply{}, err
 	}

@@ -13,12 +13,20 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/afrase/deshi/internal/connect"
 )
 
 // Connection is a server and how to talk to it. It doesn't change.
 type Connection struct {
-	URL string // the base address
-	Key string // "" for none
+	URL       string // where the server is, as the user wrote it
+	Root      string // what stands between that and an API's paths, one of Roots
+	RootKnown bool   // the server has shown Root; if not, a 404 may be about it
+	Key       string // "" for none
+	KeyForm   connect.KeyForm
+	// Learned gets another KeyForm or Root that the server took instead. nil:
+	// nobody wants to know.
+	Learned func(connect.KeyForm, string)
 	// Session is the id of the chat that the requests are of; "" for none.
 	Session string
 	// Headers are added to each request. ${NAME} stands for a variable of
@@ -45,13 +53,27 @@ func NewClient() *http.Client {
 	}}
 }
 
+// version is how an address ends if the user wrote the version of the API too. One
+// further in front may be anything, as the version of a gateway.
+var version = regexp.MustCompile(`/v\d+[a-z0-9]*$`)
+
+// Roots gives what may stand between an address and an API's paths, the most
+// likely first. The two families of APIs are documented differently: for one the
+// address has the version in it, for the other it hasn't.
+func Roots(address string) []string {
+	if version.MatchString(strings.TrimRight(address, "/")) {
+		return []string{"", "/v1"}
+	}
+	return []string{"/v1", ""}
+}
+
 // address gives the full address of path, with query added.
 func (c *Connection) address(path string, query url.Values) (*url.URL, error) {
 	u, err := url.Parse(c.URL)
 	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
 		return nil, &Error{Kind: NotFound, Message: c.clean(fmt.Sprintf("%q is not the address of a server", c.URL))}
 	}
-	u = u.JoinPath(path)
+	u = u.JoinPath(c.Root, path)
 	if len(query) > 0 {
 		all := u.Query()
 		maps.Copy(all, query)
@@ -77,6 +99,17 @@ func (c *Connection) header(base http.Header) (http.Header, error) {
 	h.Set("User-Agent", "deshi")
 	// Compressed, a reply could sit in a buffer and look like silence.
 	h.Set("Accept-Encoding", "identity")
+	switch {
+	case c.Key == "":
+	case c.KeyForm == connect.KeyHeader:
+		h.Set("X-Api-Key", c.Key)
+	default:
+		h.Set("Authorization", "Bearer "+c.Key)
+	}
+	// Gateways that keep records group requests by it. Others pass over it.
+	if c.Session != "" {
+		h.Set("X-Session-Id", c.Session)
+	}
 	for _, name := range slices.Sorted(maps.Keys(c.Headers)) {
 		if c.leavesOut(c.Headers[name]) {
 			continue

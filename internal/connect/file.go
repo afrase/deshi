@@ -43,18 +43,23 @@ type entry struct {
 }
 
 type entryFields struct {
-	Name   string `json:"name"`
-	API    API    `json:"api"`
+	Name string `json:"name"`
+	// API is what older versions used for all models. Nobody was asked whether it
+	// is right, so it is only a hint. What the user says is in Speaks.
+	API    API    `json:"api,omitempty"`
+	Speaks API    `json:"speaks,omitempty"`
 	URL    string `json:"url,omitempty"`
 	KeyEnv string `json:"key_env,omitempty"`
 	// KeyFor is where the stored key may go. After an edit by hand it can
 	// be another place than URL, and then the key isn't used.
 	KeyFor    string                     `json:"key_for,omitempty"`
 	Headers   map[string]string          `json:"headers,omitempty"`
-	Extra     json.RawMessage            `json:"extra,omitempty"`
+	Extra     json.RawMessage            `json:"extra,omitempty"` // of older versions, for API
+	Extras    map[API]json.RawMessage    `json:"extras,omitempty"`
 	Reasoning string                     `json:"reasoning,omitempty"`
 	Silence   string                     `json:"silence,omitempty"` // as in 5m or 90s
 	Limits    map[string]json.RawMessage `json:"limits,omitempty"`
+	Models    map[string]json.RawMessage `json:"models,omitempty"`
 }
 
 // oldAddress is what a Messages connection without an address meant to older
@@ -72,22 +77,24 @@ func (f *file) find(name string) (int, error) {
 
 func (e *entry) connection() (Connection, error) {
 	c := Connection{
-		Name: e.Name, API: e.API, BaseURL: e.URL, KeyEnv: e.KeyEnv,
-		Headers: e.Headers, Extra: e.Extra, Reasoning: e.Reasoning,
+		Name: e.Name, API: e.Speaks, First: e.API, BaseURL: e.URL, KeyEnv: e.KeyEnv,
+		Headers: e.Headers, Extra: e.Extras, Reasoning: e.Reasoning,
 	}
 	err := e.err
+	if err == nil {
+		err = e.API.check()
+	}
+	if len(e.Extra) > 0 && e.Extras == nil {
+		c.Extra = map[API]json.RawMessage{e.API: e.Extra}
+	}
 	if err == nil && e.Silence != "" {
 		c.Silence, err = time.ParseDuration(e.Silence)
 	}
-	for id, raw := range e.Limits {
-		var l Limits
-		if err == nil {
-			err = json.Unmarshal(raw, &l)
-		}
-		if c.Limits == nil {
-			c.Limits = map[string]Limits{}
-		}
-		c.Limits[id] = l
+	if err == nil {
+		c.Limits, err = readEach[Limits](e.Limits)
+	}
+	if err == nil {
+		c.Models, err = readEach[Said](e.Models)
 	}
 	if err == nil {
 		err = c.check()
@@ -100,25 +107,56 @@ func (e *entry) connection() (Connection, error) {
 	return c, nil
 }
 
+func readEach[T any](raws map[string]json.RawMessage) (map[string]T, error) {
+	var all map[string]T
+	for id, raw := range raws {
+		var v T
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return nil, err
+		}
+		if all == nil {
+			all = map[string]T{}
+		}
+		all[id] = v
+	}
+	return all, nil
+}
+
+// writeEach keeps of old what this version doesn't know.
+func writeEach[T any](old map[string]json.RawMessage, all map[string]T) (map[string]json.RawMessage, error) {
+	var raws map[string]json.RawMessage
+	for id, v := range all {
+		raw, err := merge(old[id], v)
+		if err != nil {
+			return nil, err
+		}
+		if raws == nil {
+			raws = map[string]json.RawMessage{}
+		}
+		raws[id] = raw
+	}
+	return raws, nil
+}
+
 // set changes all but KeyFor, which says what is stored and not what the
-// user wants.
+// user wants, and API, which another server need not have.
 func (e *entry) set(c Connection) error {
 	fields := entryFields{
-		Name: c.Name, API: c.API, URL: c.BaseURL, KeyEnv: c.KeyEnv, KeyFor: e.KeyFor,
-		Headers: c.Headers, Extra: c.Extra, Reasoning: c.Reasoning,
+		Name: c.Name, API: e.API, Speaks: c.API, URL: c.BaseURL, KeyEnv: c.KeyEnv, KeyFor: e.KeyFor,
+		Headers: c.Headers, Extras: c.Extra, Reasoning: c.Reasoning,
+	}
+	if e.URL != "" && !sameOrigin(Connection{BaseURL: e.URL}, c) {
+		fields.API = ""
+	}
+	var err error
+	if fields.Limits, err = writeEach(e.Limits, c.Limits); err != nil {
+		return err
+	}
+	if fields.Models, err = writeEach(e.Models, c.Models); err != nil {
+		return err
 	}
 	if c.Silence > 0 {
 		fields.Silence = c.Silence.String()
-	}
-	for id, l := range c.Limits {
-		raw, err := merge(e.Limits[id], l)
-		if err != nil {
-			return err
-		}
-		if fields.Limits == nil {
-			fields.Limits = map[string]json.RawMessage{}
-		}
-		fields.Limits[id] = raw
 	}
 	raw, err := merge(e.raw, fields)
 	if err != nil {

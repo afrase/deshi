@@ -214,14 +214,14 @@ func (s *Session) summed(reply log.Reply) {
 // server took it.
 func (s *Session) keepTrial() error {
 	t := s.turn
-	options, logged, shown, changed := t.options, t.logged, t.shown(), t.changed()
+	options, was, changed := t.options, t.attempt, t.changed()
 	shrinks, halved := t.leftOut(t.trial), t.trial != nil
 	t.trial, t.attempt = nil, newAttempt(options)
 	if changed {
 		// Before the record, as who reads that may ask at once what the model
 		// takes now.
 		if !halved { // else that may be why the server took it
-			s.h.refused.learn(logged, shown)
+			s.h.learn(t.conn, was)
 		}
 		if err := s.add(options); err != nil {
 			return err
@@ -230,10 +230,9 @@ func (s *Session) keepTrial() error {
 	for _, body := range shrinks {
 		if shrink, ok := body.(log.Shrink); ok {
 			shrink.After = t.bytes
-			body = shrink
-		}
-		if err := s.add(body); err != nil {
-			return err
+			if err := s.add(shrink); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

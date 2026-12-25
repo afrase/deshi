@@ -104,7 +104,7 @@ func TestNothingIsSentWithoutWhatItNeeds(t *testing.T) {
 		t.Errorf("%d requests were sent", n)
 	}
 	for _, url := range []string{"", "oven", "ftp://oven.example", "http://", "http://oven.example:x"} {
-		if e := failed(t, connect(t, url)); e.Kind != NotFound || !strings.Contains(e.Message, "is not the address of a server") {
+		if e := failed(t, reach(t, url)); e.Kind != NotFound || !strings.Contains(e.Message, "is not the address of a server") {
 			t.Errorf("%q: %+v", url, e)
 		}
 	}
@@ -152,14 +152,14 @@ func TestNoConnection(t *testing.T) {
 	if err := l.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if e := failed(t, connect(t, "http://"+l.Addr().String())); e.Kind != Unreachable || !strings.Contains(e.Message, "refused") {
+	if e := failed(t, reach(t, "http://"+l.Addr().String())); e.Kind != Unreachable || !strings.Contains(e.Message, "refused") {
 		t.Errorf("a closed port: %+v", e)
 	}
 	secure := httptest.NewUnstartedServer(answer{status: 200})
 	secure.Config.ErrorLog = quiet()
 	secure.StartTLS()
 	defer secure.Close()
-	if e := failed(t, connect(t, secure.URL)); e.Kind != Certificate {
+	if e := failed(t, reach(t, secure.URL)); e.Kind != Certificate {
 		t.Errorf("a certificate nobody knows: %+v", e)
 	}
 	dropped := serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))

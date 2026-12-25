@@ -12,7 +12,7 @@ import (
 
 // Stream sends a body and reads the reply.
 func (a *Adapter) Stream(ctx context.Context, body []byte, on func(api.Delta)) (log.Reply, error) {
-	events, err := a.conn.Post(ctx, "/v1/messages", a.header(), body)
+	events, err := a.conn.Post(ctx, "/messages", api.MessagesHeader(), body)
 	if err != nil {
 		return log.Reply{}, err
 	}

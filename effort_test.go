@@ -58,17 +58,53 @@ func TestAnEffortIsRefused(t *testing.T) {
 	}
 }
 
-// What the server has listed is not doubted, whatever it refuses.
-func TestAnEffortThatIsListedStays(t *testing.T) {
-	refusal := fake.HTTPError{Status: 400, Body: `{"error":{"message":"output_config.effort: no"}}`}
-	b := newBakery(t, nil, refusal)
+// What the server has listed is not doubted unless it is refused by name. A list
+// can be wrong, or right for another API.
+func TestAnEffortThatIsListed(t *testing.T) {
+	refusal := func(words string) fake.Step {
+		return fake.HTTPError{Status: 400, Body: `{"error":{"message":"` + words + `"}}`}
+	}
+	b := newBakery(t, nil, refusal("no"), refusal("output_config.effort: no"), fake.Reply{fake.Text("Baked.")})
 	c := b.create()
 	c.say("Bake")
 	if end := c.ends(1); end.Error == nil || end.Error.Kind != KindRefused {
 		t.Errorf("it ended as %+v", end)
 	}
-	if got := b.efforts(); got != "high" {
+	c.say("Bake")
+	if end := c.ends(2); end.How != "done" {
+		t.Errorf("it ended as %+v, %v", end, end.Error)
+	}
+	if got := b.efforts(); got != "high|high|-" {
 		t.Errorf("the requests had %q", got)
+	}
+	models, err := b.Models("work")
+	b.must(err)
+	if i := slices.IndexFunc(models, func(m Model) bool { return m.ID == "baker-1" }); !slices.Equal(models[i].Efforts, []string{"low"}) {
+		t.Errorf("then it is %+v", models[i])
+	}
+}
+
+// A server that names its levels in a refusal has told them, and they are known
+// from then on.
+func TestARefusalNamesTheEfforts(t *testing.T) {
+	refusal := `{"error":{"message":"output_config.effort: Input should be 'low', 'mid' or 'high'","type":"invalid_request_error"}}`
+	b := newBakery(t, nil, fake.Reply{fake.Text("Baked.")})
+	b.silent(fake.Model{Adaptive: true, Refuses: fake.HTTPError{Status: 400, Body: refusal}})
+	c := b.createSilent("max")
+	c.say("Bake")
+	c.ends(1)
+	want := []string{"low", "mid", "high"}
+	if m := b.loaf(); !slices.Equal(m.Efforts, want) || m.EffortsFrom != FromRefusal {
+		t.Errorf("then it is %+v", m)
+	}
+	var named []string
+	for _, e := range c.closeAndCompare() {
+		if o, ok := e.Body.(OptionsChanged); ok && o.Refused == "max" {
+			named = o.Named
+		}
+	}
+	if !slices.Equal(named, want) {
+		t.Errorf("the chat says that these were named: %q", named)
 	}
 }
 
@@ -257,7 +293,11 @@ func TestARefusedEffortIsKnownFirst(t *testing.T) {
 		t.Errorf("it ended as %+v, %v", end, end.Error)
 	}
 	b.must(os.Chmod(file, 0o600))
-	if m := b.loaf(); slices.Contains(m.Efforts, "max") {
-		t.Errorf("then it is %+v", m)
+	conn, err := b.connections.Get("work")
+	b.must(err)
+	l, err := b.connections.Listing(conn)
+	b.must(err)
+	if found := l.Found["loaf"][APIMessages]; !slices.Equal(found.Refused, []string{"max"}) {
+		t.Errorf("then it knows %+v", found)
 	}
 }

@@ -26,9 +26,6 @@ func addConnection(ctx context.Context, args []string, std streams) error {
 	} else {
 		return wrong("the connection needs a name, right after add")
 	}
-	if *api == "" {
-		return wrong("--api says how the server is spoken to: --api messages")
-	}
 	if *address == "" {
 		return wrong("--url says where the server is")
 	}
@@ -75,7 +72,7 @@ func addConnection(ctx context.Context, args []string, std streams) error {
 	if len(models) != 1 {
 		count = fmt.Sprintf("%d models", len(models))
 	}
-	say(std.out, fmt.Sprintf("%s%s, %s: works, %s.", word, c.Name, c.Address(), count))
+	say(std.out, fmt.Sprintf("%s%s, %s: %s listed.", word, c.Name, c.Address(), count))
 	return nil
 }
 

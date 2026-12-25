@@ -20,7 +20,7 @@ import (
 // reasoning goes with them, and if that was wrong they come back. Only a
 // failure that names a field and no image leaves them in.
 func (a *attempt) simpler(records []log.Record, half *log.Shrink, failure *log.Error, bytes int64) bool {
-	p := proven(records, half)
+	p := a.proven(records, half)
 	return a.withoutPictures(a.pictures(records, half), p, failure, bytes) || a.less(p, failure, bytes)
 }
 

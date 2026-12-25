@@ -9,16 +9,37 @@ import (
 	"strconv"
 )
 
-// listMessagesModels answers GET /v1/models, a page at a time.
-func (s *Server) listMessagesModels(w http.ResponseWriter, r *http.Request, number int) {
+// listModels answers GET /v1/models as a client of OpenAI's APIs asks for it. It
+// has little more than the ids. Where a model may be asked is said as LiteLLM's
+// proxy does it.
+func (s *Server) listModels(w http.ResponseWriter) {
 	s.mu.Lock()
 	models := s.models
 	s.mu.Unlock()
-	if err := checkMessagesHeader(r.Header); err != nil {
-		s.violation(number, err.Error())
-		writeProblem(w, err)
+	if models == nil {
+		writeProblem(w, &problem{http.StatusNotFound, "not_found_error", "Not found", ""})
 		return
 	}
+	data := []object{}
+	for _, m := range models {
+		entry := object{"id": m.ID, "object": "model", "created": 1, "owned_by": "bakery"}
+		if m.APIs != nil && !m.Silent {
+			var paths []string
+			for _, api := range m.APIs {
+				paths = append(paths, "/v1/"+api)
+			}
+			entry["supported_endpoints"] = paths
+		}
+		data = append(data, entry)
+	}
+	writeJSON(w, http.StatusOK, object{"object": "list", "data": data})
+}
+
+// listMessagesModels answers it in the form of Anthropic's API, a page at a time.
+func (s *Server) listMessagesModels(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	models := s.models
+	s.mu.Unlock()
 	if models == nil {
 		writeProblem(w, &problem{http.StatusNotFound, "not_found_error", "Not found", ""})
 		return
@@ -75,15 +96,10 @@ func messagesModel(m Model) object {
 }
 
 // modelInfo answers GET for one of the forms of Info.
-func (s *Server) modelInfo(w http.ResponseWriter, r *http.Request, number int, form Info) {
+func (s *Server) modelInfo(w http.ResponseWriter, r *http.Request, form Info) {
 	s.mu.Lock()
 	models, forms := s.models, s.info
 	s.mu.Unlock()
-	if err := checkMessagesHeader(r.Header); err != nil {
-		s.violation(number, err.Error())
-		writeProblem(w, err)
-		return
-	}
 	if !slices.Contains(forms, form) {
 		http.NotFound(w, r)
 		return

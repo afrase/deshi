@@ -19,11 +19,12 @@ import (
 
 const usage = `deshi is a small coding agent. It has one tool, a shell.
 
-  deshi connect add NAME --url URL --api messages [--key-env VARIABLE]
+  deshi connect add NAME --url URL [--api messages] [--key-env VARIABLE]
       Adds a connection to a server, or changes the one of that name. It asks
       for the key without showing it and keeps it in the system's key store;
       with --key-env it takes the key from that variable each time instead.
-      Then it asks the server for its models.
+      Then it asks the server for its models. Which API each of them is asked
+      over is found out by itself; --api names the one for all of them.
 
   deshi -p PROMPT --model CONNECTION/MODEL [--effort EFFORT] [--folder DIR]
         [--resume ID] [--json]

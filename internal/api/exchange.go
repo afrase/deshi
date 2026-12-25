@@ -13,9 +13,12 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/afrase/deshi/internal/connect"
 )
 
 const (
@@ -217,6 +220,15 @@ func (c *Connection) Post(ctx context.Context, path string, header http.Header, 
 	header = header.Clone()
 	header.Set("Content-Type", "application/json")
 	x, err := c.send(ctx, http.MethodPost, path, nil, header, body)
+	if other := c.otherWay(err); other != nil {
+		again, failed := other.send(ctx, http.MethodPost, path, nil, header, body)
+		if e, ok := errors.AsType[*Error](failed); !ok || e.Kind != KeyRefused && e.Kind != NotFound && !aboutKey.MatchString(e.Message) {
+			x, err = again, failed // it is the answer, or it got further
+		}
+		if failed == nil && c.Learned != nil {
+			c.Learned(other.KeyForm, other.Root)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -227,6 +239,41 @@ func (c *Connection) Post(ctx context.Context, path string, header http.Header, 
 		return nil, x.refusal()
 	}
 	return &Events{x, bufio.NewReader(x.body)}, nil
+}
+
+// aboutKey is how a server says with a 400 that it finds no key where it looks for
+// one.
+var aboutKey = regexp.MustCompile(`(?i)authoriz|authentic|api[ _-]?key`)
+
+// otherWay gives the connection as it is to be tried after an error, or nil. A
+// key can go in one of two headers, and the list of models may not have needed
+// any. If there was no list, nobody has said where the paths begin either.
+func (c *Connection) otherWay(err error) *Connection {
+	other := *c
+	switch {
+	case kind(err) == KeyRefused && c.Key != "":
+		other.KeyForm = connect.KeyHeader
+		if c.KeyForm == connect.KeyHeader {
+			other.KeyForm = connect.KeyBearer
+		}
+	case kind(err) == NotFound && !c.RootKnown:
+		for _, root := range Roots(c.URL) {
+			if root != c.Root {
+				other.Root = root
+			}
+		}
+	default:
+		return nil
+	}
+	return &other
+}
+
+// kind gives the Kind of an *Error, "" for all else.
+func kind(err error) Kind {
+	if e, ok := errors.AsType[*Error](err); ok {
+		return e.Kind
+	}
+	return ""
 }
 
 // Next gives the data of the next event. Any end is an error: a reply says

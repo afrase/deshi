@@ -96,11 +96,17 @@ type conversation struct {
 }
 
 func checkMessagesHeader(header http.Header) error {
-	if header.Get("X-Api-Key") == "" && header.Get("Authorization") == "" {
-		return &problem{http.StatusUnauthorized, "authentication_error", "x-api-key header is required", ""}
-	}
 	if header.Get("Anthropic-Version") == "" {
 		return invalid("anthropic-version: header is required")
+	}
+	return nil
+}
+
+// checkKey checks that there is a key, in the one header that has it if the
+// server says which.
+func checkKey(header http.Header, name string) error {
+	if name == "" && header.Get("X-Api-Key") == "" && header.Get("Authorization") == "" || name != "" && header.Get(name) == "" {
+		return &problem{http.StatusUnauthorized, "authentication_error", "a key is required", ""}
 	}
 	return nil
 }

@@ -114,7 +114,7 @@ func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Sessio
 	}
 	var picked log.Options
 	if o != (Options{}) {
-		if _, picked, err = h.resolve(o); err != nil {
+		if _, picked, err = h.resolve(o, log.Options{}); err != nil {
 			return nil, err
 		}
 	}

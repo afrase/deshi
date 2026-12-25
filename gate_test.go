@@ -337,7 +337,7 @@ func TestWhatIsLearned(t *testing.T) {
 			chat := b.createSilent("max")
 			chat.say("Bake")
 			chat.ends(1)
-			if m := b.loaf(); (m.Adaptive == nil) != c.thinks || slices.Contains(m.Efforts, "max") {
+			if m := b.loaf(); (m.Adaptive == nil) != c.thinks || m.Efforts != nil {
 				t.Errorf("it learned %+v", m)
 			}
 			other := b.createSilent("")

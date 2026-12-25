@@ -162,10 +162,10 @@ func TestAFailedWriteEndsTheTurn(t *testing.T) {
 // The key goes to the server and nowhere else, also when the server gives it
 // back.
 func TestTheKeyIsNowhere(t *testing.T) {
+	no := fake.HTTPError{Status: 401, Body: `{"error":{"type":"authentication_error","message":"The key ` + secret + ` is not known"}}`}
 	b := newBakery(
 		t, nil,
-		fake.Reply{fake.Command{Command: "env"}},
-		fake.HTTPError{Status: 401, Body: `{"error":{"type":"authentication_error","message":"The key ` + secret + ` is not known"}}`},
+		fake.Reply{fake.Command{Command: "env"}}, no, no,
 	)
 	c := b.create()
 	c.say("Bake")
@@ -173,8 +173,10 @@ func TestTheKeyIsNowhere(t *testing.T) {
 	if end.Error == nil || end.Error.Kind != KindKeyRefused || !strings.Contains(end.Error.Message, "is not known") {
 		t.Errorf("it ended as %+v, %v", end, end.Error)
 	}
-	if b.posts()[0].Header.Get("X-Api-Key") != secret {
-		t.Error("the server didn't get the key")
+	for i, want := range []string{"X-Api-Key", "X-Api-Key", "Authorization"} { // the last after the refusal
+		if got := b.posts()[i].Header.Get(want); !strings.HasSuffix(got, secret) {
+			t.Errorf("request %d has %q as %s", i+1, got, want)
+		}
 	}
 	if got := script(c.closeAndCompare()) + b.diary.String(); strings.Contains(got, secret) {
 		t.Errorf("the key is in\n%s", got)

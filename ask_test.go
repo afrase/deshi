@@ -38,7 +38,7 @@ func TestAsk(t *testing.T) {
 		"it is too large":         {[]fake.Step{large, overloaded, works, message}, "Bake rye", "", 4, true},
 		"it is always too large":  {[]fake.Step{large, large}, "", KindTooBig, 2, false},
 		"there is no money":       {[]fake.Step{money, money}, "", KindRefused, 2, false},
-		"the key was taken away ": {[]fake.Step{fake.HTTPError{Status: 401, Body: "no"}}, "", KindKeyRefused, 1, false},
+		"the key was taken away ": {[]fake.Step{fake.HTTPError{Status: 401, Body: "no"}, fake.HTTPError{Status: 401, Body: "no"}}, "", KindKeyRefused, 2, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil)

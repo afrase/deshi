@@ -7,18 +7,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
+	"slices"
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
 )
 
-const (
-	version = "2026-10-21"
-	// The API needs a limit. This one is for a model nothing is known of.
-	defaultOutput = 32_000
-)
+// Optional has the fields that Build adds by itself, beside thinking.
+var Optional = []api.Optional{{Name: "cache_control", Words: []string{"cache_control"}}}
+
+// firstOutput is what is asked for if nobody has said how long a reply may be:
+// the API needs a number. It says nothing of any model.
+const firstOutput = 32_000
 
 // Adapter is the api.Adapter for this API.
 type Adapter struct{ conn api.Connection }
@@ -26,26 +27,13 @@ type Adapter struct{ conn api.Connection }
 // New makes an adapter.
 func New(conn api.Connection) *Adapter { return &Adapter{conn} }
 
-func (a *Adapter) header() http.Header {
-	h := http.Header{}
-	h.Set("Anthropic-Version", version)
-	if a.conn.Key != "" {
-		h.Set("X-Api-Key", a.conn.Key)
-	}
-	// Gateways that keep records group requests by it. Others pass over it.
-	if a.conn.Session != "" {
-		h.Set("X-Session-Id", a.conn.Session)
-	}
-	return h
-}
-
 // The order of the fields is the order they are sent in.
 
 type body struct {
 	Model        string        `json:"model"`
 	MaxTokens    int64         `json:"max_tokens"`
 	Stream       bool          `json:"stream"`
-	CacheControl option        `json:"cache_control"`
+	CacheControl *option       `json:"cache_control,omitempty"`
 	Thinking     *option       `json:"thinking,omitempty"`
 	OutputConfig *outputConfig `json:"output_config,omitempty"`
 	System       string        `json:"system,omitempty"`
@@ -105,9 +93,11 @@ type resultBlock struct {
 // Build makes the body of a request.
 func (a *Adapter) Build(r api.Request) ([]byte, error) {
 	b := body{
-		Model: r.Model, MaxTokens: cmp.Or(r.Output, defaultOutput), Stream: true,
-		CacheControl: option{Type: "ephemeral"}, // marks the last block, whichever that is
-		System:       r.Chat.System, Tools: r.Chat.Tools,
+		Model: r.Model, MaxTokens: cmp.Or(r.Output, min(r.Window/4, firstOutput), firstOutput), Stream: true,
+		System: r.Chat.System, Tools: r.Chat.Tools,
+	}
+	if !slices.Contains(r.Without, "cache_control") {
+		b.CacheControl = &option{Type: "ephemeral"} // marks the last block, whichever that is
 	}
 	// Not always: some models refuse it, and the newest ones think without
 	// being asked.

@@ -28,10 +28,10 @@ func serve(t *testing.T, h http.Handler) *Connection {
 	t.Helper()
 	web := httptest.NewServer(h)
 	t.Cleanup(web.Close)
-	return connect(t, web.URL)
+	return reach(t, web.URL)
 }
 
-func connect(t *testing.T, url string) *Connection {
+func reach(t *testing.T, url string) *Connection {
 	t.Helper()
 	client := NewClient()
 	t.Cleanup(client.CloseIdleConnections)

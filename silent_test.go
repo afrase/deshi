@@ -1,6 +1,7 @@
 package deshi
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"reflect"
@@ -78,7 +79,7 @@ func TestASilentModel(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil, fake.Reply{fake.Thinking("Hm"), fake.Text("Baked.")}, fake.Reply{fake.Text("Again.")}, fake.Reply{fake.Text("Sliced.")})
 			b.silent(c.model)
-			if m := b.loaf(); m.Adaptive != nil || m.Listed || !slices.Equal(m.Efforts, all.Efforts) {
+			if m := b.loaf(); m.Adaptive != nil || m.Efforts != nil || m.EffortsFrom != FromNobody {
 				t.Errorf("before all it is %+v", m)
 			}
 			chat := b.createSilent("max")
@@ -95,7 +96,7 @@ func TestASilentModel(t *testing.T) {
 			chat.ends(2)
 			thinks := strings.Contains(last, "T") || c.doubt
 			m := b.loaf()
-			if (m.Adaptive == nil) != thinks || m.Adaptive != nil && *m.Adaptive || slices.Contains(m.Efforts, "max") != (c.refused == "") || len(m.Efforts) < 4 {
+			if (m.Adaptive == nil) != thinks || m.Adaptive != nil && *m.Adaptive || m.Efforts != nil {
 				t.Errorf("then it is %+v", m)
 			}
 			effort := "max"
@@ -117,7 +118,7 @@ func TestASilentModel(t *testing.T) {
 			if _, err := b.Refresh(t.Context(), "work"); err != nil {
 				t.Error(err)
 			}
-			if m := b.loaf(); m.Adaptive != nil || !slices.Equal(m.Efforts, all.Efforts) {
+			if m := b.loaf(); m.Adaptive != nil || m.Efforts != nil {
 				t.Errorf("after Refresh it is %+v", m)
 			}
 		})
@@ -138,7 +139,7 @@ func TestASilentModelKeepsItsFields(t *testing.T) {
 		"one 500":              {[]fake.Step{oh, fake.Reply{fake.Text("Baked.")}}, "TE|TE", ""},
 		"money":                {[]fake.Step{money, money, money}, "TE|E|-", KindRefused},
 		"no such model":        {slices.Repeat([]fake.Step{fake.HTTPError{Status: 404, Body: "who?"}}, 3), "TE|E|-", KindNotFound},
-		"the key":              {[]fake.Step{fake.HTTPError{Status: 401, Body: "thinking"}}, "TE", KindKeyRefused},
+		"the key":              {slices.Repeat([]fake.Step{fake.HTTPError{Status: 401, Body: "thinking"}}, 2), "TE|TE", KindKeyRefused},
 		"no more money":        {[]fake.Step{fake.HTTPError{Status: 402, Body: "effort"}}, "TE", KindNoMoney},
 		"overloaded":           {slices.Repeat([]fake.Step{overloaded}, 8), "TE|TE|TE|TE|TE|TE|TE|TE", KindOverloaded},
 		"it broke in a word":   {slices.Repeat([]fake.Step{fake.Reply{fake.Text("Ba"), fake.Break{}}}, 3), "TE|TE|TE", KindBroken},
@@ -164,7 +165,7 @@ func TestASilentModelKeepsItsFields(t *testing.T) {
 			if got := b.fields(); got != c.want {
 				t.Errorf("the requests had %q", got)
 			}
-			if m := b.loaf(); m.Adaptive != nil || !slices.Equal(m.Efforts, all.Efforts) {
+			if m := b.loaf(); m.Adaptive != nil || m.Efforts != nil {
 				t.Errorf("it learned %+v", m)
 			}
 			was, _ := lastOptions(before)
@@ -348,7 +349,7 @@ func TestTwoChatsWithASilentModel(t *testing.T) {
 	if n := len(b.posts()); n != 6 {
 		t.Errorf("%d requests were sent", n)
 	}
-	if m := b.loaf(); !slices.Equal(m.Efforts, []string{"low", "medium", "high", "xhigh"}) || *m.Adaptive {
+	if m := b.loaf(); m.Efforts != nil || *m.Adaptive {
 		t.Errorf("it learned %+v", m)
 	}
 }
@@ -370,20 +371,27 @@ func TestWhereThinkingIsNotTried(t *testing.T) {
 		"thinking is set":  {`{"thinking":{"type":"disabled"}}`, false},
 		"it is taken away": {`{"thinking":null}`, false},
 	} {
-		b.must(b.SaveConnection(Connection{Name: "shed", API: APIMessages, BaseURL: oven, Extra: []byte(c.extra)}))
-		_, o, err := b.resolve(Options{Connection: "shed", Model: "bun", Effort: "max"})
+		b.must(b.SaveConnection(Connection{Name: "shed", API: APIMessages, BaseURL: oven, Extra: extraOf(c.extra)}))
+		_, o, err := b.resolve(Options{Connection: "shed", Model: "bun", Effort: "max"}, log.Options{})
 		want := log.Options{Connection: "shed", API: "messages", URL: o.URL, Model: "bun", Effort: "max", Adaptive: c.want, Unsure: c.want}
 		if err != nil || !reflect.DeepEqual(o, want) {
 			t.Errorf("%s: got %+v, %v", name, o, err)
 		}
 	}
 	// What the list does say is what counts.
-	_, o, err := b.resolve(Options{Connection: "work", Model: "baker-1"})
+	_, o, err := b.resolve(Options{Connection: "work", Model: "baker-1"}, log.Options{})
 	if err != nil || !o.Adaptive || o.Unsure || !slices.Equal(o.Efforts, []string{"low", "high"}) {
 		t.Errorf("got %+v, %v", o, err)
 	}
 	models, err := b.Models("work")
-	if err != nil || !models[1].Listed || !*models[1].Adaptive {
+	if err != nil || models[1].EffortsFrom != FromServer || !*models[1].Adaptive {
 		t.Errorf("got %+v, %v", models, err)
 	}
+}
+
+func extraOf(raw string) map[API]json.RawMessage {
+	if raw == "" {
+		return nil
+	}
+	return map[API]json.RawMessage{APIMessages: json.RawMessage(raw)}
 }

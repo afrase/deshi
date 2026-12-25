@@ -82,6 +82,8 @@ type Options struct {
 	Unsure     bool     `json:"unsure,omitempty"`   // the server doesn't say whether the model takes Adaptive
 	Efforts    []string `json:"efforts,omitzero"`   // as the server lists them; nil: it doesn't
 	Refused    string   `json:"refused,omitempty"`  // the effort that the server didn't take, so that Effort is "" now
+	Named      []string `json:"named,omitempty"`    // those it named then
+	Without    []string `json:"without,omitempty"`  // fields that it doesn't take
 }
 
 // Turn begins a turn.

@@ -29,7 +29,18 @@ func shownModels(models []Model) string {
 	for _, m := range models {
 		adaptive, _ := json.Marshal(m.Adaptive)
 		efforts, _ := json.Marshal(m.Efforts)
-		all = append(all, fmt.Sprintf("%s %d/%d %s|%s", m.ID, m.Window, m.Output, adaptive, efforts))
+		line := fmt.Sprintf("%s %d/%d %s|%s", m.ID, m.Window, m.Output, adaptive, efforts)
+		var apis []string
+		for _, a := range m.APIs {
+			apis = append(apis, string(a))
+		}
+		if apis != nil {
+			line += " " + strings.Join(apis, ",")
+		}
+		if m.Other {
+			line += " other"
+		}
+		all = append(all, line)
 	}
 	return strings.Join(all, "\n")
 }
@@ -63,19 +74,25 @@ func TestComplete(t *testing.T) {
 		"only one of them does":    {deployments, nested(`"supports_reasoning":false`) + "," + nested(`"supports_reasoning":true`), "0/0 null|null"},
 		"no in words":              {deployments, nested(`"supports_reasoning":"false"`), "0/0 null|null"},
 		"a group doesn't reason":   {groups, flat(`"max_input_tokens":200000,"supports_reasoning":false`), "200000/0 false|[]"},
+		"efforts":                  {groups, flat(`"supported_reasoning_efforts":["low","max"],"supports_reasoning":true`), `0/0 null|["low","max"]`},
+		"no efforts":               {groups, flat(`"max_input_tokens":200000,"supported_reasoning_efforts":[]`), "200000/0 null|[]"},
+		"efforts of two":           {deployments, nested(`"supported_reasoning_efforts":["low","max"]`) + "," + nested(`"supported_reasoning_efforts":["low"]`), `0/0 null|["low"]`},
+		"efforts unknown":          {groups, flat(`"max_input_tokens":200000,"supported_reasoning_efforts":null`), "200000/0 null|null"},
+		"where it is asked":        {groups, flat(`"supported_endpoints":["/v1/chat/completions","/v1/responses"]`), "0/0 null|null responses,chat"},
+		"it makes pictures":        {groups, flat(`"mode":"image_generation"`), "0/0 null|null other"},
 		"a group nobody knows":     {groups, flat(`"max_input_tokens":null,"supports_reasoning":false`), "0/0 null|null"},
 	} {
 		models := []Model{{ID: "loaf"}}
 		var asked []string
-		gateway(&asked, map[string]string{c.path: `{"data":[` + c.entries + `]}`}).Complete(t.Context(), http.Header{}, models)
+		gateway(&asked, map[string]string{c.path: `{"data":[` + c.entries + `]}`}).complete(t.Context(), true, models)
 		if got := shownModels(models); got != "loaf "+c.want {
 			t.Errorf("%s: got %s", name, got)
 		}
 	}
 }
 
-// If the list has both limits they stand, and the second address is only asked
-// for a window that the first doesn't have. Whichever of the three a limit comes
+// If the list has both limits they stand, and an address is only asked for what is
+// still missing. Whichever of the three a limit comes
 // from, a reply leaves room for the chat.
 func TestCompleteOnlyAdds(t *testing.T) {
 	answers := map[string]string{
@@ -95,7 +112,7 @@ func TestCompleteOnlyAdds(t *testing.T) {
 	}{
 		{nil, "", ""},
 		{[]Model{said}, "loaf 200000/8000 true|[\"low\"]", ""},
-		{[]Model{said, {ID: "bun"}}, "loaf 200000/8000 true|[\"low\"]\nbun 100000/0 null|null", "/v1/model/info"},
+		{[]Model{said, {ID: "bun"}}, "loaf 200000/8000 true|[\"low\"]\nbun 100000/0 null|null", "/v1/model/info /model_group/info"},
 		{
 			[]Model{{ID: "loaf", Window: 200_000}, {ID: "bun"}, {ID: "rye"}},
 			"loaf 200000/4000 false|[]\nbun 100000/0 null|null\nrye 300000/0 null|null", "/v1/model/info /model_group/info",
@@ -106,7 +123,7 @@ func TestCompleteOnlyAdds(t *testing.T) {
 		},
 	} {
 		var asked []string
-		gateway(&asked, answers).Complete(t.Context(), http.Header{}, c.models)
+		gateway(&asked, answers).complete(t.Context(), true, c.models)
 		if got := shownModels(c.models); got != c.want {
 			t.Errorf("got\n%s\nwant\n%s", got, c.want)
 		}
@@ -122,7 +139,7 @@ func TestCompleteOfNothing(t *testing.T) {
 	for _, answer := range []string{"", "[]", `{"data":null}`, `{"data":{"model_name":"loaf"}}`, `{"data":[`, "<title>Sign in</title>", `{"data":[]}`} {
 		models := []Model{{ID: "loaf", Output: 8000}}
 		var asked []string
-		gateway(&asked, map[string]string{"/v1/model/info": answer, "/model_group/info": answer}).Complete(t.Context(), http.Header{}, models)
+		gateway(&asked, map[string]string{"/v1/model/info": answer, "/model_group/info": answer}).complete(t.Context(), true, models)
 		if got := shownModels(models); got != "loaf 0/8000 null|null" || len(asked) != 2 {
 			t.Errorf("%s: got %s after %q", answer, got, asked)
 		}
@@ -146,7 +163,7 @@ func TestCompleteEndsSoon(t *testing.T) {
 				return respond(body(r)), nil
 			})
 			began, models := time.Now(), []Model{{ID: "loaf"}}
-			c.Complete(t.Context(), http.Header{}, models)
+			c.complete(t.Context(), true, models)
 			if took := time.Since(began); took != infoWait || shownModels(models) != "loaf 0/0 null|null" {
 				t.Errorf("%s: %s after %s", name, shownModels(models), took)
 			}

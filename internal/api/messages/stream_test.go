@@ -12,6 +12,7 @@ import (
 
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/api"
+	store "github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/log"
 )
 
@@ -28,7 +29,7 @@ func connect(t *testing.T, s *fake.Server) *Adapter {
 			t.Errorf("violations: %q", v)
 		}
 	})
-	return New(api.Connection{URL: web.URL, Key: "warm-key", HTTP: client})
+	return New(api.Connection{URL: web.URL, Root: "/v1", Key: "warm-key", KeyForm: store.KeyHeader, HTTP: client})
 }
 
 // ask sends a request and checks that what came live is what the reply says.
@@ -87,7 +88,7 @@ func TestReply(t *testing.T) {
 		t.Errorf("usage %+v", reply.Usage)
 	}
 	got := s.Requests()[0]
-	if got.Path != "/v1/messages" || got.Header.Get("X-Api-Key") != "warm-key" || got.Header.Get("Anthropic-Version") != version {
+	if got.Path != "/v1/messages" || got.Header.Get("X-Api-Key") != "warm-key" || got.Header.Get("Anthropic-Version") != api.MessagesVersion {
 		t.Errorf("sent %s %v", got.Path, got.Header)
 	}
 }

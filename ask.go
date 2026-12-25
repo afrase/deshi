@@ -57,8 +57,8 @@ func (s *Session) whileOpen(ctx context.Context) (context.Context, func()) {
 
 // inquiry is what is asked, and of whom.
 type inquiry struct {
-	s       *Session
-	adapter api.Adapter
+	s    *Session
+	conn Connection
 	attempt
 
 	records []log.Record // the chat that it is about
@@ -82,14 +82,7 @@ func (s *Session) question(ctx context.Context, text string) (Answer, error) {
 	if moved {
 		records = with(records, options)
 	}
-	adapter, err := s.h.adapter(ctx, conn, s.id)
-	if err != nil {
-		return Answer{}, err
-	}
-	q := inquiry{
-		s: s, adapter: adapter, attempt: newAttempt(options),
-		records: records, text: log.Input{Text: text},
-	}
+	q := inquiry{s: s, conn: conn, attempt: newAttempt(options), records: records, text: log.Input{Text: text}}
 	for _, noCalls := range []bool{false, true} {
 		reply, err := q.send(ctx, noCalls)
 		if err != nil {
@@ -111,16 +104,20 @@ func (s *Session) question(ctx context.Context, text string) (Answer, error) {
 func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 	var tries api.Retry
 	for {
-		request, tokens, err := q.s.request(q.records, q.options, noCalls, append(q.leftOut(q.half), q.text)...)
+		request, tokens, err := q.s.request(q.records, q.conn, q.options, noCalls, append(q.leftOut(q.half), q.text)...)
 		if err != nil {
 			return log.Reply{}, err
 		}
-		body, err := q.adapter.Build(request)
+		adapter, err := q.s.h.adapter(ctx, q.conn, q.options.API, q.s.id)
+		if err != nil {
+			return log.Reply{}, err
+		}
+		body, err := adapter.Build(request)
 		if err != nil {
 			return log.Reply{}, err
 		}
 		began := time.Now()
-		reply, err := q.adapter.Stream(ctx, body, func(api.Delta) {})
+		reply, err := adapter.Stream(ctx, body, func(api.Delta) {})
 		q.usage.add(reply.Usage)
 		if err == nil {
 			q.before, q.unsure = nil, false // the server took it, so there is nothing to go back to

@@ -1,17 +1,73 @@
 package connect
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
-// savedModels is what a server answered when it was last asked, by
-// connection in models.json.
+// Listing is what is known of a server: what it said when it was last asked for
+// its models, and what it has named since.
+type Listing struct {
+	// Root is what stands between the address and the paths of the APIs, as
+	// "/v1" or "". nil: no list was there to show it.
+	Root   *string
+	Key    KeyForm // that the server took; "": not known
+	Models []Model
+	Found  map[string]map[API]Found // by model id
+}
+
+// KeyForm is the header in which a key is sent.
+type KeyForm string
+
+// The two forms.
+const (
+	KeyBearer KeyForm = "bearer"    // Authorization: Bearer KEY
+	KeyHeader KeyForm = "x-api-key" // X-Api-Key: KEY
+)
+
+// Found is what a server has said of a model in its refusals. It is only what
+// it named: a guess doesn't last.
+type Found struct {
+	No       bool     `json:"no,omitempty"`        // it doesn't take the model over this API
+	Efforts  []string `json:"efforts,omitempty"`   // that it takes
+	Refused  []string `json:"refused,omitempty"`   // efforts that it doesn't
+	NoEffort bool     `json:"no_effort,omitempty"` // it knows no field for an effort
+	Without  []string `json:"without,omitempty"`   // fields that it doesn't know
+}
+
+// Add takes in what a later refusal said.
+func (f Found) Add(more Found) Found {
+	if more.Efforts != nil {
+		f.Efforts = more.Efforts
+	}
+	f.No = f.No || more.No
+	f.Refused = union(f.Refused, more.Refused)
+	f.Without = union(f.Without, more.Without)
+	f.NoEffort = f.NoEffort || more.NoEffort
+	return f
+}
+
+func union(all, more []string) []string {
+	all = slices.Clone(all)
+	for _, s := range more {
+		if !slices.Contains(all, s) {
+			all = append(all, s)
+		}
+	}
+	return all
+}
+
+// savedModels is a Listing in models.json, where it stands by connection.
 type savedModels struct {
-	From   string       `json:"from"` // the API and the address that were asked
-	Models []savedModel `json:"models"`
+	From   string                   `json:"from"` // the address that was asked
+	Root   *string                  `json:"root,omitempty"`
+	Key    KeyForm                  `json:"key_as,omitempty"`
+	Models []savedModel             `json:"models"`
+	Found  map[string]map[API]Found `json:"found,omitempty"`
 }
 
 type savedModel struct {
@@ -19,77 +75,138 @@ type savedModel struct {
 	Name     string   `json:"name,omitempty"`
 	Window   int64    `json:"window,omitempty"`
 	Output   int64    `json:"output,omitempty"`
+	APIs     []API    `json:"apis,omitempty"`
 	Adaptive *bool    `json:"adaptive,omitempty"`
 	Efforts  []string `json:"efforts,omitzero"` // an empty list is an answer too
 }
 
-func (c Connection) asked() string { return string(c.API) + " " + c.Address() }
+// Listing gives what c's server said when it was last asked, and after its
+// models those the user typed. A limit the user typed wins over the server's. In
+// a window that the user typed the server's longest reply is no more than a
+// quarter of it.
+func (s *Store) Listing(c Connection) (Listing, error) {
+	saved, err := s.saved(c)
+	if err != nil {
+		return Listing{}, err
+	}
+	l := Listing{Root: saved.Root, Key: saved.Key, Found: saved.Found}
+	typed := maps.Clone(c.Limits)
+	for id := range c.Models {
+		if _, ok := typed[id]; !ok {
+			if typed == nil {
+				typed = map[string]Limits{}
+			}
+			typed[id] = Limits{}
+		}
+	}
+	for _, m := range saved.Models {
+		l.Models = append(l.Models, Model{
+			ID: m.ID, Name: m.Name, Limits: m.limits(typed[m.ID]), APIs: m.APIs, Adaptive: m.Adaptive, Efforts: m.Efforts,
+		})
+		delete(typed, m.ID)
+	}
+	for _, id := range slices.Sorted(maps.Keys(typed)) {
+		l.Models = append(l.Models, Model{ID: id, Limits: typed[id]})
+	}
+	return l, nil
+}
 
-// Models gives the models that c's server named when it was last asked, and
-// after them those the user typed. A limit the user typed wins over the
-// server's. In a window that the user typed the server's longest reply is no
-// more than a quarter of it.
-func (s *Store) Models(c Connection) ([]Model, error) {
+func (m savedModel) limits(typed Limits) Limits {
+	limits := Limits{Window: cmp.Or(typed.Window, m.Window), Output: m.Output}
+	if typed.Window > 0 {
+		// The server's longest reply was for its own window. In a smaller one it
+		// could leave no room for the chat.
+		limits.Output = min(m.Output, typed.Window/4)
+	}
+	limits.Output = cmp.Or(typed.Output, limits.Output)
+	return limits
+}
+
+// SaveListing keeps what c's server answered, in place of all that was known of
+// it.
+func (s *Store) SaveListing(c Connection, l Listing) error {
+	saved := savedModels{From: c.Address(), Root: l.Root, Key: l.Key, Models: []savedModel{}}
+	for _, m := range l.Models {
+		saved.Models = append(saved.Models, savedModel{
+			ID: m.ID, Name: m.Name, Window: m.Limits.Window, Output: m.Limits.Output,
+			APIs: m.APIs, Adaptive: m.Adaptive, Efforts: m.Efforts,
+		})
+	}
+	return s.locked(func() error { return s.save(c, saved) })
+}
+
+// Reached keeps how c's server wants to be asked, now that it has answered so.
+func (s *Store) Reached(c Connection, key KeyForm, root string) error {
+	return s.add(c, func(saved *savedModels) { saved.Key, saved.Root = key, &root })
+}
+
+// Learn adds what c's server said of a model in a refusal.
+func (s *Store) Learn(c Connection, model string, api API, found Found) error {
+	return s.add(c, func(saved *savedModels) {
+		if saved.Found == nil {
+			saved.Found = map[string]map[API]Found{}
+		}
+		if saved.Found[model] == nil {
+			saved.Found[model] = map[API]Found{}
+		}
+		saved.Found[model][api] = saved.Found[model][api].Add(found)
+	})
+}
+
+func (s *Store) add(c Connection, more func(*savedModels)) error {
+	return s.locked(func() error {
+		saved, err := s.saved(c)
+		if err != nil {
+			return err
+		}
+		if saved.From == "" {
+			saved.From, saved.Models = c.Address(), []savedModel{}
+		}
+		more(&saved)
+		return s.save(c, saved)
+	})
+}
+
+// saved gives what is kept for c, or nothing if that is of another address.
+func (s *Store) saved(c Connection) (savedModels, error) {
 	lists, err := s.readModels()
 	if err != nil {
-		return nil, err
+		return savedModels{}, err
 	}
 	var saved savedModels
 	if raw, ok := lists[c.Name]; ok {
 		if err := json.Unmarshal(raw, &saved); err != nil {
-			return nil, err
+			return savedModels{}, err
 		}
 	}
-	var models []Model
-	typed := maps.Clone(c.Limits)
-	if saved.From == c.asked() { // else it is another server's list
-		for _, m := range saved.Models {
-			// Older versions left a no out. The servers that said it have
-			// always listed efforts too.
-			if m.Adaptive == nil && m.Efforts != nil {
-				m.Adaptive = new(bool)
+	// Older versions had the API in front of the address, always the same one.
+	from, old := strings.CutPrefix(saved.From, string(Messages)+" ")
+	if from != c.Address() {
+		return savedModels{}, nil
+	}
+	if old {
+		saved.From = from
+		for i, m := range saved.Models {
+			if m.Adaptive == nil && m.Efforts != nil { // they left a no out, but only beside efforts
+				saved.Models[i].Adaptive = new(bool)
 			}
-			limits := Limits{Window: m.Window, Output: m.Output}
-			if l := typed[m.ID]; l.Window > 0 {
-				limits.Window = l.Window
-				// The server's longest reply was for its own window. In a smaller
-				// one it could leave no room for the chat.
-				limits.Output = min(limits.Output, l.Window/4)
-			}
-			if l := typed[m.ID]; l.Output > 0 {
-				limits.Output = l.Output
-			}
-			delete(typed, m.ID)
-			models = append(models, Model{ID: m.ID, Name: m.Name, Limits: limits, Adaptive: m.Adaptive, Efforts: m.Efforts})
 		}
 	}
-	for _, id := range slices.Sorted(maps.Keys(typed)) {
-		models = append(models, Model{ID: id, Limits: typed[id]})
-	}
-	return models, nil
+	return saved, nil
 }
 
-// SaveModels keeps what c's server answered, in place of the list before.
-func (s *Store) SaveModels(c Connection, models []Model) error {
-	saved := savedModels{From: c.asked(), Models: []savedModel{}}
-	for _, m := range models {
-		saved.Models = append(saved.Models, savedModel{
-			ID: m.ID, Name: m.Name, Window: m.Limits.Window, Output: m.Limits.Output,
-			Adaptive: m.Adaptive, Efforts: m.Efforts,
-		})
-	}
+// save is for a caller that has the lock.
+func (s *Store) save(c Connection, saved savedModels) error {
 	raw, err := marshal(saved)
 	if err != nil {
 		return err
 	}
-	return s.locked(func() error {
-		lists, err := s.readModels()
-		if err != nil {
-			return err
-		}
-		lists[c.Name] = raw
-		return s.writeModels(lists)
-	})
+	lists, err := s.readModels()
+	if err != nil {
+		return err
+	}
+	lists[c.Name] = raw
+	return s.writeModels(lists)
 }
 
 // dropModels is for a caller that has the lock.

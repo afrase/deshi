@@ -327,7 +327,7 @@ func TestNeedsItsHeaders(t *testing.T) {
 		status int
 		want   string
 	}{
-		{map[string]string{version: "2026-10-21"}, http.StatusUnauthorized, "x-api-key header is required"},
+		{map[string]string{version: "2026-10-21"}, http.StatusUnauthorized, "a key is required"},
 		{map[string]string{"X-Api-Key": "k"}, http.StatusBadRequest, "anthropic-version: header is required"},
 		{map[string]string{"X-Api-Key": "k", version: "2026-10-21"}, http.StatusOK, ""},
 		{map[string]string{"Authorization": "Bearer k", version: "2026-10-21"}, http.StatusOK, ""},

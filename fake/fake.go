@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -114,6 +115,9 @@ type Model struct {
 	Window, Output int64 // 0: not said
 	Adaptive       bool
 	Efforts        []string
+	// APIs are the ends of the paths that take the model, as "messages". Another
+	// answers 404. nil is all of them, and then the list says nothing of it.
+	APIs []string
 	// Silent leaves all but the id and the name out of the list. The model
 	// still takes only what the fields above say, but to send it more is no
 	// violation then: nobody could know.
@@ -149,6 +153,8 @@ type Server struct {
 	models     []Model
 	limits     Limits
 	session    string
+	keyHeader  string
+	root       string
 	info       []Info
 	requests   []Request
 	violations []string
@@ -156,7 +162,7 @@ type Server struct {
 }
 
 // New makes a server that answers one request with each step.
-func New(steps ...Step) *Server { return &Server{steps: steps} }
+func New(steps ...Step) *Server { return &Server{steps: steps, root: "/v1"} }
 
 // Add puts steps at the end of the script.
 func (s *Server) Add(steps ...Step) {
@@ -195,6 +201,30 @@ func (s *Server) SetSessionHeader(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.session = name
+}
+
+// at says whether a path ends as an API's does, behind that root. Anything may
+// stand in front.
+func at(path, root, end string) bool {
+	rest, ok := strings.CutSuffix(path, root+end)
+	return ok && (root != "" || !strings.HasSuffix(rest, "/v1"))
+}
+
+// SetKeyHeader names the only header in which the server takes a key. A request
+// that has it in another one is refused, which is no violation: nobody can know.
+func (s *Server) SetKeyHeader(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keyHeader = name
+}
+
+// SetRoot sets what stands in front of the paths of the APIs, "/v1" at first.
+// Where they would be with another root the server answers 404, which is no
+// violation either.
+func (s *Server) SetRoot(root string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.root = root
 }
 
 // Requests gives all requests so far, those that were refused too.
@@ -242,7 +272,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{r.URL.Path, r.Header.Clone(), body})
-	number, session := len(s.requests), s.session
+	number, session, keyHeader, root := len(s.requests), s.session, s.keyHeader, s.root
 	s.mu.Unlock()
 	w.Header().Set("Request-Id", fmt.Sprintf("req_%d", number))
 	if err := checkSession(r, session); err != nil {
@@ -251,15 +281,27 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch {
-	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/v1/models"):
-		s.listMessagesModels(w, r, number)
-	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/v1/messages"):
+	if err := checkKey(r.Header, keyHeader); err != nil {
+		if keyHeader == "" {
+			s.violation(number, err.Error())
+		}
+		writeProblem(w, err)
+		return
+	}
+
+	switch api := path.Base(r.URL.Path); {
+	case r.Method == http.MethodGet && at(r.URL.Path, root, "/models") && r.Header.Get("Anthropic-Version") == "":
+		s.listModels(w)
+	case r.Method == http.MethodGet && at(r.URL.Path, root, "/models"):
+		s.listMessagesModels(w, r)
+	case r.Method == http.MethodPost && at(r.URL.Path, root, "/messages"):
 		s.messages(w, r, number, body)
+	case api == "models" || api == "messages": // with another root
+		http.NotFound(w, r)
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, string(InfoGroups)):
-		s.modelInfo(w, r, number, InfoGroups)
+		s.modelInfo(w, r, InfoGroups)
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, string(InfoDeployments)):
-		s.modelInfo(w, r, number, InfoDeployments)
+		s.modelInfo(w, r, InfoDeployments)
 	default:
 		s.violation(number, r.Method+" "+r.URL.Path+": no such address")
 		http.NotFound(w, r)
