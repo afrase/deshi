@@ -220,6 +220,28 @@ func TestNoAPITakesTheModel(t *testing.T) {
 	}
 }
 
+// Each API is tried once in a turn, also if the server's words are those of a
+// refused request, which else would be sent again with less in it.
+func TestEachAPIIsTriedOnce(t *testing.T) {
+	no := fake.HTTPError{Status: 400, Body: `{"error":{"message":"Unknown model: loaf"}}`}
+	b := newBakery(t, nil, slices.Repeat([]fake.Step{no}, 20)...)
+	b.over("")
+	b.silent(all)
+	c := b.createSilent("max")
+	b.must(c.Send(t.Context(), Prompt{Text: "Bake", Images: []Image{{Type: "image/png", Data: []byte("a loaf")}}}))
+	want := "Unknown model: loaf (it was asked over responses, messages, chat, and the API can be chosen for the model or the connection)"
+	if end := c.ends(1); end.Error == nil || end.Error.Message != want {
+		t.Errorf("it ended as %+v, %v", end, end.Error)
+	}
+	if _, err := c.Ask(t.Context(), question); err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("the question ended with %v", err)
+	}
+	if got := b.asked(); got != "RMCRMC" {
+		t.Errorf("it was asked over %s", got)
+	}
+	c.closeAndCompare()
+}
+
 // What the user has chosen stays, also if the server doesn't take it.
 func TestTheUsersAPIStays(t *testing.T) {
 	for name, choose := range map[string]func(*Connection){

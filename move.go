@@ -19,9 +19,10 @@ import (
 
 // move changes an attempt to the next API after a failure that says that the
 // server doesn't take the model over this one. It says no if the failure is about
-// something else, if the user has chosen the API, or if none is left.
+// something else, if the user has chosen the API, or if none is left. Each is tried
+// once in a turn.
 func (h *Harness) move(c Connection, a *attempt, failure *log.Error) bool {
-	if !a.refusesAPI(failure) {
+	if a.nowhere || !a.refusesAPI(failure) {
 		return false
 	}
 	l, err := h.listing(c)
@@ -37,19 +38,42 @@ func (h *Harness) move(c Connection, a *attempt, failure *log.Error) bool {
 		a.first = &first
 	}
 	a.refusedBy = append(a.refusedBy, API(a.options.API))
+	mendable := a.namesAField(failure)
+	if mendable && a.mendable == nil {
+		a.mendable = &refused{*a, *failure}
+	}
 	for _, next := range apis {
-		if slices.Contains(a.refusedBy, next) {
+		// Without the field it may do here, so one that has refused the model in an
+		// earlier turn isn't asked again.
+		if slices.Contains(a.refusedBy, next) || mendable && l.Found[a.options.Model][next].No {
 			continue
 		}
 		pick := Options{Connection: a.logged.Connection, Model: a.logged.Model, Effort: a.logged.Effort}
 		start := h.optionsFor(c, l, pick, next)
 		moved := start
 		moved.Moved = fmt.Sprintf("%s: %s", a.refusedBy[0], errorOf(a.first))
-		*a = attempt{options: moved, logged: a.logged, start: start, refusedBy: a.refusedBy, first: a.first}
+		*a = attempt{options: moved, logged: a.logged, start: start, refusedBy: a.refusedBy, first: a.first, mendable: a.mendable}
 		return true
 	}
 	a.nowhere = true
 	return false
+}
+
+// toMend gives the failure that something may be left out for. That is the last one,
+// unless it means that no API takes the model. Then it is the first that named a
+// field too, and the attempt goes back to the API that it came from. nil says that
+// there is nothing to mend.
+func (a *attempt) toMend(failure *log.Error) *log.Error {
+	if !a.nowhere || !a.refusesAPI(failure) || a.namesAField(failure) {
+		return failure
+	}
+	if a.mendable == nil {
+		return nil
+	}
+	back, refusedBy := *a.mendable, a.refusedBy
+	*a = back.attempt
+	a.refusedBy, a.nowhere = refusedBy, true
+	return &back.failure
 }
 
 // moved gives the options with another API than the log has, for the chat to be

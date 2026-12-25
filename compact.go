@@ -147,11 +147,16 @@ func (s *Session) remedy(failure *log.Error) func() {
 	if t.unsure { // the pictures may come back
 		size = t.unseen.Before
 	}
-	if t.withoutReasoning(s.records, t.trial, failure, size) || s.h.move(t.conn, &t.attempt, failure) ||
-		t.shorter(t.conn, failure) || t.leaveOut(s.records, t.trial, failure, size, t.tokens) {
+	if t.withoutReasoning(s.records, t.trial, failure, size) || s.h.move(t.conn, &t.attempt, failure) {
 		return s.send
 	}
-	if !refused(failure) {
+	if failure = t.toMend(failure); failure == nil {
+		return nil
+	}
+	if t.shorter(t.conn, failure) || t.leaveOut(s.records, t.trial, failure, size, t.tokens) {
+		return s.send
+	}
+	if !isRefused(failure) {
 		return nil
 	}
 	t.full = t.full || ErrorKind(failure.Kind) == KindTooBig
@@ -173,9 +178,9 @@ func (s *Session) remedy(failure *log.Error) func() {
 	return func() { s.compacted(log.CompactPlain, log.Reply{}) }
 }
 
-// refused says whether the server refused what is in a request, so that a
+// isRefused says whether the server refused what is in a request, so that a
 // smaller one may do.
-func refused(failure *log.Error) bool {
+func isRefused(failure *log.Error) bool {
 	return ErrorKind(failure.Kind) == KindTooBig || ErrorKind(failure.Kind) == KindRefused
 }
 

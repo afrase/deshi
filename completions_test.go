@@ -74,6 +74,62 @@ func TestAnEffortBesideTools(t *testing.T) {
 	}
 }
 
+// The same if the chat is there already, and the others are asked first. A chat that
+// knows that they are no use asks none of them, nor does a question.
+func TestAnEffortBesideToolsLater(t *testing.T) {
+	no := fake.HTTPError{Status: 400, Body: `{"error":{"message":"Function tools with reasoning_effort are not supported for loaf in /v1/chat/completions. Please use /v1/responses instead."}}`}
+	yes := fake.Reply{fake.Text("Yes.")}
+	high := Options{Connection: "work", Model: "loaf", Effort: "high"}
+	for name, c := range map[string]struct {
+		listed []string // nil: a turn has shown it
+		want   string
+	}{
+		"the list named it":   {[]string{pathOf[APIChat]}, "C CRMC C CRMC high|high|high|-"},
+		"a turn has shown it": {nil, "RMC CC C CC high|-"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, yes, no, yes, yes, no, yes)
+			b.elsewhere(APIChat, nil)
+			if c.listed != nil {
+				b.server.SetModels(fake.Model{ID: "loaf", APIs: c.listed, Efforts: []string{"high"}})
+				_, err := b.Refresh(t.Context(), "work")
+				b.must(err)
+				b.edit(func(c *Connection) { c.Models = map[string]Said{"loaf": {Efforts: []string{"high"}}} })
+			}
+			chat := b.createSilent("")
+			var asked []string
+			since := func() {
+				all := strings.Join(asked, "")
+				asked = append(asked, strings.TrimPrefix(b.asked(), all))
+			}
+			chat.asks("Bake")
+			since()
+			b.must(chat.SetOptions(t.Context(), high))
+			chat.asks("Again")
+			since()
+			efforts := strings.Split(b.efforts(), "|")[len(asked[0]):]
+			chat.asks("Again")
+			since()
+			if m := b.loaf(); m.API != APIChat {
+				t.Errorf("then it is %+v", m)
+			}
+			if got := refusedEfforts(chat.closeAndCompare()); got != "high" {
+				t.Errorf("the chat says that these were refused: %q", got)
+			}
+			if c.listed != nil { // as if nobody had learned anything
+				_, err := b.Refresh(t.Context(), "work")
+				b.must(err)
+			}
+			_, err := b.createSilent("high").Ask(t.Context(), question)
+			b.must(err)
+			since()
+			if got := strings.Join(asked, " ") + " " + strings.Join(efforts, "|"); got != c.want {
+				t.Errorf("the requests were %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
 // What a server doesn't know of our own fields is left out from then on, however it
 // says so, and the reply still comes.
 func TestAServerLacksFieldsOfChatCompletions(t *testing.T) {

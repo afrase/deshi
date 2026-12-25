@@ -36,6 +36,13 @@ type attempt struct {
 	refusedBy []API      // the APIs over which the server doesn't take the model
 	first     *log.Error // what it said over the first of them
 	nowhere   bool       // there is no other left
+	mendable  *refused   // the first that named a field too; nil: none did
+}
+
+// refused is a request that the server refused, and its words.
+type refused struct {
+	attempt attempt
+	failure log.Error
 }
 
 func newAttempt(o log.Options) attempt {
