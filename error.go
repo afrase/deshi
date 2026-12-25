@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/keys"
 	"github.com/afrase/deshi/internal/log"
 )
 
@@ -19,6 +21,9 @@ var (
 	ErrPoint = errors.New("the chat can't go back to there")
 	// ErrClosed means that Close was called.
 	ErrClosed = errors.New("it is closed")
+	// ErrNotKept comes from SignIn when the user is signed in, but only until the
+	// program ends: the system has no key store, or that could not take it.
+	ErrNotKept = keys.ErrNotKept
 )
 
 // BusyError means that another program works in the chat, or has left a
@@ -46,6 +51,43 @@ func busy(err error) error {
 	}
 	return err
 }
+
+// SignInError says that an MCP server wants the user to sign in, and that it did
+// nothing before that. Harness.SignIn is for that.
+type SignInError struct {
+	Server string // its name
+	// Scopes are what the server wants to be allowed on top of what it is, in its
+	// own words. nil if nobody is signed in.
+	Scopes []string
+	// Said is what the server itself says of it, in one line without a key, or "".
+	Said string
+	// Keyed says that it may be about a key instead: the server doesn't mention a
+	// sign-in, and its entry has headers or a query, where people put one.
+	Keyed bool
+
+	cause error
+}
+
+func (e *SignInError) Error() string {
+	text := e.Server + " needs a sign-in"
+	switch {
+	case len(e.Scopes) > 0: // that says it all
+		return e.Server + " needs a new sign-in that allows " + strings.Join(e.Scopes, " ")
+	case e.Keyed:
+		text = e.Server + " did not take the key in its entry, or needs a sign-in"
+	}
+	return text + itSays(e.Said)
+}
+
+// itSays adds the words of a server, if they are more than the name of the status.
+func itSays(words string) string {
+	if words == "" || strings.EqualFold(words, http.StatusText(http.StatusUnauthorized)) {
+		return ""
+	}
+	return ". It says: " + words
+}
+
+func (e *SignInError) Unwrap() error { return e.cause }
 
 // stuckError names processes that could not be ended.
 func stuckError(pids []int) error {

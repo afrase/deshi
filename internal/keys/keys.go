@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -34,42 +35,70 @@ var (
 // Store is the system's store. It remembers the keys it has read, so the
 // system is asked for each one once. It may be used by many at a time.
 type Store struct {
-	service string            // what the items are kept under
-	turn    chan struct{}     // holds a token while a call runs
-	known   map[string][]byte // by account
+	service string        // what the items are kept under
+	turn    chan struct{} // holds a token while a call runs
+
+	mu    sync.Mutex        // for the two maps; only a caller whose turn it is changes them
+	known map[string][]byte // by account
+	// unkept has the accounts whose known key the system could not keep, and
+	// what it had at that time as far as is known, or nil for nothing.
+	unkept map[string][]byte
 }
 
 // New gives the store with this program's keys.
 func New() *Store { return open("deshi") }
 
 func open(service string) *Store {
-	return &Store{service: service, turn: make(chan struct{}, 1), known: map[string][]byte{}}
+	return &Store{service: service, turn: make(chan struct{}, 1), known: map[string][]byte{}, unkept: map[string][]byte{}}
 }
 
-// Get reads the key of an account, or gives ErrNotFound.
+// Get reads the key of an account, or gives ErrNotFound. For one that is known it
+// doesn't wait for its turn: the system may be asking the user for a password
+// meanwhile, over another account.
 func (s *Store) Get(ctx context.Context, account string) (key []byte, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if known := s.knows(account); known != nil {
+		return known, nil
+	}
 	err = s.call(ctx, func(ctx context.Context) error {
-		if s.known[account] == nil {
-			read, err := get(ctx, s.service, account)
-			if err != nil {
-				return err
-			}
-			s.known[account] = read
+		if key = s.knows(account); key != nil { // another was faster
+			return nil
 		}
-		key = bytes.Clone(s.known[account])
+		read, err := get(ctx, s.service, account)
+		if err != nil {
+			return err
+		}
+		s.know(account, read)
+		key = read
 		return nil
 	})
 	return key, err
 }
 
+// knows gives the key if it is known, else nil.
+func (s *Store) knows(account string) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return bytes.Clone(s.known[account])
+}
+
+// know is for a caller whose turn it is.
+func (s *Store) know(account string, key []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.known[account] = bytes.Clone(key)
+}
+
 // Set keeps a key for an account, in place of the one before.
 func (s *Store) Set(ctx context.Context, account string, key []byte) error {
 	return s.call(ctx, func(ctx context.Context) error {
-		delete(s.known, account)
+		s.drop(account)
 		if err := set(ctx, s.service, account, key); err != nil {
 			return err
 		}
-		s.known[account] = bytes.Clone(key)
+		s.know(account, key)
 		return nil
 	})
 }
@@ -77,12 +106,20 @@ func (s *Store) Set(ctx context.Context, account string, key []byte) error {
 // Delete removes the key of an account. That there is none is no error.
 func (s *Store) Delete(ctx context.Context, account string) error {
 	return s.call(ctx, func(ctx context.Context) error {
-		delete(s.known, account)
+		s.drop(account)
 		if err := remove(ctx, s.service, account); !errors.Is(err, ErrNotFound) {
 			return err
 		}
 		return nil
 	})
+}
+
+// drop is for a caller whose turn it is.
+func (s *Store) drop(account string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.known, account)
+	delete(s.unkept, account)
 }
 
 // call does one thing at a time with the system's store, so that ten chats

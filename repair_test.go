@@ -356,12 +356,54 @@ func TestCrashHelper(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if o, ok := e.Body.(Output); ok && o.Call == "c2" {
+		o, ok := e.Body.(Output)
+		if e.Body.event() == os.Getenv(crashEnv) || ok && "output "+o.Call == os.Getenv(crashEnv) {
 			_, _ = fmt.Fprintln(os.Stdout, "chat", s.Info().ID)
 			break
 		}
 	}
 	time.Sleep(time.Minute)
+}
+
+// tellKey adds the connection "oven", whose key other programs find in a
+// variable: they have a key store of their own.
+func (b *bakery) tellKey(variable string) {
+	b.t.Helper()
+	b.t.Setenv(variable, secret)
+	connections, err := b.Connections()
+	b.must(err)
+	oven := connections[0]
+	oven.Name, oven.KeyEnv = "oven", variable
+	b.must(b.SaveConnection(oven))
+	if _, err := b.Refresh(b.t.Context(), "oven"); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// crashes runs TestCrashHelper in a folder until an event has come: "output c2",
+// or "command". It gives its chat, what kills it, and its process.
+func (b *bakery) crashes(folder, until string) (id string, crash func(), pid int) {
+	b.t.Helper()
+	helper := exec.Command(os.Args[0], "-test.run=^TestCrashHelper$", "-test.v", "-test.timeout=60s")
+	helper.Dir = folder
+	helper.Env = append(os.Environ(), crashEnv+"="+until)
+	stdout, err := helper.StdoutPipe()
+	b.must(err)
+	b.must(helper.Start())
+	crash = func() {
+		_ = helper.Process.Kill()
+		_ = helper.Wait()
+	}
+	b.t.Cleanup(crash)
+	for lines := bufio.NewScanner(stdout); id == "" && lines.Scan(); {
+		if n, ok := strings.CutPrefix(lines.Text(), "chat "); ok {
+			id = n
+		}
+	}
+	if id == "" {
+		b.t.Fatal("the helper started nothing")
+	}
+	return id, crash, helper.Process.Pid
 }
 
 func TestAnotherProgramCrashes(t *testing.T) {
@@ -375,36 +417,8 @@ func TestAnotherProgramCrashes(t *testing.T) {
 		fake.Reply{fake.Command{Command: server}, fake.Command{Command: "touch never"}},
 		fake.Reply{fake.Text("Both are gone.")},
 	)
-	t.Setenv("OVEN_KEY", secret)
-	connections, err := b.Connections()
-	b.must(err)
-	oven := connections[0]
-	oven.Name, oven.KeyEnv = "oven", "OVEN_KEY"
-	b.must(b.SaveConnection(oven))
-	if _, err := b.Refresh(t.Context(), "oven"); err != nil {
-		t.Fatal(err)
-	}
-
-	helper := exec.Command(os.Args[0], "-test.run=^TestCrashHelper$", "-test.v", "-test.timeout=60s")
-	helper.Dir = folder
-	helper.Env = append(os.Environ(), crashEnv+"=1")
-	stdout, err := helper.StdoutPipe()
-	b.must(err)
-	b.must(helper.Start())
-	crash := func() {
-		_ = helper.Process.Kill()
-		_ = helper.Wait()
-	}
-	defer crash()
-	id := ""
-	for lines := bufio.NewScanner(stdout); id == "" && lines.Scan(); {
-		if n, ok := strings.CutPrefix(lines.Text(), "chat "); ok {
-			id = n
-		}
-	}
-	if id == "" {
-		t.Fatal("the helper started nothing")
-	}
+	b.tellKey("OVEN_KEY")
+	id, crash, helper := b.crashes(folder, "output c2")
 
 	s, err := b.Open(t.Context(), id)
 	b.must(err)
@@ -414,7 +428,7 @@ func TestAnotherProgramCrashes(t *testing.T) {
 		"a stopped command": s.StopCommand(t.Context(), "c1"),
 	} {
 		busy, ok := errors.AsType[*BusyError](err)
-		if !ok || busy.Program != "the bakery" || busy.PID != helper.Process.Pid || !strings.HasPrefix(busy.Command, "echo ready") {
+		if !ok || busy.Program != "the bakery" || busy.PID != helper || !strings.HasPrefix(busy.Command, "echo ready") {
 			t.Errorf("%s: got %+v, %v", name, busy, err)
 		}
 	}

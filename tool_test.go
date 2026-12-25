@@ -325,7 +325,7 @@ func TestACallThatIsCalledOffBeforeItBegins(t *testing.T) {
 		ctx, cancel := context.WithCancelCause(t.Context())
 		cancel(why)
 		c.do(func() { c.turn = stopped })
-		got := c.carryOut(ctx, cancel, stopped, "c1", &errand{server: served{server, "oven"}, tool: cleanTool, arguments: []byte(`{}`)})
+		got := c.carryOut(ctx, stopped, "c1", &errand{server: served{server, "oven"}, tool: cleanTool, arguments: []byte(`{}`)})
 		c.do(func() { c.turn = nil })
 		if got.Took = 0; !reflect.DeepEqual(got, want) {
 			t.Errorf("got %+v", got)

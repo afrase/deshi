@@ -14,15 +14,15 @@ import (
 type farOven struct {
 	*oven
 
+	clock clock
 	alive chan func() // gets the function for a sign of life
 }
 
-func (farOven) silence() time.Duration { return 5 * time.Minute }
-
-func (f farOven) callAlive(ctx context.Context, _ string, _ json.RawMessage, alive func()) (ToolResult, error) {
+func (f farOven) Call(ctx context.Context, _ string, _ json.RawMessage) (ToolResult, error) {
+	ctx, alive := f.clock.watch(ctx, 5*time.Minute)
 	f.alive <- alive
 	<-ctx.Done()
-	return ToolResult{Text: "Too late."}, ctx.Err()
+	return ToolResult{Text: "Too late."}, context.Cause(ctx)
 }
 
 // A server that falls silent is given up, and one that shows signs of life
@@ -39,7 +39,7 @@ func TestACallIsGivenUp(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil, fake.Reply{uses(`{"server":"oven","tool":"clean","arguments":{}}`), fake.Command{Command: "echo rye"}}, fake.Reply{fake.Text("Fine.")})
 			b.time.stop()
-			far := farOven{newOven(nil), make(chan func(), 1)}
+			far := farOven{newOven(nil), b.clock, make(chan func(), 1)}
 			chat := b.create()
 			chat.Serve(far)
 			chat.say("Clean it")

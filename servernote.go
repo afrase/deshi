@@ -23,15 +23,19 @@ const (
 const serversText = "For the tool mcp. An argument with ? may be left out, and one without a type is a string. " +
 	"Where only names stand, ask for a tool's explanation before its first use."
 
-// speak is ask for what goes on to the model. Before that it asks the servers
-// what they have, in the caller's own goroutine: a slow host holds up neither
-// the chat nor a Stop.
+// speak is ask for what goes on to the model. Before that it looks which servers
+// there are and asks the host's what they have, in the caller's own goroutine: a
+// slow host holds up neither the chat nor a Stop.
 func (s *Session) speak(ctx context.Context, f func() error) error {
 	var offers []offer
 	if has(s.first.Offered(), mcp) {
 		offers = []offer{}
 		open, cancel := s.whileOpen(ctx)
 		defer cancel()
+		s.look(open)
+		if open.Err() != nil {
+			return cmp.Or(ctx.Err(), ErrClosed)
+		}
 		for _, server := range s.serving() {
 			o, err := s.offerOf(open, server)
 			if open.Err() != nil {
@@ -49,17 +53,42 @@ func (s *Session) speak(ctx context.Context, f func() error) error {
 	})
 }
 
+// look sees which of the user's servers there are now. It returns early when ctx
+// is done. After a panic of the host those of the last time stay.
+func (s *Session) look(ctx context.Context) {
+	_, _ = away(ctx, s, func() (struct{}, error) {
+		s.user.look()
+		return struct{}{}, nil
+	})
+}
+
 // told says in the log's form which state of a server the model hears of.
-func (o offer) told() log.Server {
+func (o *offer) told() log.Server {
 	if !o.listed {
-		return log.Server{}
+		return log.Server{Entry: o.entry}
 	}
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "%q", o.about) // a hash takes everything
 	for _, t := range o.tools {
 		_, _ = fmt.Fprintf(h, "%q%q%q", t.Name, t.Description, t.Schema)
 	}
-	return log.Server{Tools: hex.EncodeToString(h.Sum(nil)[:4])}
+	return log.Server{Entry: o.entry, Tools: hex.EncodeToString(h.Sum(nil)[:4])}
+}
+
+// isNews says whether the model, which knows of a state of the server, has to
+// hear of this one. That a list can't be had just now is no news. Nor is a kept
+// one that differs: it may be that of a chat in another folder, where the server
+// has other tools.
+func (o *offer) isNews(before log.Server) bool {
+	now := o.told()
+	switch {
+	case now.Entry != before.Entry:
+		return true
+	case now.Tools == "" || now.Tools == before.Tools:
+		return false
+	default:
+		return !o.kept || before.Tools == ""
+	}
 }
 
 // news is due with what has changed at the servers since the model was told,
@@ -95,10 +124,8 @@ func serversNote(known map[string]log.Server, offers []offer, limit int) (note s
 	lines := map[string]string{}
 	var changed []offer
 	for _, o := range offers {
-		now := o.told()
-		before, was := known[o.name]
-		// That a list can't be had just now is no news of a server.
-		if !was || now.Tools != "" && now != before {
+		if before, was := known[o.name]; !was || o.isNews(before) {
+			now := o.told()
 			told[o.name] = &now
 			changed = append(changed, o)
 		}

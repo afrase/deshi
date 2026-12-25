@@ -17,7 +17,8 @@ import (
 	"github.com/afrase/deshi"
 )
 
-const usage = `deshi is a small coding agent. It has one tool, a shell.
+const usage = `deshi is a small coding agent. It works with a shell, and with the tools
+of the MCP servers that you give it.
 
   deshi connect add NAME --url URL [--key-env VARIABLE]
         [--api responses|messages|chat|auto]
@@ -39,6 +40,22 @@ const usage = `deshi is a small coding agent. It has one tool, a shell.
 
   deshi prompt
       Prints the text that a new chat begins with, to change it for --prompt.
+
+  deshi mcp list
+      Prints the MCP servers that a chat in the current folder can use: yours
+      in ~/.deshi/mcp.json, and those of the project in its .mcp.json. It
+      starts none of them.
+
+  deshi mcp check [NAME]
+      Starts them, or the one of that name, and prints for each how many tools
+      it has or what is wrong. Chats know the tools from then on.
+
+  deshi mcp login NAME
+      Signs you in to a server that wants it, in the browser. The browser has to
+      be on this machine. What comes of it is kept in the system's key store.
+
+  deshi mcp logout NAME
+      Forgets that, and tells the server.
 
   deshi -p PROMPT --model CONNECTION/MODEL [--effort EFFORT] [--folder DIR]
         [--prompt FILE] [--resume ID] [--json]
@@ -109,6 +126,8 @@ func command(ctx context.Context, args []string, std streams) error {
 	switch {
 	case args[0] == "models":
 		return printModels(args[1:], std)
+	case args[0] == "mcp":
+		return mcpServers(ctx, args[1:], std)
 	case args[0] != "connect" && args[0] != "prompt":
 		return prompt(ctx, args, std)
 	case args[0] == "prompt" && len(args) == 1:

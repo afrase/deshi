@@ -39,7 +39,7 @@ func roundTrip(t *testing.T, fresh func() *Store) {
 	t.Helper()
 	const account = `bakery https://oven.example:443`
 	wantNone(t, fresh(), account)
-	for _, key := range []string{madeUp, "00ff", "base64:", "a\nb\x00\xff", strings.Repeat("rye", 800)} {
+	for _, key := range []string{madeUp, "00ff", "base64:", "a\nb\x00\xff", strings.Repeat("rye", 6000), strings.Repeat("oat", 5000), strings.Repeat("rye", 800)} {
 		writer := fresh()
 		mustSet(t, writer, account, key)
 		wantKey(t, writer, account, key)
@@ -142,5 +142,35 @@ func TestNoAnswer(t *testing.T) {
 	limit = 100 * time.Millisecond
 	if _, err := New().Get(t.Context(), "bakery"); err == nil || !strings.Contains(err.Error(), "gave no answer") {
 		t.Errorf("over the limit: %v", err)
+	}
+}
+
+// While the system asks the user for a password over one account, those that need
+// the known key of another go on.
+func TestAKnownKeyNeedsNoTurn(t *testing.T) {
+	newFake(t)
+	s := New()
+	mustSet(t, s, "bakery", "crumb")
+	busy, done, over := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(over)
+		_ = s.call(context.Background(), func(context.Context) error {
+			close(busy)
+			<-done
+			return nil
+		})
+	}()
+	<-busy
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if key, err := s.Get(ctx, "bakery"); err != nil || string(key) != "crumb" {
+		t.Errorf("got %q, %v", key, err)
+	}
+	close(done)
+	<-over
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.Get(gone, "bakery"); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
 	}
 }

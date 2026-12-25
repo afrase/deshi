@@ -15,7 +15,7 @@ const maxNames = 1500
 
 // whole says all there is to say of a server but the shape of nested arguments:
 // a line on itself, and one for each tool.
-func (o offer) whole() string {
+func (o *offer) whole() string {
 	if !o.listed {
 		return o.unknown()
 	}
@@ -35,20 +35,20 @@ func (o offer) whole() string {
 
 // short has only names of tools, and at most so many bytes of them and of what
 // the server says of itself.
-func (o offer) short(about, names int) string {
+func (o *offer) short(about, names int) string {
 	if !o.listed {
 		return o.unknown()
 	}
 	return o.head(about) + " " + o.names(names)
 }
 
-func (o offer) unknown() string {
+func (o *offer) unknown() string {
 	return oneLine(o.name) + ": not connected yet: call mcp with this server to see its tools"
 }
 
 // head is the name of a server with at most so many bytes of what it says of
 // itself.
-func (o offer) head(most int) string {
+func (o *offer) head(most int) string {
 	head := oneLine(o.name) + ":"
 	if about := start(oneLine(o.about), most); about != "" {
 		head += " " + strings.TrimSuffix(about, ".") + "."
@@ -57,7 +57,7 @@ func (o offer) head(most int) string {
 }
 
 // names gives those of the tools that fit, and how many more there are.
-func (o offer) names(most int) string {
+func (o *offer) names(most int) string {
 	names := make([]string, len(o.tools))
 	for i, t := range o.tools {
 		names[i] = oneLine(t.Name)

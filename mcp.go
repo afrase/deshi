@@ -72,7 +72,7 @@ func (s *Session) consult(call log.Call) {
 		if !began {
 			return
 		}
-		r := s.carryOut(ctx, cancel, t, call.Call, e)
+		r := s.carryOut(ctx, t, call.Call, e)
 		s.report(t, func() { s.ran(nil, r) })
 	}, func(err error) {
 		if s.turn == t {
@@ -94,6 +94,7 @@ func (s *Session) lookUp(ctx context.Context, input json.RawMessage) (*errand, f
 	if err := json.Unmarshal(input, &asked); err != nil {
 		return nil, notCalled("`server` and `tool` have to be names")
 	}
+	s.look(ctx)
 	servers := s.serving()
 	i := slices.IndexFunc(servers, func(server served) bool { return server.name == asked.Server })
 	if i < 0 {
@@ -104,15 +105,14 @@ func (s *Session) lookUp(ctx context.Context, input json.RawMessage) (*errand, f
 		return nil, notCalled("there is no server %q. There are: %s", brief(asked.Server), cmp.Or(strings.Join(names, ", "), "none"))
 	}
 	server := servers[i]
-	has, err := s.offerOf(ctx, server)
+	has, err := s.ready(ctx, server, asked.Tool)
 	if err != nil {
-		return nil, notCalled("%s gave no list of its tools: %s", oneLine(has.name), wordsOf(err))
+		return nil, notCalled("%s", wordsOf(err))
 	}
 	if asked.Tool == "" {
 		return nil, finding{how: log.HowEnded, text: has.whole(), last: "[to have one explained, give its name as `tool`]"}
 	}
-	i = slices.IndexFunc(has.tools, func(t Tool) bool { return t.Name == asked.Tool })
-	if i < 0 {
+	if i = has.find(asked.Tool); i < 0 {
 		return nil, notCalled("%s has no tool %q. It has: %s", oneLine(has.name), brief(asked.Tool), has.names(maxNames))
 	}
 	tool := has.tools[i]
@@ -129,10 +129,23 @@ func (s *Session) lookUp(ctx context.Context, input json.RawMessage) (*errand, f
 	case len(lacks) > 1:
 		why = fmt.Sprintf("these are missing: %q", lacks)
 	default:
-		return &errand{server, tool, arguments}, finding{}
+		return &errand{server: server, tool: tool, arguments: arguments}, finding{}
 	}
 	explained.how, explained.last = log.HowNotRun, notCalled("%s", why).last
 	return nil, explained
+}
+
+// ready gives the tools of a server before one of them is used. One of the
+// user's is started for that: what was kept of it may be old.
+func (s *Session) ready(ctx context.Context, server served, tool string) (offer, error) {
+	if u, ok := server.ToolServer.(*userServer); ok {
+		return away(ctx, s, func() (offer, error) { return u.reach(ctx, tool) })
+	}
+	o, err := s.offerOf(ctx, server)
+	if err != nil {
+		err = fmt.Errorf("%s gave no list of its tools: %w", server.name, err)
+	}
+	return o, err
 }
 
 // argumentsOf gives those of a call, nil if they are no JSON object. Some models
@@ -164,6 +177,12 @@ func (s *Session) asked(call log.Call, e *errand, cancel context.CancelCauseFunc
 		t.handOver = func() { cancel(errTakenBack) }
 	}
 	if t.end == nil {
+		if u, ok := e.server.ToolServer.(*userServer); ok {
+			u.knows(slices.ContainsFunc(view.Path(s.records), func(r log.Record) bool {
+				c, ok := r.Body.(log.Command)
+				return ok && c.Server == e.server.name
+			}))
+		}
 		err := s.add(log.Command{
 			Call: call.Call, Server: e.server.name, Tool: e.tool.Name, Out: outputFile(call.Call),
 			Start: time.Now().UTC().Truncate(time.Millisecond),
@@ -179,7 +198,7 @@ func (s *Session) asked(call log.Call, e *errand, cancel context.CancelCauseFunc
 
 // carryOut calls the tool. It is never called twice, so what came of a call that
 // broke off nobody can say.
-func (s *Session) carryOut(ctx context.Context, cancel context.CancelCauseFunc, t *turn, call string, e *errand) log.Result {
+func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand) log.Result {
 	began := time.Now()
 	type answer struct {
 		ToolResult
@@ -187,20 +206,30 @@ func (s *Session) carryOut(ctx context.Context, cancel context.CancelCauseFunc, 
 		shots []shot
 	}
 	came, err := away(ctx, s, func() (answer, error) {
-		result, err := s.callOf(e.server, cancel)(ctx, e.tool.Name, e.arguments)
+		result, err := e.server.Call(ctx, e.tool.Name, e.arguments)
 		if err != nil {
 			return answer{}, err
 		}
-		return answer{result, s.sized(result.Images)}, nil
+		return answer{result, s.sized(result.Images, result.uris)}, nil
 	})
 	took := time.Since(began)
 	r := log.Result{Call: call, How: log.HowEnded, Took: took.Milliseconds(), Failed: came.Failed, Bytes: int64(len(came.Text))}
-	last := fmt.Sprintf("[done in %.1f s]", took.Seconds())
-	late, isLate := errors.AsType[noAnswerError](context.Cause(ctx))
+	last := fmt.Sprintf("[done in %.1f s", took.Seconds())
+	if came.Failed {
+		last = fmt.Sprintf("[the tool reported an error, %.1f s", took.Seconds())
+	}
+	if came.lost != "" {
+		last += ". " + came.lost
+	}
+	last += "]"
+	late, isLate := errors.AsType[noAnswerError](err)
+	undone, isUndone := errors.AsType[notRunError](err)
 	switch {
-	case err == nil && came.Failed:
-		last = fmt.Sprintf("[the tool reported an error, %.1f s]", took.Seconds())
 	case err == nil:
+	case ctx.Err() == nil && isUndone:
+		r.How, last = log.HowNotRun, notCalled("%s", wordsOf(undone)).last
+	case ctx.Err() == nil && isLate:
+		r.How, last = log.HowStopped, fmt.Sprintf("[%s. %s]", late.Error(), maybeDone)
 	case ctx.Err() == nil:
 		r.How = log.HowUnknown
 		last = fmt.Sprintf("[broke off after %.1f s: %s. %s]", took.Seconds(), wordsOf(err), maybeDone)
@@ -209,8 +238,6 @@ func (s *Session) carryOut(ctx context.Context, cancel context.CancelCauseFunc, 
 	case errors.Is(err, errNotBegun):
 		r.How = log.HowNotRun
 		s.report(t, func() { last = notRun(t.end.How) })
-	case isLate:
-		r.How, last = log.HowStopped, fmt.Sprintf("[%s. %s]", late.Error(), maybeDone)
 	default:
 		r.How = log.HowStopped
 		s.report(t, func() { last = stoppedCall(took, t.end) })

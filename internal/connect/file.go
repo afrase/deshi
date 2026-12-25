@@ -5,16 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"time"
 
-	"golang.org/x/sys/unix"
+	"github.com/afrase/deshi/internal/files"
 )
 
 const (
@@ -169,7 +167,7 @@ func (e *entry) set(c Connection) error {
 
 func (s *Store) read() (*file, error) {
 	var f file
-	if err := readJSON(filepath.Join(s.home, connectionsName), &f.raw); err != nil {
+	if err := files.ReadJSON(filepath.Join(s.home, connectionsName), &f.raw); err != nil {
 		return nil, err
 	}
 	var fields fileFields
@@ -211,28 +209,12 @@ func (s *Store) change(do func(*file) error) error {
 		if err != nil {
 			return err
 		}
-		return writeJSON(filepath.Join(s.home, connectionsName), raw)
+		return files.WriteJSON(filepath.Join(s.home, connectionsName), raw)
 	})
 }
 
 func (s *Store) locked(do func() error) error {
-	if err := os.MkdirAll(s.home, 0o700); err != nil {
-		return err
-	}
-	lock, err := os.OpenFile(filepath.Join(s.home, lockName), os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = lock.Close() }() // which lets go of it
-	for {
-		err := unix.Flock(int(lock.Fd()), unix.LOCK_EX)
-		if err == nil {
-			return do()
-		}
-		if !errors.Is(err, unix.EINTR) {
-			return fmt.Errorf("%s can't be locked: %w", lock.Name(), err)
-		}
-	}
+	return files.Locked(filepath.Join(s.home, lockName), do)
 }
 
 // merge writes v, and after it what old has that v's type doesn't know: a
@@ -271,49 +253,4 @@ func marshal(v any) (json.RawMessage, error) {
 	enc.SetEscapeHTML(false)
 	err := enc.Encode(v)
 	return bytes.TrimSpace(b.Bytes()), err
-}
-
-// readJSON leaves v as it is if there is no such file.
-func readJSON(path string, v any) error {
-	data, err := os.ReadFile(path) //nolint:gosec // a file of our own in the caller's folder
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(data, v); err != nil {
-		return fmt.Errorf("%s can't be read: %w", path, err)
-	}
-	return nil
-}
-
-func writeJSON(path string, raw json.RawMessage) error {
-	var b bytes.Buffer
-	if err := json.Indent(&b, raw, "", "  "); err != nil {
-		return err
-	}
-	b.WriteByte('\n')
-	return Replace(path, b.Bytes())
-}
-
-// Replace puts a new file in the old one's place, so that a reader or a crash
-// meets one of the two, whole. Only the user can read it.
-func Replace(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*") // 0600
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	err = errors.Join(err, f.Close())
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
-	}
-	return err
 }
