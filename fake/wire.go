@@ -21,12 +21,14 @@ type wire struct {
 
 func wireOf(address string) *wire {
 	switch path.Base(address) {
+	case "completions":
+		return &wire{"chat/completions", checkChat, writeCodedProblem, playChat, unknownParameter}
 	case "messages":
 		return &wire{"messages", checkMessages, writeProblem, playMessages, func(field string) error {
 			return invalid("%s: Extra inputs are not permitted", field)
 		}}
 	case "responses":
-		return &wire{"responses", checkResponses, writeResponsesProblem, playResponses, unknownParameter}
+		return &wire{"responses", checkResponses, writeCodedProblem, playResponses, unknownParameter}
 	default:
 		return nil
 	}
@@ -186,6 +188,14 @@ func (e events) send(kind string, data object) {
 	_, _ = fmt.Fprintf(e.w, "event: %s\ndata: %s\n\n", kind, mustJSON(data))
 	_ = http.NewResponseController(e.w).Flush()
 }
+
+// data sends an event without a name, as Chat Completions does.
+func (e events) data(data object) {
+	_, _ = fmt.Fprintf(e.w, "data: %s\n\n", mustJSON(data))
+	_ = http.NewResponseController(e.w).Flush()
+}
+
+func (e events) done() { _, _ = fmt.Fprint(e.w, "data: [DONE]\n\n") }
 
 func mustJSON(v any) json.RawMessage {
 	data, err := json.Marshal(v)

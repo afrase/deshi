@@ -91,6 +91,7 @@ type conversation struct {
 	imageBytes    int
 
 	wantsReasoning bool   // in a form that can come back
+	wantsUsage     bool   // in the last piece of a reply, where it isn't always
 	needs          string // an item of reasoning that waits for the one it belongs to
 
 	calls map[string]bool // every id of a call; true while it has no result

@@ -1,7 +1,7 @@
 // Package fake is a model server for tests. It plays a script and checks
 // each request as strictly as a real server would, or more. It speaks
-// Anthropic Messages and OpenAI Responses, each at its own path, and a script
-// says nothing of which.
+// Anthropic Messages, OpenAI Responses and Chat Completions, each at its own path,
+// and a script says nothing of which.
 //
 //	s := fake.New(
 //		fake.Reply{fake.Thinking("Look first."), fake.Command{Command: "make test"}},
@@ -115,7 +115,7 @@ type Model struct {
 	Window, Output int64 // 0: not said
 	Adaptive       bool
 	Efforts        []string
-	// APIs are the ends of the paths that take the model, as "messages". Another
+	// APIs are the ends of the paths that take the model, as "messages" or "chat/completions". Another
 	// answers as Elsewhere says. nil is all of them, and then the list says
 	// nothing of it.
 	APIs []string
@@ -269,7 +269,8 @@ func (s *Server) Changed() []int {
 	var before []byte
 	n := 0
 	for _, r := range s.Requests() {
-		if !strings.HasSuffix(r.Path, "/messages") && !strings.HasSuffix(r.Path, "/responses") {
+		api := wireOf(r.Path)
+		if api == nil {
 			continue
 		}
 		n++
@@ -279,6 +280,9 @@ func (s *Server) Changed() []int {
 		var ok bool
 		if before, ok = bytes.CutSuffix(r.Body, []byte("]}]}")); !ok { // more may come in the last message
 			before = bytes.TrimSuffix(r.Body, []byte("]}"))
+			if api.name == "chat/completions" { // its content may be one text
+				before = bytes.TrimSuffix(before, []byte(`"}`))
+			}
 		}
 	}
 	return changed

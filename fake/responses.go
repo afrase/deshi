@@ -8,7 +8,8 @@ import (
 	"net/http"
 )
 
-func writeResponsesProblem(w http.ResponseWriter, err error) {
+// writeCodedProblem writes a refusal in the form of OpenAI's two APIs.
+func writeCodedProblem(w http.ResponseWriter, err error) {
 	p := problemOf(err)
 	inner := object{"message": p.message, "type": p.kind, "param": nil, "code": nil}
 	if p.param != "" {

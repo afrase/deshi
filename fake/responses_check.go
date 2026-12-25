@@ -81,8 +81,9 @@ func quotedList(words []string) string {
 	return strings.Join(all[:last], ", ") + ", and " + all[last]
 }
 
-func (m Model) takesEffort(effort string) error {
-	const field = "reasoning.effort"
+// takesEffort says no to a level that the model doesn't take. field is where it
+// stood.
+func (m Model) takesEffort(field, effort string) error {
 	switch {
 	case effort == "" || slices.Contains(m.Efforts, effort):
 		return nil
@@ -98,11 +99,8 @@ func (m Model) takesEffort(effort string) error {
 
 func checkResponses(_ http.Header, body []byte, models []Model) (*conversation, error) {
 	var b responsesBody
-	if err := strict(body, &b); err != nil {
-		if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
-			return nil, unknownParameter(strings.Trim(field, `"`))
-		}
-		return nil, coded("invalid_type", "", "%v", err)
+	if err := strictly("", body, &b); err != nil {
+		return nil, err
 	}
 	switch {
 	case b.Model == "":
@@ -131,7 +129,7 @@ func checkResponses(_ http.Header, body []byte, models []Model) (*conversation, 
 		showsThinking: b.Reasoning.Summary != "", wantsReasoning: slices.Contains(b.Include, "reasoning.encrypted_content"),
 	}
 	if m := modelIn(body, models); m.ID != "" {
-		if c.refusal, c.refuses = m.takesEffort(b.Reasoning.Effort), m.Refuses; c.refusal != nil && !m.Silent {
+		if c.refusal, c.refuses = m.takesEffort("reasoning.effort", b.Reasoning.Effort), m.Refuses; c.refusal != nil && !m.Silent {
 			return nil, c.refusal
 		}
 		if m.Output > 0 && b.MaxOutput > m.Output {
@@ -170,11 +168,8 @@ func (c *conversation) whole() error {
 func (c *conversation) item(i int, raw json.RawMessage) (role string, err error) {
 	at := fmt.Sprintf("input[%d]", i)
 	var it responsesItem
-	if err := strict(raw, &it); err != nil {
-		if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
-			return "", unknownParameter(at + "." + strings.Trim(field, `"`))
-		}
-		return "", coded("invalid_type", at, "%s: %v", at, err)
+	if err := strictly(at, raw, &it); err != nil {
+		return "", err
 	}
 	if it.Type == "reasoning" {
 		return "assistant", c.reasoning(at, it)
@@ -247,7 +242,7 @@ func (c *conversation) parts(at string, raws []json.RawMessage, allowed []string
 		case !slices.Contains(allowed, p.Type):
 			return coded("invalid_value", at, "Invalid value: '%s'. Supported values are: %s.", p.Type, quotedList(allowed))
 		case p.Type == "input_image":
-			if err := c.responsesImage(at, p.ImageURL); err != nil {
+			if err := c.dataURL(at+".image_url", p.ImageURL); err != nil {
 				return err
 			}
 		case strings.TrimSpace(p.Text+p.Refusal) == "":
@@ -257,13 +252,14 @@ func (c *conversation) parts(at string, raws []json.RawMessage, allowed []string
 	return nil
 }
 
-func (c *conversation) responsesImage(at, address string) error {
+// dataURL checks an image as both of OpenAI's APIs take it.
+func (c *conversation) dataURL(at, address string) error {
 	var b messagesBlock
 	head, data, _ := strings.Cut(address, ";base64,")
 	b.Source.Type, b.Source.Data = "base64", data
 	b.Source.MediaType, _ = strings.CutPrefix(head, "data:")
 	if err := c.image(at, b); err != nil {
-		return coded("invalid_image_url", at+".image_url", "Invalid '%s.image_url'. Expected a base64-encoded data URL with an image MIME type.", at)
+		return coded("invalid_image_url", at, "Invalid '%s'. Expected a base64-encoded data URL with an image MIME type.", at)
 	}
 	return nil
 }
