@@ -86,6 +86,15 @@ func (w *stopwatch) run() {
 	w.due, w.stands = nil, false
 }
 
+// over ends one of the waits that stand, counted from the oldest.
+func (w *stopwatch) over(i int) {
+	w.mu.Lock()
+	f := w.due[i]
+	w.due = slices.Delete(w.due, i, i+1)
+	w.mu.Unlock()
+	f()
+}
+
 func (w *stopwatch) asked() []time.Duration {
 	w.mu.Lock()
 	defer w.mu.Unlock()

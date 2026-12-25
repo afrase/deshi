@@ -65,7 +65,7 @@ func (s *Session) consult(call log.Call) {
 		if !began {
 			return
 		}
-		r := s.carryOut(ctx, t, call.Call, e)
+		r := s.carryOut(ctx, cancel, t, call.Call, e)
 		s.report(t, func() { s.ran(nil, r) })
 	}, func(err error) {
 		if s.turn == t {
@@ -170,7 +170,7 @@ func (s *Session) asked(call log.Call, e *errand, cancel context.CancelCauseFunc
 
 // carryOut calls the tool. It is never called twice, so what came of a call that
 // broke off nobody can say.
-func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand) log.Result {
+func (s *Session) carryOut(ctx context.Context, cancel context.CancelCauseFunc, t *turn, call string, e *errand) log.Result {
 	began := time.Now()
 	type answer struct {
 		ToolResult
@@ -178,7 +178,7 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 		shots []shot
 	}
 	came, err := away(ctx, s, func() (answer, error) {
-		result, err := e.server.Call(ctx, e.tool.Name, e.arguments)
+		result, err := s.callOf(e.server, cancel)(ctx, e.tool.Name, e.arguments)
 		if err != nil {
 			return answer{}, err
 		}
@@ -187,17 +187,21 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 	took := time.Since(began)
 	r := log.Result{Call: call, How: log.HowEnded, Took: took.Milliseconds(), Failed: came.Failed, Bytes: int64(len(came.Text))}
 	last := fmt.Sprintf("[done in %.1f s]", took.Seconds())
+	late, isLate := errors.AsType[noAnswerError](context.Cause(ctx))
 	switch {
-	case err != nil && errors.Is(context.Cause(ctx), errTakenBack):
-		r.How, last = log.HowStopped, "[taken back: "+errTakenBack.Error()+"]"
-	case err != nil && ctx.Err() != nil:
-		r.How = log.HowStopped
-		s.report(t, func() { last = stoppedCall(took, t.end) })
-	case err != nil:
+	case err == nil && came.Failed:
+		last = fmt.Sprintf("[the tool reported an error, %.1f s]", took.Seconds())
+	case err == nil:
+	case ctx.Err() == nil:
 		r.How = log.HowUnknown
 		last = fmt.Sprintf("[broke off after %.1f s: %s. %s]", took.Seconds(), wordsOf(err), maybeDone)
-	case came.Failed:
-		last = fmt.Sprintf("[the tool reported an error, %.1f s]", took.Seconds())
+	case errors.Is(context.Cause(ctx), errTakenBack):
+		r.How, last = log.HowStopped, "[taken back: "+errTakenBack.Error()+"]"
+	case isLate:
+		r.How, last = log.HowStopped, fmt.Sprintf("[%s. %s]", late.Error(), maybeDone)
+	default:
+		r.How = log.HowStopped
+		s.report(t, func() { last = stoppedCall(took, t.end) })
 	}
 	limit := share(t.options.Window)
 	if lines := s.develop(came.shots, &r); lines != "" {
