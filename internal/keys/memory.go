@@ -3,6 +3,7 @@ package keys
 import (
 	"bytes"
 	"context"
+	"errors"
 	"sync"
 )
 
@@ -26,4 +27,14 @@ func InMemory() {
 		kept.Delete([2]string{service, account})
 		return nil
 	}
+}
+
+// Broken takes the store away until a test ends, after InMemory.
+func Broken(t interface{ Cleanup(f func()) }) {
+	oldGet, oldSet, oldRemove := get, set, remove
+	t.Cleanup(func() { get, set, remove = oldGet, oldSet, oldRemove })
+	gone := errors.New("there is no key store")
+	get = func(context.Context, string, string) ([]byte, error) { return nil, gone }
+	set = func(context.Context, string, string, []byte) error { return gone }
+	remove = func(context.Context, string, string) error { return gone }
 }
