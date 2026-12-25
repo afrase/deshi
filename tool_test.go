@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/log"
@@ -303,4 +304,41 @@ func (m *muteServer) Tools(ctx context.Context) (about string, tools []Tool, err
 
 func (m *muteServer) Call(context.Context, string, json.RawMessage) (ToolResult, error) {
 	return ToolResult{}, nil
+}
+
+// A tool that has not begun when its call is called off never does, and then
+// the model reads that.
+func TestACallThatIsCalledOffBeforeItBegins(t *testing.T) {
+	b := newBakery(t, nil)
+	c := b.create()
+	server := newOven(nil)
+	stopped := &turn{end: &log.End{How: log.EndStopped}}
+	for why, want := range map[error]log.Result{
+		nil:          {Call: "c1", How: log.HowNotRun, Text: "[not run: the user pressed Stop]"},
+		errTakenBack: {Call: "c1", How: log.HowStopped, Text: "[taken back: the user sent a message instead]"},
+	} {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		cancel(why)
+		c.do(func() { c.turn = stopped })
+		got := c.carryOut(ctx, cancel, stopped, "c1", &errand{server: served{server, "oven"}, tool: cleanTool, arguments: []byte(`{}`)})
+		c.do(func() { c.turn = nil })
+		if got.Took = 0; !reflect.DeepEqual(got, want) {
+			t.Errorf("got %+v", got)
+		}
+	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		began := false
+		if _, err := away(ctx, c.Session, func() (int, error) { began = true; return 1, nil }); !errors.Is(err, errNotBegun) {
+			t.Errorf("got %v", err)
+		}
+		synctest.Wait() // for the goroutine to end
+		if began {
+			t.Error("it began")
+		}
+	})
+	if calls := server.called(); calls != nil {
+		t.Errorf("it was called: %q", calls)
+	}
 }

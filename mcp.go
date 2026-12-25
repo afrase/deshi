@@ -206,6 +206,9 @@ func (s *Session) carryOut(ctx context.Context, cancel context.CancelCauseFunc, 
 		last = fmt.Sprintf("[broke off after %.1f s: %s. %s]", took.Seconds(), wordsOf(err), maybeDone)
 	case errors.Is(context.Cause(ctx), errTakenBack):
 		r.How, last = log.HowStopped, "[taken back: "+errTakenBack.Error()+"]"
+	case errors.Is(err, errNotBegun):
+		r.How = log.HowNotRun
+		s.report(t, func() { last = notRun(t.end.How) })
 	case isLate:
 		r.How, last = log.HowStopped, fmt.Sprintf("[%s. %s]", late.Error(), maybeDone)
 	default:

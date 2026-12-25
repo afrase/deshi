@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
+	"sync/atomic"
 )
 
 // Tool is one tool of a server.
@@ -101,6 +103,10 @@ func (s *Session) offerOf(ctx context.Context, server served) (offer, error) {
 	return o, nil
 }
 
+// errNotBegun is what away gives if ctx was done before f began. It never does
+// then.
+var errNotBegun = errors.New("it was called off before it began")
+
 // away runs f, which calls the host, in a goroutine of its own. It returns when
 // f does, or at once when ctx is done, whatever the host does then. After a
 // panic the error is errFault.
@@ -110,15 +116,23 @@ func away[T any](ctx context.Context, s *Session, f func() (T, error)) (T, error
 		err   error
 	}
 	came := make(chan answer, 1)
+	var decided atomic.Bool // whether f runs, by who is first
 	go func() {
-		a := answer{err: errFault}
+		a := answer{err: errNotBegun}
 		defer func() { came <- a }() // also if the host ends the goroutine
+		if ctx.Err() != nil || !decided.CompareAndSwap(false, true) {
+			return
+		}
+		a.err = errFault
 		s.protect(func() { a.value, a.err = f() })
 	}()
 	select {
 	case a := <-came:
 		return a.value, a.err
 	case <-ctx.Done():
+	}
+	if decided.CompareAndSwap(false, true) {
+		return answer{}.value, errNotBegun
 	}
 	select { // both may have come at once
 	case a := <-came:
