@@ -57,6 +57,8 @@ deshi connect model work/MODEL --api chat    # or responses, messages, and auto 
 deshi connect add work --url ADDRESS --api chat
 ```
 
+What is chosen for the connection stays when you change its address or its key, until `--api auto`.
+
 A chat goes on when its model or its API changes, in any direction. Only the reasoning stays behind, since no API can use that of another. It is still in the log, and is sent again if the chat comes back.
 
 **Over Chat Completions** there is no standard field for reasoning. deshi sends back each field that the model's reply had, under the same name. If a server refuses that, the fields are left out from then on. `"reasoning"` in the connection's entry in `connections.json` names another field for it, or `"none"`. Results are only text there, so pictures of a call follow in a message of their own.

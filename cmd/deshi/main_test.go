@@ -213,14 +213,15 @@ func TestTheAPIIsRefused(t *testing.T) {
 
 // The user names the API, for all models or for one, and takes that back.
 func TestTheUserNamesTheAPI(t *testing.T) {
-	s := newShop(t, slices.Repeat([]fake.Step{fake.Reply{fake.Text("Baked.")}}, 4)...)
+	s := newShop(t, slices.Repeat([]fake.Step{fake.Reply{fake.Text("Baked.")}}, 5)...)
 	s.server.SetModels(fake.Model{ID: "loaf", Silent: true, Adaptive: true}, fake.Model{ID: "bakers/2", Silent: true, Adaptive: true})
 	s.connect()
 	for _, step := range []struct{ args, said, path string }{
 		{"connect model work/bakers/2 --api chat", "work/bakers/2 is asked over chat from now on.\n", "/v1/chat/completions"},
 		{"connect add work --api messages --key-env OVEN_KEY --url " + s.url, "Changed work, " + s.url + ": 2 models listed.\n", "/v1/chat/completions"},
 		{"connect model work/bakers/2 --api auto", "The API of work/bakers/2 is found out by itself from now on.\n", "/v1/messages"},
-		{"connect add work --key-env OVEN_KEY --url " + s.url, "Changed work, " + s.url + ": 2 models listed.\n", "/v1/responses"},
+		{"connect add work --key-env OVEN_KEY --url " + s.url, "Changed work, " + s.url + ": 2 models listed.\n", "/v1/messages"},
+		{"connect add work --api auto --key-env OVEN_KEY --url " + s.url, "Changed work, " + s.url + ": 2 models listed.\n", "/v1/responses"},
 	} {
 		if out, errs, code := s.run(strings.Fields(step.args)...); out != step.said || code != 0 {
 			t.Errorf("%s: got %q, %q, exit %d", step.args, out, errs, code)

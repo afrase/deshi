@@ -39,12 +39,19 @@ func addConnection(ctx context.Context, args []string, std streams) error {
 	word := "Added "
 	all, listErr := harness.Connections()
 	if i := slices.IndexFunc(all, func(old deshi.Connection) bool { return old.Name == c.Name }); i >= 0 {
-		c, word = all[i], "Changed " // its limits stay
+		c, word = all[i], "Changed " // its limits and its API stay
 	} else if listErr != nil {
 		return listErr // it may be the one that can't be read
 	}
 	before := c
-	c.API, c.BaseURL, c.KeyEnv = deshi.API(*api), *address, *keyEnv
+	c.BaseURL, c.KeyEnv = *address, *keyEnv
+	switch *api {
+	case "": // what was chosen for all its models stays, as what was for one
+	case "auto":
+		c.API = ""
+	default:
+		c.API = deshi.API(*api)
+	}
 	if len(c.Headers) > 0 && server(before) != server(c) {
 		c.Headers = nil // they may hold a secret, as the key does
 	}

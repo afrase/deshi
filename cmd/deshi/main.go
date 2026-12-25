@@ -20,12 +20,13 @@ import (
 const usage = `deshi is a small coding agent. It has one tool, a shell.
 
   deshi connect add NAME --url URL [--key-env VARIABLE]
-        [--api responses|messages|chat]
+        [--api responses|messages|chat|auto]
       Adds a connection to a server, or changes the one of that name. It asks
       for the key without showing it and keeps it in the system's key store;
       with --key-env it takes the key from that variable each time instead.
       Then it asks the server for its models. Which API each of them is asked
-      over is found out by itself; --api names the one for all of them.
+      over is found out by itself; --api names the one for all of them. That
+      stays when the connection is changed, until --api auto.
 
   deshi connect model CONNECTION/MODEL --api responses|messages|chat|auto
       Names the API for one model, for a server that answers over another one
