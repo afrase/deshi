@@ -30,6 +30,7 @@ const sample = `{
 		"garden/spelt":    {"limit": {"context": 305000}},
 		"mill/spelt":      {"limit": {"context": 306000}},
 		"field/auto":      {"limit": {"context": 310000}},
+		"shed/oat-prime":  {"limit": {"context": 311000}},
 		"garden/gone":     {"limit": {"context": 307000}, "canonical_model_id": "garden/gone"},
 		"native":          {"limit": {"context": 308000}, "provider": {"npm": "@ai-sdk/anthropic"}},
 		"shaped":          {"limit": {"context": 309000}, "provider": {"shape": "responses"}}
