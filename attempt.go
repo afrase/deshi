@@ -172,7 +172,8 @@ func (a *attempt) says(failure *log.Error, words ...string) bool {
 }
 
 // halve is view.Halve for the chat as it was refused. The size and something
-// else may both be wrong, so what was no help before the halving is tried once more.
+// else may both be wrong, so what was no help before the halving is tried once
+// more.
 func (a *attempt) halve(records []log.Record) ([]log.Drop, bool) {
 	a.guessed, a.tried = false, false
 	return view.Halve(with(records, a.leftOut(nil)...))

@@ -1,10 +1,10 @@
 package deshi
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -43,7 +43,7 @@ func (b *bakery) shown() *chat {
 func looks(posts []fake.Request) string {
 	var all []string
 	for _, r := range posts {
-		look := fmt.Sprint(strings.Count(string(r.Body), `"type":"image"`))
+		look := strconv.Itoa(strings.Count(string(r.Body), `"type":"image"`))
 		if strings.Contains(string(r.Body), `"signature"`) {
 			look += "T"
 		}
@@ -108,7 +108,11 @@ func TestRefusedPictures(t *testing.T) {
 			var got []string
 			for _, e := range chat.closeAndCompare() {
 				if s, ok := e.Body.(Shrunk); ok {
-					got = append(got, strings.Repeat("N", map[bool]int{true: 1}[s.New])+fmt.Sprint(s.Images))
+					which := ""
+					if s.New {
+						which = "N"
+					}
+					got = append(got, which+strconv.Itoa(s.Images))
 					if s.Before <= s.After || s.After == 0 || s.Outputs != 0 || s.Why == "" {
 						t.Errorf("the event is %+v", s)
 					}

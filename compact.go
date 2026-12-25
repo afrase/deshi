@@ -129,12 +129,13 @@ func lastCompact(records []log.Record) (log.Compact, bool) {
 	return log.Compact{}, false
 }
 
-// remedy gives what may help after the server refused a request for what is
-// in it, or nil. First it leaves out new pictures, and fields that nobody said
-// the model takes, also from a request that is a trial already. Before anything is lost it then
-// tries half of the images and outputs. If it is clear that the size was the
-// reason, the chat is then made shorter without the model. If not, as with a
-// 400 that may be about money, the chat stays as it is and the user decides.
+// remedy gives what may help after the server refused a request for what is in
+// it, or nil. First it leaves out new pictures, and fields that nobody said the
+// model takes, also from a request that is a trial already. Before anything is
+// lost it then tries half of the images and outputs. If it is clear that the
+// size was the reason, the chat is then made shorter without the model. If not,
+// as with a 400 that may be about money, the chat stays as it is and the user
+// decides.
 //
 // It sets the kind of the failure if more is known than the server said.
 func (s *Session) remedy(failure *log.Error) func() {
