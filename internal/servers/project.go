@@ -92,7 +92,7 @@ func (s *Store) projectFile(root *os.Root, path string) ([]Server, error) {
 	// Opening a pipe would else wait for somebody to write to it.
 	f, err := root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, errors.New("it is a link to nothing")
+		return nil, errDeadLink
 	}
 	if err != nil {
 		return nil, err

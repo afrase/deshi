@@ -141,10 +141,16 @@ func (s *Store) Remove(name string) error {
 	})
 }
 
+var errDeadLink = errors.New("it is a link to nothing")
+
 // read gives the file's object, and the servers in it.
 func (s *Store) read() (whole, entries api.Object, err error) {
 	f, err := os.Open(s.Path())
 	if errors.Is(err, fs.ErrNotExist) {
+		// What a link leads to may only be away for now, as on a disk that isn't there.
+		if _, err := os.Lstat(s.Path()); err == nil {
+			return nil, nil, fmt.Errorf("%s can't be read: %w", s.Path(), errDeadLink)
+		}
 		return api.Object{}, api.Object{}, nil
 	}
 	if err != nil {

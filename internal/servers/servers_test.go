@@ -224,6 +224,16 @@ func TestLinkedFile(t *testing.T) {
 	if info, err := os.Lstat(s.Path()); err != nil || info.Mode().Type() != os.ModeSymlink || !strings.Contains(read(t, target), "oven") {
 		t.Errorf("the link is now %v, %v", info, err)
 	}
+
+	// What it leads to may come back, and must not be hidden then.
+	must(t, os.Rename(target, target+".away"))
+	_, err := s.List()
+	wantError(t, err, "it is a link to nothing")
+	wantError(t, s.Save(Server{Name: "mill", Kind: Local, Command: "mill"}), "it is a link to nothing")
+	must(t, os.Rename(target+".away", target))
+	if all := listed(t, s); len(all) != 1 || all[0].Name != "oven" {
+		t.Errorf("then there is %+v", all)
+	}
 }
 
 func TestEntries(t *testing.T) {
