@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/afrase/deshi/internal/connect"
+	"github.com/afrase/deshi/internal/files"
 )
 
 const (
@@ -203,5 +203,5 @@ func (s *Store) keep(next saved) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	return connect.Replace(s.path, append(data, '\n'))
+	return files.Replace(s.path, append(data, '\n'))
 }

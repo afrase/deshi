@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/afrase/deshi/internal/files"
 )
 
 // Listing is what is known of a server: what it said when it was last asked for
@@ -285,7 +287,7 @@ func (s *Store) dropModels(name string) error {
 
 func (s *Store) readModels() (map[string]json.RawMessage, error) {
 	var lists map[string]json.RawMessage
-	err := readJSON(filepath.Join(s.home, modelsName), &lists)
+	err := files.ReadJSON(filepath.Join(s.home, modelsName), &lists)
 	if lists == nil {
 		lists = map[string]json.RawMessage{}
 	}
@@ -297,5 +299,5 @@ func (s *Store) writeModels(lists map[string]json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	return writeJSON(filepath.Join(s.home, modelsName), raw)
+	return files.WriteJSON(filepath.Join(s.home, modelsName), raw)
 }
