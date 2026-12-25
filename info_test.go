@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -149,29 +148,5 @@ func TestARefreshThatEndsEarly(t *testing.T) {
 	defer cancel()
 	if models, err := b.Refresh(ctx, "work"); err != nil || len(models) != 2 {
 		t.Errorf("out of time, it gave %+v, %v", models, err)
-	}
-}
-
-// The vendor's list is complete, whatever is missing in it.
-func TestTheVendorIsOnlyAskedForItsList(t *testing.T) {
-	var asked []string
-	var kitchen string // the host that stands for the vendor's
-	b := newBakery(t, func(c *Config) {
-		c.HTTP = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
-			if r.URL.Hostname() == "api.anthropic.com" {
-				asked = append(asked, r.URL.Path)
-				r = r.Clone(r.Context())
-				r.URL.Scheme, r.URL.Host = "http", kitchen
-			}
-			return http.DefaultTransport.RoundTrip(r)
-		})}
-	})
-	conn, err := b.connections.Get("work")
-	b.must(err)
-	kitchen = strings.TrimPrefix(conn.BaseURL, "http://")
-	b.must(b.SaveConnection(Connection{Name: "vendor", API: APIMessages}))
-	b.must(b.SetKey("vendor", []byte(secret)))
-	if models, err := b.Refresh(t.Context(), "vendor"); err != nil || len(models) != 2 || !slices.Equal(asked, []string{"/v1/models"}) {
-		t.Errorf("got %+v, %v after %q", models, err, asked)
 	}
 }

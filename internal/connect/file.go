@@ -57,6 +57,11 @@ type entryFields struct {
 	Limits    map[string]json.RawMessage `json:"limits,omitempty"`
 }
 
+// oldAddress is what a Messages connection without an address meant to older
+// versions. No connection is made without one now, and an old one gets it written
+// out when it is saved.
+const oldAddress = "https://api.anthropic.com"
+
 func (f *file) find(name string) (int, error) {
 	i := slices.IndexFunc(f.entries, func(e entry) bool { return e.Name == name })
 	if i < 0 {
@@ -137,6 +142,9 @@ func (s *Store) read() (*file, error) {
 	for _, raw := range fields.Connections {
 		e := entry{raw: raw}
 		e.err = json.Unmarshal(raw, &e.entryFields)
+		if e.URL == "" && e.API == Messages {
+			e.URL = oldAddress
+		}
 		if _, err := f.find(e.Name); err == nil {
 			e.err = errors.New("another one has the same name")
 		}

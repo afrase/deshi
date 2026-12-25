@@ -90,7 +90,7 @@ func TestSaveAndList(t *testing.T) {
 		Reasoning: "reasoning_content", Silence: 90 * time.Second,
 		Limits: map[string]Limits{"rye/large": {Window: 200000, Output: 32000}, "oat": {}},
 	}
-	garden := Connection{Name: "garden", API: Messages}
+	garden := Connection{Name: "garden", API: Messages, BaseURL: "https://garden.example"}
 	must(t, s.Save(bakery))
 	must(t, s.Save(garden))
 	all, err := New(s.home, nil).List()
@@ -136,6 +136,7 @@ func TestRefused(t *testing.T) {
 		"a dash first":        func(c *Connection) { c.Name = "-a" },
 		"a long name":         func(c *Connection) { c.Name = strings.Repeat("a", 65) },
 		"no API":              func(c *Connection) { c.API = "" },
+		"no address":          func(c *Connection) { c.BaseURL = "" },
 		"no scheme":           func(c *Connection) { c.BaseURL = "oven.example" },
 		"another scheme":      func(c *Connection) { c.BaseURL = "ftp://oven.example" },
 		"no host":             func(c *Connection) { c.BaseURL = "https://:443" },
@@ -175,7 +176,6 @@ func TestKeyStaysWithItsHost(t *testing.T) {
 		{Connection{API: Messages, BaseURL: "https://oven.example:8443"}, false},
 		{Connection{API: Messages, BaseURL: "http://oven.example"}, false},
 		{Connection{API: Messages, BaseURL: "http://oven.example:443"}, false},
-		{Connection{API: Messages}, false},
 	} {
 		must(t, s.Save(base))
 		must(t, s.SetKey("bakery", []byte("  "+madeUp+"\n")))
@@ -202,13 +202,25 @@ func TestKeyStaysWithItsHost(t *testing.T) {
 			t.Errorf("after the delete there is %v", keys.keys)
 		}
 	}
+}
 
-	// The two vendors' own addresses are two hosts.
-	must(t, s.Save(Connection{Name: "own", API: Messages}))
-	must(t, s.SetKey("own", []byte(madeUp)))
-	must(t, s.Save(Connection{Name: "own", API: Responses}))
-	if get(t, s, "own").HasKey {
-		t.Error("one vendor's key goes to the other")
+// Older versions took a Messages connection without an address for the vendor's
+// own. It gets the address, and its key is still there.
+func TestAConnectionWithoutAnAddress(t *testing.T) {
+	s, keys := newStore(t)
+	const vendor = "https://api.anthropic.com"
+	keys.keys[keyName("own", vendor+":443")] = madeUp
+	write(t, s, `{"connections": [{"name": "own", "api": "messages", "key_for": "`+vendor+`:443"}, {"name": "pond", "api": "chat"}]}`)
+	if all, err := s.List(); len(all) != 1 || all[0].BaseURL != vendor || err == nil || !strings.Contains(err.Error(), `"pond"`) {
+		t.Errorf("got %+v, %v", all, err)
+	}
+	c := get(t, s, "own")
+	must(t, s.Save(c))
+	if text := read(t, s); !strings.Contains(text, `"url": "`+vendor+`"`) {
+		t.Errorf("after a save the file has %s", text)
+	}
+	if key, err := s.Key(t.Context(), get(t, s, "own")); err != nil || string(key) != madeUp {
+		t.Errorf("the key is %q, %v", key, err)
 	}
 }
 
@@ -232,7 +244,7 @@ func TestAddressEditedByHand(t *testing.T) {
 
 func TestKeyRefused(t *testing.T) {
 	s, keys := newStore(t)
-	must(t, s.Save(Connection{Name: "bakery", API: Messages}))
+	must(t, s.Save(Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example"}))
 	for _, key := range []string{"", " \n", madeUp + "\n" + madeUp, madeUp + " x", madeUp + "ü"} {
 		if err := s.SetKey("bakery", []byte(key)); err == nil || strings.Contains(err.Error(), madeUp) {
 			t.Errorf("%q: %v", key, err)
@@ -278,7 +290,7 @@ func TestUnknownFieldsStay(t *testing.T) {
 	c.BaseURL, c.Silence = "https://garden.example", 0
 	c.Limits = map[string]Limits{"rye": {Output: 3}}
 	must(t, s.Save(c))
-	must(t, s.Save(Connection{Name: "new", API: Chat}))
+	must(t, s.Save(Connection{Name: "new", API: Chat, BaseURL: "https://pond.example"}))
 	var got, want any
 	must(t, json.Unmarshal([]byte(read(t, s)), &got))
 	must(t, json.Unmarshal([]byte(`{
@@ -287,7 +299,7 @@ func TestUnknownFieldsStay(t *testing.T) {
 			{"name": "bakery", "api": "messages", "url": "https://garden.example", "proxy": "p<1>",
 			 "limits": {"rye": {"output": 3, "images": 9}}},
 			{"name": "garden", "api": "telepathy", "url": 7},
-			{"name": "new", "api": "chat"}
+			{"name": "new", "api": "chat", "url": "https://pond.example"}
 		]
 	}`), &want))
 	if !reflect.DeepEqual(got, want) {
@@ -301,10 +313,10 @@ func TestBrokenByHand(t *testing.T) {
 	s, _ := newStore(t)
 	write(t, s, `{"connections": [
 		{"name": "bakery", "api": "messages", "silence": 300},
-		{"name": "garden", "api": "chat"},
+		{"name": "garden", "api": "chat", "url": "https://garden.example"},
 		{"name": "garden", "api": "messages"},
-		{"name": "pond", "api": "chat", "silence": "long"},
-		{"name": "shed", "api": "chat", "limits": {"rye": 5}},
+		{"name": "pond", "api": "chat", "url": "https://pond.example", "silence": "long"},
+		{"name": "shed", "api": "chat", "url": "https://shed.example", "limits": {"rye": 5}},
 		"what"
 	]}`)
 	all, err := s.List()
@@ -319,14 +331,14 @@ func TestBrokenByHand(t *testing.T) {
 	if _, err := s.Get("bakery"); err == nil {
 		t.Error("a broken connection was given")
 	}
-	must(t, s.Save(Connection{Name: "bakery", API: Messages}))
+	must(t, s.Save(Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example"}))
 	if c := get(t, s, "bakery"); c.Silence != 0 {
 		t.Errorf("got %+v", c)
 	}
 
 	// A file that is no JSON is never written over.
 	write(t, s, `{"connections": [`)
-	if err := s.Save(Connection{Name: "bakery", API: Messages}); err == nil || !strings.Contains(err.Error(), connectionsName) {
+	if err := s.Save(Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example"}); err == nil || !strings.Contains(err.Error(), connectionsName) {
 		t.Errorf("a broken file: %v", err)
 	}
 	if got := read(t, s); got != `{"connections": [` {
@@ -344,7 +356,7 @@ func TestTwoPrograms(t *testing.T) {
 			own := New(s.home, &memory{keys: map[string]string{}})
 			var err error
 			for i := range each {
-				c := Connection{Name: fmt.Sprintf("c%d-%d", p, i), API: Messages}
+				c := Connection{Name: fmt.Sprintf("c%d-%d", p, i), API: Messages, BaseURL: "https://oven.example"}
 				_, listErr := own.List()
 				err = errors.Join(err, own.Save(c), own.SaveModels(c, []Model{{ID: "rye"}}), listErr)
 			}

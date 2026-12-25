@@ -85,11 +85,11 @@ func (h *Harness) models(c Connection) ([]Model, error) {
 // So it also tells whether the address and the key are right. An error of
 // the server is an *Error.
 //
-// If the list has a model without its window, and is not the API vendor's own,
-// the server is also asked for /v1/model/info and /model_group/info, where
-// LiteLLM's proxy has the limits. That takes a few seconds at most and only adds
-// what the list left out, but the longest reply is then no more than a quarter of
-// the window. If nothing comes of it the list stands as it is.
+// If the list has a model without its window, the server is also asked for
+// /v1/model/info and /model_group/info, where LiteLLM's proxy has the limits. That
+// takes a few seconds at most and only adds what the list left out, but the
+// longest reply is then no more than a quarter of the window. If nothing comes of
+// it the list stands as it is.
 func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, error) {
 	c, err := h.connections.Get(connection)
 	if err != nil {
@@ -164,8 +164,6 @@ func (h *Harness) key(ctx context.Context, c Connection, env []string) (string, 
 		return "", &api.Error{Kind: api.NoKey, Message: fmt.Sprintf("the key of the connection %q is gone from the system's store: set it again", c.Name)}
 	case err != nil:
 		return "", &api.Error{Kind: api.KeyStore, Message: err.Error()}
-	case len(key) == 0 && c.BaseURL == "" && len(c.Headers) == 0: // the vendor's own address wants one
-		return "", &api.Error{Kind: api.NoKey, Message: fmt.Sprintf("the connection %q has no key", c.Name)}
 	}
 	return string(key), nil
 }
@@ -206,11 +204,11 @@ func (h *Harness) resolve(o Options) (Connection, log.Options, error) {
 }
 
 // mayTry says whether to ask a model for adaptive thinking of which the server
-// doesn't say that it takes it. The vendor's own server does say it. And what
-// the user has set for thinking would be mixed with ours.
+// doesn't say that it takes it. What the user has set for thinking would be mixed
+// with ours.
 func mayTry(c Connection) bool {
 	var extra map[string]json.RawMessage
 	_ = json.Unmarshal(c.Extra, &extra) // it was checked when it was read
 	_, set := extra["thinking"]
-	return c.API == APIMessages && !messages.Vendors(c.Address()) && !set
+	return c.API == APIMessages && !set
 }

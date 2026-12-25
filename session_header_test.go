@@ -1,7 +1,6 @@
 package deshi
 
 import (
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -82,31 +81,5 @@ func TestTheConnectionNamesTheSessionHeader(t *testing.T) {
 	}
 	if n := count(c.events(), func(r CommandResult) bool { return strings.Contains(r.Text, "[]") }); n != 1 {
 		t.Errorf("the command had the variable:\n%s", script(c.events()))
-	}
-}
-
-// The vendor of the API gets no id, however its address is written.
-func TestTheVendorGetsNoSession(t *testing.T) {
-	sent := make(chan http.Header, 1)
-	b := newBakery(t, func(c *Config) {
-		c.HTTP = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
-			if strings.EqualFold(r.URL.Hostname(), "api.anthropic.com") {
-				sent <- r.Header
-				return &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{}, Body: http.NoBody}, nil
-			}
-			return http.DefaultTransport.RoundTrip(r)
-		})}
-	})
-	for _, address := range []string{"", "https://API.anthropic.com:443/"} {
-		b.must(b.SaveConnection(Connection{Name: "vendor", API: APIMessages, BaseURL: address}))
-		b.must(b.SetKey("vendor", []byte(secret)))
-		s, err := b.Create(t.Context(), b.folder, Options{Connection: "vendor", Model: "baker-1"})
-		b.must(err)
-		c := b.watch(s)
-		c.say("Bake")
-		c.ends(1)
-		if h := <-sent; h.Get("X-Session-Id") != "" || h.Get("X-Api-Key") == "" {
-			t.Errorf("%q got %v", address, h)
-		}
 	}
 }

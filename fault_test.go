@@ -201,10 +201,7 @@ func TestNoKey(t *testing.T) {
 	oven := connections[0]
 	oven.Name, oven.KeyEnv = "oven", "OVEN_KEY"
 	b.must(b.SaveConnection(oven))
-	b.must(b.SaveConnection(Connection{Name: "vendor", API: APIMessages}))
-	for name, want := range map[string]string{
-		"oven": "no key: the variable OVEN_KEY is not set", "vendor": `no key: the connection "vendor" has no key`,
-	} {
+	for name, want := range map[string]string{"oven": "no key: the variable OVEN_KEY is not set"} {
 		if _, err := b.Refresh(t.Context(), name); err == nil || err.Error() != want {
 			t.Errorf("%s: got %v", name, err)
 		}
@@ -219,8 +216,7 @@ func TestNoKey(t *testing.T) {
 	if n := len(b.posts()); n != 0 {
 		t.Errorf("%d requests were sent", n)
 	}
-	if err := b.SaveConnection(Connection{Name: "chat", API: APIChat}); err == nil {
+	if err := b.SaveConnection(Connection{Name: "chat", API: APIChat, BaseURL: oven.BaseURL}); err == nil {
 		t.Error("an API without an adapter was taken")
 	}
-	b.must(b.DeleteConnection("vendor"))
 }

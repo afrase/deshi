@@ -29,6 +29,9 @@ func addConnection(ctx context.Context, args []string, std streams) error {
 	if *api == "" {
 		return wrong("--api says how the server is spoken to: --api messages")
 	}
+	if *address == "" {
+		return wrong("--url says where the server is")
+	}
 
 	harness, err := newHarness()
 	if err != nil {

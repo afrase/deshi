@@ -28,14 +28,14 @@ const (
 type Connection struct {
 	Name    string
 	API     API
-	BaseURL string // "" is the vendor's own
+	BaseURL string
 	KeyEnv  string // a variable to take the key from instead of the system's store
 	HasKey  bool   // a key is stored for this address; Save ignores it
 	// Headers are added to each request, in place of one of the same name. An
 	// empty value removes that. ${NAME} stands for a variable, and
 	// ${DESHI_SESSION} for the chat's id: a header with it is left out of a
 	// request that is of no chat. All requests of a chat have its id as
-	// X-Session-Id already, unless they go to the API vendor's own address.
+	// X-Session-Id already.
 	Headers   map[string]string
 	Extra     json.RawMessage   // an object, merged into each request's body; null removes a field
 	Reasoning string            // Chat Completions: the field to send reasoning back in; "" for none
@@ -59,16 +59,7 @@ type Model struct {
 }
 
 // Address is where the API's paths begin, without a slash at its end.
-func (c Connection) Address() string {
-	switch {
-	case c.BaseURL != "":
-		return strings.TrimRight(c.BaseURL, "/")
-	case c.API == Messages:
-		return "https://api.anthropic.com"
-	default:
-		return "https://api.openai.com/v1"
-	}
-}
+func (c Connection) Address() string { return strings.TrimRight(c.BaseURL, "/") }
 
 var (
 	nameForm     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -115,6 +106,8 @@ func (c Connection) check() error {
 func (c Connection) origin() (string, error) {
 	u, err := url.Parse(c.Address())
 	switch {
+	case c.BaseURL == "":
+		return "", errors.New("it needs the address of a server")
 	case err != nil:
 		return "", errors.New("the address can't be read") // the error would quote it
 	case u.Scheme != "http" && u.Scheme != "https", u.Hostname() == "":

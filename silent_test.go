@@ -353,8 +353,8 @@ func TestTwoChatsWithASilentModel(t *testing.T) {
 	}
 }
 
-// Where the user has set thinking, or the server is the vendor's own, a model
-// is asked for no more than its list says.
+// Where the user has set thinking, a model is asked for no more than its list
+// says.
 func TestWhereThinkingIsNotTried(t *testing.T) {
 	b := newBakery(t, nil)
 	b.silent(all)
@@ -362,17 +362,15 @@ func TestWhereThinkingIsNotTried(t *testing.T) {
 	b.must(err)
 	oven := connections[0].BaseURL
 	for name, c := range map[string]struct {
-		url, extra string
-		want       bool
+		extra string
+		want  bool
 	}{
-		"any server":       {oven, "", true},
-		"another setting":  {oven, `{"metadata":null}`, true},
-		"thinking is set":  {oven, `{"thinking":{"type":"disabled"}}`, false},
-		"it is taken away": {oven, `{"thinking":null}`, false},
-		"the vendor's own": {"", "", false},
-		"and written out":  {"https://api.anthropic.com/", "", false},
+		"nothing":          {"", true},
+		"another setting":  {`{"metadata":null}`, true},
+		"thinking is set":  {`{"thinking":{"type":"disabled"}}`, false},
+		"it is taken away": {`{"thinking":null}`, false},
 	} {
-		b.must(b.SaveConnection(Connection{Name: "shed", API: APIMessages, BaseURL: c.url, Extra: []byte(c.extra)}))
+		b.must(b.SaveConnection(Connection{Name: "shed", API: APIMessages, BaseURL: oven, Extra: []byte(c.extra)}))
 		_, o, err := b.resolve(Options{Connection: "shed", Model: "bun", Effort: "max"})
 		want := log.Options{Connection: "shed", API: "messages", URL: o.URL, Model: "bun", Effort: "max", Adaptive: c.want, Unsure: c.want}
 		if err != nil || !reflect.DeepEqual(o, want) {

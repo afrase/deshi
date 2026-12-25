@@ -67,13 +67,11 @@ func (a *Adapter) Models(ctx context.Context) ([]api.Model, error) {
 		}
 		query.Set("after_id", page.LastID)
 	}
-	if !Vendors(a.conn.URL) {
-		a.conn.Complete(ctx, a.header(), models)
-		// A caller who gave up wants no list with half of the limits. One whose
-		// time is up still gets the list, which was there in time.
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return nil, ctx.Err()
-		}
+	a.conn.Complete(ctx, a.header(), models)
+	// A caller who gave up wants no list with half of the limits. One whose time
+	// is up still gets the list, which was there in time.
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return nil, ctx.Err()
 	}
 	return models, nil
 }

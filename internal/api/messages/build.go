@@ -8,8 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"strings"
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
@@ -17,9 +15,6 @@ import (
 )
 
 const (
-	// DefaultURL is the vendor's own address.
-	DefaultURL = "https://api.anthropic.com"
-
 	version = "2026-10-21"
 	// The API needs a limit. This one is for a model nothing is known of.
 	defaultOutput = 32_000
@@ -28,18 +23,8 @@ const (
 // Adapter is the api.Adapter for this API.
 type Adapter struct{ conn api.Connection }
 
-// New makes an adapter. A connection without an address gets the vendor's.
-func New(conn api.Connection) *Adapter {
-	conn.URL = cmp.Or(conn.URL, DefaultURL)
-	return &Adapter{conn}
-}
-
-// Vendors says whether an address is on the vendor's own host.
-func Vendors(address string) bool {
-	own, _ := url.Parse(DefaultURL)
-	u, err := url.Parse(address)
-	return err == nil && strings.EqualFold(u.Hostname(), own.Hostname())
-}
+// New makes an adapter.
+func New(conn api.Connection) *Adapter { return &Adapter{conn} }
 
 func (a *Adapter) header() http.Header {
 	h := http.Header{}
@@ -47,8 +32,8 @@ func (a *Adapter) header() http.Header {
 	if a.conn.Key != "" {
 		h.Set("X-Api-Key", a.conn.Key)
 	}
-	// Gateways that keep records group requests by it. The vendor doesn't.
-	if a.conn.Session != "" && !Vendors(a.conn.URL) {
+	// Gateways that keep records group requests by it. Others pass over it.
+	if a.conn.Session != "" {
 		h.Set("X-Session-Id", a.conn.Session)
 	}
 	return h
