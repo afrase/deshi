@@ -6,7 +6,7 @@ A small coding agent, as a Go library and a command. 弟子 (deshi) is Japanese 
 
 What it is meant to be:
 
-- **One tool to work with, a shell command.** No edit, search, todo or plan tools. The system prompt is a few sentences. A second tool, `mcp`, reaches the tools that the program around it adds.
+- **One tool to work with, a shell command.** No edit, search, todo or plan tools. The system prompt is a few sentences. A second tool, `mcp`, reaches the tools of your MCP servers and those that the program around it adds.
 - **Every chat is one file that only grows.** What the model is sent is built from that file and from nothing else, so a chat survives a crash, can go back to any earlier point, and can be forked.
 - **Your own key and your own address.** OpenAI Responses, Anthropic Messages, and OpenAI Chat Completions for compatible servers.
 - **Nothing about a model is written in the code.** What it can do comes from its server, from you, or from a public list that is fetched and can be turned off.
@@ -80,6 +80,33 @@ A chat goes on when its model or its API changes, in any direction. Only the rea
 
 Chats and connections are in `~/.deshi`, or in the folder that `DESHI_HOME` names. A chat's log holds all that was said and printed, secrets included.
 
+## MCP servers
+
+A chat can use the tools of servers that speak the [Model Context Protocol](https://modelcontextprotocol.io). Yours are in `~/.deshi/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "garden": {"command": "garden-server", "args": ["--read-only"], "env": {"GARDEN_KEY": "${GARDEN_KEY}"}},
+    "bakery": {"url": "https://bakery.example/mcp", "headers": {"Authorization": "Bearer ${BAKERY_KEY}"}}
+  }
+}
+```
+
+A server has a `command` that is started here, or a `url`. `${NAME}` stands for a variable of the environment, and `${NAME:-WORD}` for WORD if there is none, so keys need not be in the file. `"enabled": false` turns a server off. `"timeout"` is how many seconds a call may go without a sign of life, 300 if nothing is said.
+
+A project's servers are in the nearest `.mcp.json` from the chat's folder up to the top of its repository, in the form that other agents use, where the timeout is in milliseconds. A project's server takes the place of yours with the same name. **The command starts what a project's file names, without asking**, just as it runs the model's commands.
+
+```sh
+deshi mcp list             # what a chat in this folder can use; starts nothing
+deshi mcp check [NAME]     # starts them, and says how many tools each has or what is wrong
+```
+
+- A server starts when the model first looks at it or calls it. Each chat has its own. It ends when the chat is closed, when its entry changes, and 30 minutes after its last use. The model is told when what the server held for it is gone.
+- The model hears of a server's tools with the next message once a chat or `deshi mcp check` has reached it, and until then only of its name.
+- A change of the files counts from the next message on, in chats that are open too.
+- A server that wants a sign-in in the browser can't be used yet: the call and the check say so.
+
 ## As a library
 
 ```go
@@ -102,7 +129,9 @@ The program can give a chat tools of its own, as a `deshi.ToolServer`: a name, a
 chat.Serve(shelf{}) // it has the methods Name, Tools and Call
 ```
 
-A note with the next message names the servers and their tools, and later ones tell only what has changed, so servers may come, change and go in the middle of a chat. The model calls them all with the one tool `mcp`, which also lists a server's tools and explains one. A call has a `deshi.CommandStarted` with the server and the tool, and a `deshi.CommandResult`. A mere look at what there is has only the result. All of a result is in the chat's folder, and `Config.Fit` makes its pictures small enough for a server. A call is never made twice, and it ends at once with `chat.Stop`. A tool with `Asks` puts a question to the user, and a `chat.Steer` takes that back. Servers of the Model Context Protocol are not there yet.
+A note with the next message names the servers and their tools, and later ones tell only what has changed, so servers may come, change and go in the middle of a chat. The model calls them all with the one tool `mcp`, which also lists a server's tools and explains one. A call has a `deshi.CommandStarted` with the server and the tool, and a `deshi.CommandResult`. A mere look at what there is has only the result. All of a result is in the chat's folder, and `Config.Fit` makes its pictures small enough for a server. A call is never made twice, and it ends at once with `chat.Stop`. A tool with `Asks` puts a question to the user, and a `chat.Steer` takes that back.
+
+The user's MCP servers are there without any of that. `harness.MCPServers` lists those for a folder with their state, `SaveMCPServer`, `DeleteMCPServer` and `TurnMCPServer` change the user's file, and `CheckMCPServers` reaches them and says what is wrong. A `deshi.MCPServer` has its values as they are in the file, keys included, so hide them where you show them. `Config.ProjectServers` says whether the `.mcp.json` of a folder counts: without it, always. A server that you serve comes before one of the user's with the same name, and `Config.ServerNames` keeps your names from being saved for others.
 
 `Config.System` adds what the program has to say to the system prompt of each new chat. `Config.Prompt` replaces the prompt itself: `deshi.DefaultPrompt()` gives the text to show and to change, with `{folder}`, `{system}` and `{date}` where a chat's own facts go. A chat keeps the text it began with. On the command line `deshi prompt` prints the text and `--prompt FILE` uses another.
 
