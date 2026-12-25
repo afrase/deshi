@@ -9,7 +9,7 @@ What it is meant to be:
 - **One tool to work with, a shell command.** No edit, search, todo or plan tools. The system prompt is a few sentences. A second tool, `mcp`, reaches the tools that the program around it adds.
 - **Every chat is one file that only grows.** What the model is sent is built from that file and from nothing else, so a chat survives a crash, can go back to any earlier point, and can be forked.
 - **Your own key and your own address.** OpenAI Responses, Anthropic Messages, and OpenAI Chat Completions for compatible servers.
-- **Nothing about a model is written in the code.** What it can do comes from its server or from you.
+- **Nothing about a model is written in the code.** What it can do comes from its server, from you, or from a public list that is fetched and can be turned off.
 - **Made to be embedded.** The library never touches the program's working folder, environment, signals or default logger.
 
 macOS and Linux.
@@ -38,7 +38,7 @@ Then run a prompt in the current folder:
 deshi -p "The login test fails, fix it" --model work/MODEL
 ```
 
-`deshi models` lists the models, with the API that each is asked over and the efforts that are known. The chat's id goes to stderr: `--resume ID` goes on in that chat. `--json` prints every event, one to a line. `deshi --help` has the rest.
+`deshi models` lists the models, with the API that each is asked over, the efforts and the window that are known, and who said so. The chat's id goes to stderr: `--resume ID` goes on in that chat. `--json` prints every event, one to a line. `deshi --help` has the rest.
 
 Requests for a chat carry its id as `X-Session-Id`, by which gateways group what they record. The connection's `headers` in `connections.json` change that: a header of that name replaces it, and an empty value removes it. In a value `${NAME}` stands for a variable of the environment and `${DESHI_SESSION}` for the chat's id, for a gateway that wants another name:
 
@@ -50,7 +50,16 @@ A header with `${DESHI_SESSION}` is left out where no chat is involved, as when 
 
 A server is asked for its models as clients of OpenAI's APIs do it, and as those of Anthropic's do if the first answer has gaps. If the size of a window or the levels of effort are still missing, it is also asked for `/v1/model/info` and `/model_group/info`, with the same key. LiteLLM's proxy has them there. A server that has none of these does no harm. Without a window a chat is only made shorter once the server has refused it. The connection's `limits` in `connections.json` come before all that a server says: `"limits": {"MODEL": {"window": 200000, "output": 32000}}`.
 
-**Which API a model is asked over** is found without a request of its own. If you or the server's list say nothing of it, your message goes out over Responses. If the server refuses the API at once, the same message goes out over Messages, and then over Chat Completions. What answered is remembered for the model. No other failure changes the API. A server may answer over an API and lose something on the way, such as the model's reasoning, and deshi gets no sign of that. Choose the API yourself then, for one model or for all of a connection:
+**What the server leaves out comes from a public list.** Many servers list only names. [models.dev](https://models.dev) has the efforts, the sizes and the APIs of most models, so the command uses it after you and the server: whatever you wrote, the server lists or a refusal has shown comes first.
+
+- `https://models.dev/api.json` is fetched when `deshi connect add` asks the server for its models, and only if the copy in deshi's folder is missing or over a day old. It is never fetched for a chat or for `deshi models`.
+- The request says nothing of you, your connections or your models. It has no key and no cookie, its `User-Agent` is `deshi`, and it says which copy is there already. As with any request, the site sees your IP address.
+- `DESHI_CATALOG=off` turns it off: nothing is fetched, and a copy that is there isn't used. `DESHI_CATALOG=URL` names another list of the same form.
+- If it can't be fetched the old copy stays, and nothing else changes.
+
+A model gets the entry of the provider at the connection's address, or else that of its maker, who stands in front of the id (`MAKER/MODEL`) or is named by the list. Dots and dashes count as the same. If that gives no single entry, the list says nothing of the model.
+
+**Which API a model is asked over** is found without a request of its own. If neither you nor the server's list says anything of it, your message goes out first over the API that the public list has for the model, or over Responses if it has none. If the server refuses the API at once, the same message goes out over the next one: Responses, Messages, Chat Completions. If the server lists several, the public list decides which of them comes first. What answered is remembered for the model. No other failure changes the API. A server may answer over an API and lose something on the way, such as the model's reasoning, and deshi gets no sign of that. Choose the API yourself then, for one model or for all of a connection:
 
 ```sh
 deshi connect model work/MODEL --api chat    # or responses, messages, and auto to find it out again
@@ -65,7 +74,7 @@ A chat goes on when its model or its API changes, in any direction. Only the rea
 
 **How long a reply may be** has to be said only over Messages. If neither the server nor you say it, deshi asks for up to 32,000 tokens. If the server refuses that as too many, it goes on with the number that the server names, or with half, and remembers it. A number that only deshi has come up with is not shown as the model's limit, and a reply that is cut there lets the next one be twice as long. What you wrote under `limits` stays as it is.
 
-**Which efforts a model takes** is known from three places only: the server's list, a refusal that names them, and what you wrote under `models` in `connections.json`: `"models": {"MODEL": {"efforts": ["low", "high"]}}`. deshi has no list of its own. `--effort` takes any word all the same, and so should a program with a menu of them. If the server refuses it the chat goes on without it and says so, and the levels that the server named are remembered. `"no_effort": true` says that a model takes none.
+**Which efforts a model takes** is known from four places only: the server's list, a refusal that names them, the public list, and what you wrote under `models` in `connections.json`: `"models": {"MODEL": {"efforts": ["low", "high"]}}`. deshi has no list of its own. Where none of them knows a model, `deshi models` shows the efforts that at least half of the models in the public list take, and says that nobody has confirmed them. `--effort` takes any word all the same, and so should a program with a menu of them. If the server refuses it the chat goes on without it and says so, and the levels that the server named are remembered. `"no_effort": true` says that a model takes none.
 
 **The model's commands and tool calls run as you, without asking.** They can do what you can do. Use it in a folder you can restore.
 
@@ -97,7 +106,9 @@ A note with the next message names the servers and their tools, and later ones t
 
 `Config.System` adds what the program has to say to the system prompt of each new chat. `Config.Prompt` replaces the prompt itself: `deshi.DefaultPrompt()` gives the text to show and to change, with `{folder}`, `{system}` and `{date}` where a chat's own facts go. A chat keeps the text it began with. On the command line `deshi prompt` prints the text and `--prompt FILE` uses another.
 
-`harness.Models` gives what is known of each model, without a request: its size, its efforts, the API it will be asked over, and who said so (`FromUser`, `FromServer`, `FromRefusal`, or `FromNobody`). `Efforts` that are nil are unknown, and empty ones mean that the model takes none. When a turn has shown something new, as another API or an effort that is refused, a `deshi.OptionsChanged` says so.
+`harness.Models` gives what is known of each model, without a request: its size, its efforts, the API it will be asked over, and who said so (`FromUser`, `FromServer`, `FromRefusal`, `FromCatalog`, or `FromNobody`). Efforts that are `FromOthers` are only what most models take, so show them as not confirmed. `Efforts` that are nil are unknown, and empty ones mean that the model takes none. When a turn has shown something new, as another API or an effort that is refused, a `deshi.OptionsChanged` says so.
+
+`Config.Catalog` is the address of the public list, as `deshi.ModelsDev`. A library uses none unless you set it. `harness.Refresh` fetches it beside the server's list, at most once a day, and waits up to three seconds for it. If it takes longer it comes in the background, so call `harness.Models` each time you show the models.
 
 A chat that gets too full is made shorter by itself: the model writes a summary and goes on from that. Of a request that the server refuses, half of the old images and outputs are taken out before it is tried again, or all old images if the server says that it takes none. `chat.Compact` asks for a summary at any time, with a hint of what to keep. Called with `plain` it asks nobody and sends nothing, so it gets a chat going again whatever the server refuses. The log keeps everything.
 
