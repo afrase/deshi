@@ -57,22 +57,23 @@ func TestASilentModel(t *testing.T) {
 		model   fake.Model
 		want    string // the fields of all requests
 		refused string // the effort that the chat says was refused
+		doubt   bool   // both had to go, so nobody knows whether thinking was wrong
 	}{
-		"it takes all":                  {all, "TE", ""},
-		"no thinking":                   {noThinking, "TE|E", ""},
-		"no effort":                     {fake.Model{Adaptive: true}, "TE|T", "max"},
-		"neither":                       {fake.Model{}, "TE|E|-", "max"},
-		"both named at once":            {with(fake.Model{}, names("thinking, output_config: unknown fields")), "TE|E|-", "max"},
-		"in odd words":                  {with(noThinking, names("Extra inputs are not permitted")), "TE|E", ""},
-		"the effort, in odd words":      {with(fake.Model{Adaptive: true}, names("Extra inputs are not permitted")), "TE|E|-", "max"},
-		"422":                           {with(noThinking, answers(422)), "TE|E", ""},
-		"404":                           {with(noThinking, answers(404)), "TE|E", ""},
-		"404, both":                     {with(fake.Model{}, answers(404)), "TE|E|-", "max"},
-		"500":                           {with(noThinking, answers(500)), again("TE", 8) + "E", ""},
-		"500, both":                     {with(fake.Model{}, answers(500)), again("TE", 8) + "E|-", "max"},
-		"200 with an error in it":       {with(noThinking, fake.Reply{fake.StreamError{Type: "odd_error", Message: "Hm"}}), "TE|TE|TE|E", ""},
-		"200 with a known error in it":  {with(noThinking, fake.Reply{fake.StreamError{Type: "invalid_request_error", Message: "Hm"}}), "TE|E", ""},
-		"200 and the connection breaks": {with(noThinking, fake.Reply{fake.Break{}}), "TE|TE|TE|E", ""},
+		"it takes all":                  {all, "TE", "", false},
+		"no thinking":                   {noThinking, "TE|E", "", false},
+		"no effort":                     {fake.Model{Adaptive: true}, "TE|T", "max", false},
+		"neither":                       {fake.Model{}, "TE|E|-", "max", false},
+		"both named at once":            {with(fake.Model{}, names("thinking, output_config: unknown fields")), "TE|E|-", "max", false},
+		"in odd words":                  {with(noThinking, names("Extra inputs are not permitted")), "TE|E", "", false},
+		"the effort, in odd words":      {with(fake.Model{Adaptive: true}, names("Extra inputs are not permitted")), "TE|E|-", "max", true},
+		"422":                           {with(noThinking, answers(422)), "TE|E", "", false},
+		"404":                           {with(noThinking, answers(404)), "TE|E", "", false},
+		"404, both":                     {with(fake.Model{}, answers(404)), "TE|E|-", "max", true},
+		"500":                           {with(noThinking, answers(500)), again("TE", 8) + "E", "", false},
+		"500, both":                     {with(fake.Model{}, answers(500)), again("TE", 8) + "E|-", "max", true},
+		"200 with an error in it":       {with(noThinking, fake.Reply{fake.StreamError{Type: "odd_error", Message: "Hm"}}), "TE|TE|TE|E", "", false},
+		"200 with a known error in it":  {with(noThinking, fake.Reply{fake.StreamError{Type: "invalid_request_error", Message: "Hm"}}), "TE|E", "", false},
+		"200 and the connection breaks": {with(noThinking, fake.Reply{fake.Break{}}), "TE|TE|TE|E", "", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil, fake.Reply{fake.Thinking("Hm"), fake.Text("Baked.")}, fake.Reply{fake.Text("Again.")}, fake.Reply{fake.Text("Sliced.")})
@@ -92,7 +93,7 @@ func TestASilentModel(t *testing.T) {
 			last := c.want[strings.LastIndex(c.want, "|")+1:]
 			chat.say("Once more")
 			chat.ends(2)
-			thinks := strings.Contains(last, "T")
+			thinks := strings.Contains(last, "T") || c.doubt
 			m := b.loaf()
 			if (m.Adaptive == nil) != thinks || m.Adaptive != nil && *m.Adaptive || slices.Contains(m.Efforts, "max") != (c.refused == "") || len(m.Efforts) < 4 {
 				t.Errorf("then it is %+v", m)

@@ -22,6 +22,7 @@ type attempt struct {
 	before  *log.Options // to go back to if a guess was wrong; nil: none was made
 	guessed bool         // a guess was wrong, so there are no more of them for this chat
 	forget  *log.Shrink  // the model's own thinking is left out too; nil: it isn't
+	doubt   bool         // that thinking had to go: on a guess that was not enough
 	begun   bool         // the server has begun to answer with these options, so it takes them
 }
 
@@ -87,6 +88,7 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 		}
 		return true
 	}
+	a.doubt = a.before != nil && a.before.Adaptive && !a.options.Adaptive
 	for _, o := range from {
 		o.Refused, o.Effort = o.Effort, ""
 	}
@@ -128,7 +130,7 @@ func (a *attempt) goBack() {
 	if a.before == nil {
 		return
 	}
-	a.options, a.before, a.guessed, a.begun = *a.before, nil, true, false
+	a.options, a.before, a.guessed, a.doubt, a.begun = *a.before, nil, true, false, false
 	if a.options.Adaptive { // else only a halving is left, and that has no thinking either
 		a.forget = nil
 	}
@@ -136,6 +138,17 @@ func (a *attempt) goBack() {
 
 // changed says whether something is left out that the log still has.
 func (a *attempt) changed() bool { return !reflect.DeepEqual(a.options, a.logged) }
+
+// shown gives the options, now that the server took them, as far as they say
+// something of the model. A request with thinking and without the effort may
+// never have been sent.
+func (a *attempt) shown() log.Options {
+	o := a.options
+	if a.doubt {
+		o.Adaptive = a.logged.Adaptive
+	}
+	return o
+}
 
 // names says whether a failure speaks of one of these. The model's name may
 // have such a word in it, with or without what stands before its last slash.

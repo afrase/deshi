@@ -307,3 +307,46 @@ func TestAFieldAndTheSize(t *testing.T) {
 		})
 	}
 }
+
+// What one chat finds out counts for all others, so only what was shown does.
+// If thinking goes on a guess and the effort has to go too, thinking may have
+// been fine.
+func TestWhatIsLearned(t *testing.T) {
+	for name, c := range map[string]struct {
+		says   map[string]string // the words of the refusals
+		want   string
+		thinks bool // thinking is still tried
+	}{
+		"the effort, in odd words":            {map[string]string{"TE": "what?", "E": "what?"}, "TE 400 | E 400 | ok", true},
+		"the effort by name, after a guess":   {map[string]string{"TE": "what?", "E": "no effort"}, "TE 400 | E 400 | ok", true},
+		"the effort by name, then a guess":    {map[string]string{"TE": "no effort", "T": "what?"}, "TE 400 | T 400 | ok", false},
+		"thinking by name, then the effort":   {map[string]string{"TE": "no thinking", "E": "what?"}, "TE 400 | E 400 | ok", false},
+		"thinking by name, after wrong words": {map[string]string{"TE": "thinking and effort", "E": "no effort"}, "TE 400 | E 400 | ok", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, g := gated(t, fake.Reply{fake.Text("Baked.")}, fake.Reply{fake.Text("Sliced.")})
+			g.set(func(what string, _ int) (int, string) {
+				if words, ok := c.says[what]; ok {
+					return 400, words
+				}
+				return 0, ""
+			})
+			chat := b.createSilent("max")
+			chat.say("Bake")
+			chat.ends(1)
+			if m := b.loaf(); (m.Adaptive == nil) != c.thinks || slices.Contains(m.Efforts, "max") {
+				t.Errorf("it learned %+v", m)
+			}
+			other := b.createSilent("")
+			other.say("Slice")
+			other.ends(1)
+			want := c.want + " | ok"
+			if c.thinks {
+				want = c.want + " | T ok"
+			}
+			if got := strings.Replace(g.requests(), "2 x ok", "ok | ok", 1); got != want {
+				t.Errorf("got  %s\nwant %s", got, want)
+			}
+		})
+	}
+}
