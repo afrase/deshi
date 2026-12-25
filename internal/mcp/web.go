@@ -114,7 +114,7 @@ func stay(req *http.Request, via []*http.Request) error {
 		err = errors.New("it redirects to a page, as if for a sign-in, and that can't be followed with a message")
 	}
 	if err != nil {
-		deliveryOf(req.Context()).note(func(d *delivery) { d.err = err })
+		deliveryOf(req.Context()).note(func(d *delivery) { d.refused = err })
 	}
 	return err
 }
@@ -229,7 +229,7 @@ type limited struct {
 
 func (l *limited) Read(p []byte) (int, error) {
 	if l.left <= 0 {
-		l.over.note(func(d *delivery) { d.err = errTooMuch })
+		l.over.note(func(d *delivery) { d.refused = errTooMuch })
 		return 0, errTooMuch
 	}
 	n, err := l.ReadCloser.Read(p[:min(int64(len(p)), l.left)])

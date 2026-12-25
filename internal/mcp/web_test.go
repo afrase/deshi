@@ -185,7 +185,7 @@ func TestRedirects(t *testing.T) {
 			return true
 		})
 		c, err := Connect(t.Context(), config)
-		if e := failure(t, c, err); !strings.Contains(e.Text, "it redirects to") || strings.Contains(e.Text, key) {
+		if e := failure(t, c, err); !strings.HasPrefix(e.Text, "it redirects to") || strings.Contains(e.Text, key) {
 			t.Errorf("to %s: %s", target, e.Text)
 		}
 	}
@@ -198,6 +198,7 @@ func TestNobodyThere(t *testing.T) {
 	config, v, f := behind(t, mcptest.Script{})
 	s := httptest.NewServer(f)
 	config.URL = s.URL + "/?token=" + key
+	config.Headers = map[string]string{"Connection": "close"} // or the call may still find an old one
 	open(t, config, v)
 	s.CloseClientConnections()
 	s.Close()

@@ -65,6 +65,7 @@ type delivery struct {
 	challenge []string
 	body      string // what the server said with an error
 	err       error  // of the way there
+	refused   error  // why its answer is not taken
 }
 
 type deliveryKey struct{}
@@ -117,6 +118,10 @@ func (d *delivery) wrong(err error) *Error {
 		}
 	case answer != nil:
 		e.Text = answer.Message
+	case d.refused != nil:
+		e.Text = d.refused.Error()
+	case d.err != nil && d.sent:
+		e.Text = "the connection broke off: " + onItsOwn(d.err)
 	case d.err != nil:
 		e.Text = "it can't be reached: " + onItsOwn(d.err)
 	default:

@@ -350,6 +350,9 @@ func TestServerThatDies(t *testing.T) {
 				t.Errorf("it came %d times", n)
 			}
 			if w != program {
+				if !strings.HasPrefix(e.Text, "the connection broke off: ") {
+					t.Errorf("said: %s", e.Text)
+				}
 				// Only the request broke off.
 				if r := v.call(t, "count", "{}"); r.Text != "2" {
 					t.Errorf("count: %+v", r)
