@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -50,25 +52,31 @@ type web struct {
 	next    http.RoundTripper // with what the caller has put around it
 	base    *http.Transport
 	clean   blank
+	sieve   *sieve
+	ctx     context.Context //nolint:containedctx // that of the answers to the server's own requests
+	over    context.CancelFunc
 	// missed is called when a notice of the server may have been lost.
 	missed func()
 	// lost is called when the server knows the session no more.
 	lost func()
 }
 
-func newWeb(config Config, clean blank) (*web, error) {
+func newWeb(config Config, clean blank, sieve *sieve) (*web, error) {
 	u, err := url.Parse(config.URL)
 	if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
 		return nil, errors.New("its address is not one of the kind https://host/path")
 	}
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
-	w := &web{address: config.URL, headers: http.Header{}, clean: clean, base: &http.Transport{
+	w := &web{address: config.URL, headers: http.Header{}, clean: clean, sieve: sieve, base: &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
 		DialContext:         dialer.DialContext,
 		ForceAttemptHTTP2:   true,
 		TLSHandshakeTimeout: 10 * time.Second,
 		IdleConnTimeout:     90 * time.Second,
+		// Or each of many answers to the server would need a connection of its own.
+		MaxIdleConnsPerHost: maxAsked,
 	}}
+	w.ctx, w.over = context.WithCancel(context.Background())
 	w.headers.Set("User-Agent", config.Client)
 	for name, value := range config.Headers {
 		w.headers.Set(name, value)
@@ -87,7 +95,12 @@ func (w *web) begin() sdk.Transport {
 	}
 }
 
+// leave calls off the answers to the server's own requests, for which the SDK
+// would wait without an end.
+func (w *web) leave() { w.over() }
+
 func (w *web) end(session io.Closer) {
+	w.leave()
 	if session != nil {
 		_ = session.Close()
 	}
@@ -142,6 +155,10 @@ func (w *web) RoundTrip(req *http.Request) (resp *http.Response, err error) {
 			resp, err = nil, errors.New("an internal error")
 		}
 	}()
+	if id, ok := replyTo(req); ok {
+		defer w.sieve.answered(id)
+		return w.reply(req)
+	}
 	d := deliveryOf(req.Context())
 	req = req.Clone(req.Context())
 	maps.Copy(req.Header, w.headers)
@@ -163,9 +180,49 @@ func (w *web) RoundTrip(req *http.Request) (resp *http.Response, err error) {
 			w.lost()
 		}
 	}
-	if !streams(resp) {
+	if streams(resp) {
+		resp.Body = &strained{Closer: resp.Body, from: bufio.NewReader(resp.Body), sieve: w.sieve, over: d}
+	} else {
 		resp.Body = &limited{ReadCloser: resp.Body, left: maxMessage, over: d}
 	}
+	return resp, nil
+}
+
+// replyTo says whether a request brings the server an answer, and to which of its
+// own requests.
+func replyTo(req *http.Request) (jsonrpc.ID, bool) {
+	if req.Method != http.MethodPost || req.GetBody == nil {
+		return jsonrpc.ID{}, false
+	}
+	body, err := req.GetBody()
+	if err != nil {
+		return jsonrpc.ID{}, false
+	}
+	defer func() { _ = body.Close() }()
+	data, _ := io.ReadAll(body) // it is in the memory
+	m, _ := jsonrpc.DecodeMessage(data)
+	r, ok := m.(*jsonrpc.Response)
+	if !ok {
+		return jsonrpc.ID{}, false
+	}
+	return r.ID, true
+}
+
+// reply sends such an answer. The SDK sends it with a context that is never done,
+// and closes no connection before it has arrived. So this one has a limit, and
+// ends with the connection.
+func (w *web) reply(req *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithTimeout(w.ctx, replyLimit)
+	defer cancel()
+	req = req.Clone(ctx)
+	maps.Copy(req.Header, w.headers)
+	resp, err := w.next.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	said, _ := io.ReadAll(io.LimitReader(resp.Body, maxFailure)) // it says nothing but why it is refused
+	_ = resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(said))
 	return resp, nil
 }
 

@@ -134,7 +134,7 @@ func (e *endless) Read(p []byte) (int, error) {
 
 func TestEventWithoutEnd(t *testing.T) {
 	var body endless
-	if err := (&hearer{out: io.Discard}).pass(&body); err != nil || body.read > maxMessage/2 {
+	if err := (&hearer{out: io.Discard, sieve: &sieve{}}).pass(&body); err != nil || body.read > maxMessage/2 {
 		t.Errorf("%d bytes of empty lines were kept: %v", body.read, err)
 	}
 }

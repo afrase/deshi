@@ -2,13 +2,11 @@ package mcp
 
 import (
 	"bufio"
-	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -43,7 +41,7 @@ func (w *web) hear(req *http.Request) *http.Response {
 // relay writes to out what the server tells, until nobody listens any more.
 func (w *web) relay(req *http.Request, out io.Writer) {
 	ctx := req.Context()
-	h := &hearer{out: out}
+	h := &hearer{out: out, sieve: w.sieve}
 	client := &http.Client{Transport: w.next, CheckRedirect: stay}
 	pause := firstPause
 	for again := false; ; again = true {
@@ -115,48 +113,24 @@ func anew(req *http.Request, last string) (*http.Request, error) {
 // end the connection.
 type hearer struct {
 	out   io.Writer
+	sieve *sieve
 	id    string        // of the last event
 	pause time.Duration // that the server has asked for
 }
-
-// lineCost is about what is kept for a line beside its text.
-const lineCost = 64
 
 var errUnheard = errors.New("there is nothing more to hear")
 
 // pass returns nil when the stream breaks, and an error when it is over for good.
 func (h *hearer) pass(body io.Reader) error {
 	r := bufio.NewReader(body)
-	var data [][]byte
-	size := 0
 	for {
-		line, err := readLine(r)
+		e, err := readEvent(r)
 		if err != nil {
 			return nil //nolint:nilerr // a broken stream is opened again, whatever broke it
 		}
-		line = bytes.TrimRight(line, "\r\n")
-		if len(line) == 0 {
-			if err := h.tell(bytes.Join(data, []byte("\n"))); err != nil {
-				return err
-			}
-			data, size = nil, 0
-			continue
-		}
-		field, value, _ := bytes.Cut(line, []byte(":"))
-		value = bytes.TrimPrefix(value, []byte(" "))
-		switch string(field) {
-		case "data":
-			// An empty line takes memory too, and there may be no end of them.
-			if size += len(line) + lineCost; size > maxMessage {
-				return nil
-			}
-			data = append(data, value)
-		case "id":
-			h.id = strings.Clone(string(value))
-		case "retry":
-			if ms, err := strconv.ParseInt(string(value), 10, 32); err == nil && ms > 0 {
-				h.pause = time.Duration(ms) * time.Millisecond
-			}
+		h.id, h.pause = cmp.Or(e.id, h.id), cmp.Or(e.pause, h.pause)
+		if err := h.tell(e.data); err != nil {
+			return err
 		}
 	}
 }
@@ -172,6 +146,9 @@ func (h *hearer) tell(data []byte) error {
 		if answer.Error != nil {
 			return errUnheard
 		}
+		return nil
+	}
+	if !h.sieve.lets(m) {
 		return nil
 	}
 	line, err := jsonrpc.EncodeMessage(m)

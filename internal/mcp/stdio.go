@@ -34,6 +34,7 @@ type process struct {
 	program *shell.Program
 	in      *os.File
 	clean   blank
+	sieve   *sieve
 	last    tail // of what it wrote that was no message
 
 	messages chan jsonrpc.Message
@@ -46,7 +47,7 @@ type process struct {
 }
 
 // startProcess runs the server. It gives errors in words for the user.
-func startProcess(config Config, clean blank) (*process, error) {
+func startProcess(config Config, clean blank, sieve *sieve) (*process, error) {
 	files := make([]*os.File, 0, 6)
 	closeAll := func(files []*os.File) {
 		for _, f := range files {
@@ -72,7 +73,7 @@ func startProcess(config Config, clean blank) (*process, error) {
 	}
 	closeAll([]*os.File{stdin, stdout, stderr})
 	p := &process{
-		program: program, in: in, clean: clean,
+		program: program, in: in, clean: clean, sieve: sieve,
 		messages: make(chan jsonrpc.Message),
 		silent:   make(chan struct{}),
 		quiet:    make(chan struct{}),
@@ -130,6 +131,9 @@ func (p *process) listen(out io.Reader) error {
 			p.last.add(line)
 		}
 		for _, m := range messages {
+			if !p.sieve.lets(m) {
+				continue
+			}
 			select {
 			case p.messages <- m:
 			case <-p.dropped:
@@ -179,6 +183,9 @@ func decode(line []byte) []jsonrpc.Message {
 // write hands the server a message. It returns when ctx is done, also if the
 // server doesn't read.
 func (p *process) write(ctx context.Context, m jsonrpc.Message) error {
+	if r, ok := m.(*jsonrpc.Response); ok {
+		defer p.sieve.answered(r.ID)
+	}
 	data, err := jsonrpc.EncodeMessage(m)
 	if err != nil {
 		return err
@@ -213,10 +220,15 @@ func (p *process) write(ctx context.Context, m jsonrpc.Message) error {
 
 func (p *process) begin() sdk.Transport { return &pipe{process: p, closed: make(chan struct{})} }
 
-// end closes the server's input and returns when nothing of it is left.
-func (p *process) end(session io.Closer) {
+// leave closes the server's input, which ends all that waits for it to read.
+func (p *process) leave() {
 	p.drop.Do(func() { close(p.dropped) })
 	_ = p.in.Close()
+}
+
+// end returns when nothing of the server is left.
+func (p *process) end(session io.Closer) {
+	p.leave()
 	if session != nil {
 		_ = session.Close()
 	}

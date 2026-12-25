@@ -395,7 +395,7 @@ func TestFlood(t *testing.T) {
 	for _, w := range ways {
 		t.Run(string(w), func(t *testing.T) {
 			v := connect(t, w, mcptest.Script{})
-			if e := v.fails(t.Context(), t, "flood"); e.NotRun || !strings.Contains(e.Text, "more than 16 MiB") && w != events {
+			if e := v.fails(t.Context(), t, "flood"); e.NotRun || !strings.Contains(e.Text, "more than 16 MiB") {
 				t.Errorf("failed: %+v", e)
 			}
 		})

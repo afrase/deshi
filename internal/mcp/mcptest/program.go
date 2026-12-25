@@ -84,6 +84,7 @@ func serve(script Script) int {
 	var mu sync.Mutex
 	cancels := map[string]context.CancelFunc{}
 	in := bufio.NewReader(os.Stdin)
+	listed := false
 	for {
 		text, err := in.ReadBytes('\n')
 		if err != nil {
@@ -109,6 +110,10 @@ func serve(script Script) int {
 		}
 		if m.ID == nil {
 			continue
+		}
+		listed = listed || m.Method == "tools/list"
+		if script.Flood != "" && listed && m.Method == "" {
+			select {} // it reads no more
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		mu.Lock()

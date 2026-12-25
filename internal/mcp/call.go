@@ -166,10 +166,9 @@ func (c *Client) forget(token string) {
 	delete(c.alive, token)
 }
 
-// progress is a sign of life of a call. The SDK's goroutine brings it, so
-// a panic must not get out.
-func (c *Client) progress(params *sdk.ProgressNotificationParams) {
-	token, _ := params.ProgressToken.(string)
+// progress is a sign of life of a call. What reads the server's messages brings
+// it, so a panic must not get out.
+func (c *Client) progress(token string) {
 	c.mu.Lock()
 	alive := c.alive[token]
 	c.mu.Unlock()

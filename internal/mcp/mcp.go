@@ -23,6 +23,7 @@ var (
 	startLimit = 60 * time.Second // a first start may download the server
 	listLimit  = 60 * time.Second
 	checkLimit = 10 * time.Second // for a server after a call that was given up
+	replyLimit = 10 * time.Second // for a server to take an answer to what it asked
 )
 
 // The protocol has two eras: a connection begins with initialize in one, and
@@ -70,6 +71,9 @@ type server interface {
 	wrong(d *delivery, err error) *Error
 	// words are the last ones of a program, "" if there are none.
 	words() string
+	// leave has nobody wait for the server any more. It may be called again, and
+	// end does it first.
+	leave()
 	// end closes the connection, which may be nil, and returns when nothing is
 	// left of what was started.
 	end(session io.Closer)
@@ -135,15 +139,16 @@ func Connect(ctx context.Context, config Config) (*Client, error) {
 }
 
 func (c *Client) reach() error {
+	sieve := &sieve{changed: c.noticed, progress: c.progress}
 	if c.config.Command != "" {
-		p, err := startProcess(c.config, c.clean)
+		p, err := startProcess(c.config, c.clean, sieve)
 		if err != nil {
 			return err
 		}
 		c.server = p
 		return nil
 	}
-	w, err := newWeb(c.config, c.clean)
+	w, err := newWeb(c.config, c.clean, sieve)
 	if err != nil {
 		return err
 	}
@@ -157,12 +162,14 @@ func (c *Client) reach() error {
 func (c *Client) begin(ctx context.Context) *Error {
 	ctx, cancel := c.during(ctx)
 	defer cancel()
+	// The SDK closes what it could not begin, and that waits for the server too.
+	defer context.AfterFunc(ctx, c.server.leave)()
 	client := sdk.NewClient(&sdk.Implementation{Name: c.config.Client, Version: c.config.Version}, &sdk.ClientOptions{
 		// None of what a server could ask of a client.
-		Capabilities:                &sdk.ClientCapabilities{},
-		MultiRoundTrip:              &sdk.MultiRoundTripOptions{Disabled: true},
-		ToolListChangedHandler:      func(context.Context, *sdk.ToolListChangedRequest) { c.noticed() },
-		ProgressNotificationHandler: func(_ context.Context, r *sdk.ProgressNotificationClientRequest) { c.progress(r.Params) },
+		Capabilities:   &sdk.ClientCapabilities{},
+		MultiRoundTrip: &sdk.MultiRoundTripOptions{Disabled: true},
+		// The sieve hears it first. Without this the SDK doesn't ask to be told.
+		ToolListChangedHandler: func(context.Context, *sdk.ToolListChangedRequest) { c.noticed() },
 	})
 	client.AddSendingMiddleware(once)
 	for i, version := range eras {

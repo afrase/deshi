@@ -26,6 +26,7 @@ type Script struct {
 	Mute    string // a method that it never answers
 	Endless bool   // its list of tools has no last page
 	Restive bool   // it says with each list that its tools have changed
+	Flood   string // a method that it sends without an end, "ping" as a request; it writes "flooded" at the 50,000th
 
 	// Only of a program:
 	Rubbish  string // it prints that first
@@ -170,10 +171,37 @@ func (c *core) listen(f func(message any)) (stop func()) {
 	c.next++
 	id := c.next
 	c.listeners[id] = f
+	if c.script.Flood != "" && len(c.listeners) == 1 {
+		go c.flood()
+	}
 	return func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		delete(c.listeners, id)
+	}
+}
+
+// flood goes on as long as there is somebody to hear it.
+func (c *core) flood() {
+	for i := 1; ; i++ {
+		m := object{"jsonrpc": "2.0", "method": c.script.Flood}
+		if c.script.Flood == "ping" {
+			m["id"] = i
+		} else {
+			m["params"] = object{"progressToken": "none", "progress": i, "level": "info", "data": "crumbs"}
+		}
+		c.mu.Lock()
+		over := len(c.listeners) == 0
+		for _, tell := range c.listeners {
+			tell(m)
+		}
+		c.mu.Unlock()
+		if over {
+			return
+		}
+		if i == 50_000 {
+			c.write("flooded")
+		}
 	}
 }
 
