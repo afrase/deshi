@@ -35,32 +35,36 @@ var chatFile = view.Shown("log.jsonl")
 func room(records []log.Record, window int64) int {
 	const most = math.MaxInt64
 	var size, taken int64
-	least, refused := int64(most), false
+	least, now := int64(most), int64(most) // now: since the last reply or compaction
+	var model log.By
 	for _, r := range records {
 		switch b := r.Body.(type) {
 		case log.Options:
-			least, taken, refused = most, 0, false
+			if by := (log.By{b.API, b.URL, b.Model}); by != model {
+				model, least, taken = by, most, 0
+			}
+			now = most // the last refusals were for a field that is no longer sent
 		case log.Compact:
-			taken, refused = 0, false
+			least, now, taken = min(least, now), most, 0
 		case log.Request:
 			size = b.Bytes
 		case log.Reply:
 			if b.Cut {
 				continue
 			}
-			taken, refused = max(taken, size), false
+			least, now, taken = min(least, now), most, max(taken, size)
 			if size >= least { // so the size was not the reason
 				least = most
 			}
 		case log.Void:
 			if kind := ErrorKind(b.Error.Kind); kind == KindTooBig || kind == KindRefused {
-				least, refused = min(least, size), true
+				now = min(now, size)
 			}
 		default:
 		}
 	}
-	if refused {
-		least = min(least, taken)
+	if now < most {
+		least = min(least, now, taken)
 	}
 	return int(min(int64(share(window)), max(least/4, leastRoom)))
 }

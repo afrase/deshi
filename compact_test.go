@@ -739,8 +739,13 @@ func TestRoom(t *testing.T) {
 		"it was taken after all":   {0, []log.Body{request(100_000), refusal, log.Reply{}}, 64 << 10},
 		"the last one was no help": {0, []log.Body{request(80_000), log.Reply{}, log.Compact{}, request(60_000), refusal}, 6000},
 		"it was refused once":      {0, []log.Body{request(80_000), refusal, log.Compact{}, request(20_000), log.Reply{}}, 20_000},
-		"but by another model":     {0, []log.Body{request(80_000), refusal, log.Options{}}, 64 << 10},
-		"another reason":           {0, []log.Body{request(100), log.Void{Error: log.Error{Kind: string(KindOverloaded)}}}, 64 << 10},
+		"but by another model":     {0, []log.Body{request(80_000), refusal, log.Options{Model: "bun"}}, 64 << 10},
+		"but with another effort":  {0, []log.Body{request(80_000), refusal, log.Options{Effort: "low"}, log.Reply{}}, 64 << 10},
+		"it was the effort": {
+			0, []log.Body{request(80_000), refusal, log.Compact{}, request(3010), refusal, request(3000), log.Options{Effort: "low"}, log.Reply{}, request(4000), log.Reply{}},
+			20_000,
+		},
+		"another reason": {0, []log.Body{request(100), log.Void{Error: log.Error{Kind: string(KindOverloaded)}}}, 64 << 10},
 	} {
 		var records []log.Record
 		for _, b := range c.bodies {

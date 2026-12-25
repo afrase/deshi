@@ -23,8 +23,9 @@ type Answer struct {
 // before that turn.
 //
 // A busy server is asked again as in a turn. If it refuses the request, that is
-// tried once more without half of the old images and outputs. An error of the
-// server is an *Error, and beside it the Answer has the usage so far.
+// tried again without what the server never said that the model takes, and once
+// without half of the old images and outputs. An error of the server is an
+// *Error, and beside it the Answer has the usage so far.
 func (s *Session) Ask(ctx context.Context, text string) (Answer, error) {
 	if strings.TrimSpace(text) == "" {
 		return Answer{}, errors.New("the question is empty")
@@ -51,9 +52,12 @@ func (s *Session) Ask(ctx context.Context, text string) (Answer, error) {
 type inquiry struct {
 	s       *Session
 	adapter api.Adapter
-	options log.Options
+	attempt
+
 	records []log.Record // the chat that it is about
-	more    []log.Body   // what is sent beside it
+	proof   view.Proof   // what the server has shown in it
+	text    log.Input    // the question
+	half    *log.Shrink  // what is left out of the chat to make it smaller; nil: nothing
 	usage   Usage
 }
 
@@ -76,7 +80,10 @@ func (s *Session) question(ctx context.Context, text string) (Answer, error) {
 	if err != nil {
 		return Answer{}, err
 	}
-	q := inquiry{s: s, adapter: adapter, options: options, records: records, more: []log.Body{log.Input{Text: text}}}
+	q := inquiry{
+		s: s, adapter: adapter, attempt: newAttempt(options),
+		records: records, proof: view.Proven(records), text: log.Input{Text: text},
+	}
 	for _, noCalls := range []bool{false, true} {
 		reply, err := q.send(ctx, noCalls)
 		if err != nil {
@@ -93,12 +100,16 @@ func (s *Session) question(ctx context.Context, text string) (Answer, error) {
 	return Answer{Usage: q.usage}, &Error{Kind: KindNoAnswer, Message: "the model was asked twice and wrote no answer"}
 }
 
-// send gives the reply to one request. Lost tries and a refusal for size are
-// made good as in a turn, but nothing is written down.
+// send gives the reply to one request. Lost tries and a refusal are made good
+// as in a turn, but nothing is written down.
 func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 	var tries api.Retry
 	for {
-		request, tokens, err := q.s.request(q.records, q.options, noCalls, q.more...)
+		more := []log.Body{q.text}
+		if shrink := q.shrink(q.half); shrink != nil {
+			more = []log.Body{*shrink, q.text}
+		}
+		request, tokens, err := q.s.request(q.records, q.options, noCalls, more...)
 		if err != nil {
 			return log.Reply{}, err
 		}
@@ -110,15 +121,19 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 		reply, err := q.adapter.Stream(ctx, body, func(api.Delta) {})
 		q.usage.add(reply.Usage)
 		if err == nil {
+			q.before = nil // the server took it, so there is nothing to go back to
 			return reply, nil
 		}
 		failure := logged(err)
-		if refused(failure, tokens, q.options.Window) && q.halve() {
+		if q.remedy(failure, tokens, !begun(reply)) {
 			tries = api.Retry{}
 			continue
 		}
 		wait, again := tries.Next(err, q.s.h.clock.slept(began))
 		if !again {
+			if !begun(reply) && mayBeAField(failure) && q.less(q.proof, failure, 0) {
+				continue
+			}
 			return log.Reply{}, errorOf(failure)
 		}
 		if err := q.s.h.clock.wait(ctx, wait); err != nil {
@@ -127,14 +142,21 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 	}
 }
 
-// halve makes the request smaller, once.
-func (q *inquiry) halve() bool {
-	if len(q.more) > 1 {
+// remedy is that of a turn, but it halves the chat only once and never makes
+// it anew.
+func (q *inquiry) remedy(failure *log.Error, tokens int64, fields bool) bool {
+	if !refused(failure, tokens, q.options.Window) {
 		return false
 	}
-	drop, ok := view.Halve(q.records)
+	if fields && ErrorKind(failure.Kind) == KindRefused && q.less(q.proof, failure, 0) {
+		return true
+	}
+	if q.half != nil {
+		return false
+	}
+	drop, ok := q.halve(q.records)
 	if ok {
-		q.more = []log.Body{log.Shrink{Drop: drop}, q.more[0]}
+		q.half = &log.Shrink{Drop: drop}
 	}
 	return ok
 }

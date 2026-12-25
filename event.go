@@ -46,12 +46,14 @@ type Started struct {
 	At     int64  `json:"at,omitempty"`   // the last event that was copied from there; a turn or a command that is open there is over here
 }
 
-// OptionsChanged gives the model that is asked from here on.
+// OptionsChanged gives the model that is asked from here on. In the middle of a
+// turn it comes before the reply to the first request that was made so.
 type OptionsChanged struct {
 	Connection string `json:"connection"`
 	Model      string `json:"model"`
 	Effort     string `json:"effort,omitempty"` // "" is the server's default
 	Limits     Limits `json:"limits,omitzero"`
+	Refused    string `json:"refused,omitempty"` // an effort that was picked and that the server didn't take
 }
 
 // TurnStarted begins a turn. All up to its TurnEnded belongs to it.

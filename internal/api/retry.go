@@ -20,7 +20,8 @@ const (
 type Retry struct{ failed, broke, slept int }
 
 // Next takes the error of a try and says how long to wait before the next
-// one, or false if there should be none. slept says that the computer slept
+// one, or false if there should be none. Once it says no, it goes on to do so.
+// slept says that the computer slept
 // during the try, which is nobody's fault and doesn't count.
 func (r *Retry) Next(err error, slept bool) (time.Duration, bool) {
 	e, ok := errors.AsType[*Error](err)
@@ -41,7 +42,7 @@ func (r *Retry) Next(err error, slept bool) (time.Duration, bool) {
 	if e.Kind == Broken {
 		r.broke++
 	}
-	if r.failed == maxTries || r.broke == maxBreaks {
+	if r.failed >= maxTries || r.broke >= maxBreaks {
 		return 0, false
 	}
 	if e.RetryAfter > 0 {

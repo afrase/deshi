@@ -90,6 +90,9 @@ func (s *Session) Options() Options {
 // SetOptions picks the model that is asked from the next message on. While a
 // turn runs it is ErrRunning, and a *BusyError while another program works in
 // the chat.
+//
+// If the server refuses an effort that it never listed for the model, the turn
+// goes on without one, and an OptionsChanged says so.
 func (s *Session) SetOptions(ctx context.Context, o Options) error {
 	return s.ask(ctx, func() error {
 		if s.turn != nil {
@@ -103,7 +106,9 @@ func (s *Session) SetOptions(ctx context.Context, o Options) error {
 			return err
 		}
 		defer s.unload()
-		if last, ok := lastOptions(s.records); ok && reflect.DeepEqual(last, picked) {
+		last, ok := lastOptions(s.records)
+		last.Refused = "" // told already
+		if ok && reflect.DeepEqual(last, picked) {
 			return nil
 		}
 		return s.add(picked)

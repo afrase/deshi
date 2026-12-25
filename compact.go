@@ -130,13 +130,14 @@ func lastCompact(records []log.Record) (log.Compact, bool) {
 }
 
 // remedy gives what may help after the server refused a request for what is
-// in it, or nil. Before anything is lost it tries half of the images and
-// outputs. If it is clear that the size was the reason, the chat is then made
-// shorter without the model. If not, as with a 400 that may be about money,
-// the chat stays as it is and the user decides.
+// in it, or nil. First it leaves out fields that nobody said the model takes,
+// unless fields says that they can't be the reason. Before anything is lost it
+// then tries half of the images and outputs. If it is clear that the size was
+// the reason, the chat is then made shorter without the model. If not, as with
+// a 400 that may be about money, the chat stays as it is and the user decides.
 //
 // It sets the kind of the failure if more is known than the server said.
-func (s *Session) remedy(failure *log.Error) func() {
+func (s *Session) remedy(failure *log.Error, fields bool) func() {
 	t := s.turn
 	if !refused(failure, t.tokens, t.options.Window) {
 		return nil
@@ -144,8 +145,11 @@ func (s *Session) remedy(failure *log.Error) func() {
 	t.full = t.full || ErrorKind(failure.Kind) == KindTooBig
 	tried := t.trial != nil
 	t.trial = nil // refused, so nothing has changed
+	if fields && ErrorKind(failure.Kind) == KindRefused && t.less(view.Proven(s.records), failure, t.bytes) {
+		return s.send
+	}
 	if !tried && t.halvings < maxHalvings {
-		if drop, ok := view.Halve(s.records); ok {
+		if drop, ok := t.halve(s.records); ok {
 			t.halvings++
 			t.trial = &log.Shrink{Why: why(failure), Drop: drop, Before: t.bytes}
 			return s.send
@@ -205,17 +209,23 @@ func (s *Session) summed(reply log.Reply) {
 	}
 }
 
-// keepTrial logs the shrink that was tried, if one was, now that the server
-// took it.
+// keepTrial logs what the last request left out, if it did, now that the
+// server took it.
 func (s *Session) keepTrial() error {
 	t := s.turn
-	if t.trial == nil {
+	options, shrink, changed := t.options, t.shrink(t.trial), t.changed()
+	t.trial, t.attempt = nil, newAttempt(options)
+	if changed {
+		if err := s.add(options); err != nil {
+			return err
+		}
+	}
+	if shrink == nil {
 		return nil
 	}
-	shrink := *t.trial
-	shrink.After = t.bytes
-	t.trial = nil
-	return s.add(shrink)
+	taken := *shrink
+	taken.After = t.bytes
+	return s.add(taken)
 }
 
 // compacted writes the message that the model goes on from, and goes on. how
@@ -234,7 +244,7 @@ func (s *Session) compacted(how string, reply log.Reply) {
 		s.halt(log.EndFailed, notWritten(err))
 		return
 	}
-	t.summary, t.trial, t.full = nil, nil, false
+	t.summary, t.trial, t.forget, t.full = nil, nil, nil, false
 	if c.By == log.CompactByUser || t.end != nil {
 		s.halt(log.EndDone, nil)
 		return

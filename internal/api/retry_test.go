@@ -46,6 +46,9 @@ func TestRetry(t *testing.T) {
 				t.Errorf("%s: wait %d is %s", name, n+1, wait)
 			}
 		}
+		if _, again := r.Next(c.err, false); again {
+			t.Errorf("%s: after the last try there is another one", name)
+		}
 		if !slices.Equal(waits, c.waits) {
 			t.Errorf("%s: %d waits", name, len(waits))
 		}

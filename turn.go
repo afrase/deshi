@@ -16,13 +16,13 @@ import (
 	"github.com/afrase/deshi/internal/view"
 )
 
-// turn is a turn that runs. The first four don't change in it.
+// turn is a turn that runs. The first three don't change in it.
 type turn struct {
-	number  int
-	conn    Connection
-	options log.Options
-	over    chan struct{} // closed at its end
-	cancel  func()        // ends a request that is under way
+	number int
+	conn   Connection
+	over   chan struct{} // closed at its end
+	cancel func()        // ends a request that is under way
+	attempt
 
 	busy    bool       // a request or a command is under way and will report; if not, the turn waits for its next try
 	request int64      // the record of the request that is under way; 0 before it is sent
@@ -93,7 +93,7 @@ func (s *Session) begin(b log.Turn, conn Connection, options log.Options) error 
 	if err := s.add(b); err != nil {
 		return err
 	}
-	s.turn = &turn{number: b.Turn, conn: conn, options: options, over: make(chan struct{})}
+	s.turn = &turn{number: b.Turn, conn: conn, attempt: newAttempt(options), over: make(chan struct{})}
 	return nil
 }
 
@@ -168,8 +168,8 @@ func (s *Session) send() {
 	}
 	why, noCalls := log.ForTurn, false
 	var more []log.Body
-	if t.trial != nil {
-		more = append(more, *t.trial)
+	if shrink := t.shrink(t.trial); shrink != nil {
+		more = append(more, *shrink)
 	}
 	if t.summary != nil {
 		why, noCalls = log.ForCompact, t.summary.noCalls
@@ -269,7 +269,7 @@ func (s *Session) replied(reply log.Reply, err error) {
 		s.cut(reply)
 		return
 	case err != nil:
-		s.lost(reply.Usage, err)
+		s.lost(reply, err)
 		return
 	}
 	t.tries = api.Retry{}
@@ -377,18 +377,23 @@ func (s *Session) prod(note string) {
 // lost voids a try that got no reply. If there is to be another one, the
 // turn waits for it. That one is built from the log again, so it has the same
 // bytes, and no command can have run meanwhile. What the server refused is only
-// sent again if something can be taken out of it.
-func (s *Session) lost(usage *log.Usage, err error) {
+// sent again if something can be taken out of it, and so is what no number of
+// tries got through.
+func (s *Session) lost(reply log.Reply, err error) {
 	t := s.turn
 	failure := logged(err)
-	easier := s.remedy(failure)
+	easier := s.remedy(failure, !begun(reply))
 	wait, again := time.Duration(0), true
 	if easier != nil {
 		t.tries = api.Retry{}
 	} else {
 		wait, again = t.tries.Next(err, s.h.clock.slept(t.began))
+		// The tries are used up, so a smaller request gets only one.
+		if !again && !begun(reply) && mayBeAField(failure) && t.less(view.Proven(s.records), failure, t.bytes) {
+			easier, again = s.send, true
+		}
 	}
-	void := log.Void{Request: t.request, Error: *failure, Usage: usage}
+	void := log.Void{Request: t.request, Error: *failure, Usage: reply.Usage}
 	if again {
 		void.Again = time.Now().Add(wait).UTC().Truncate(time.Millisecond)
 	}

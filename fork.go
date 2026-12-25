@@ -54,6 +54,7 @@ func (s *Session) Fork(ctx context.Context, at int64, folder string) (*Session, 
 	}
 	var more []log.Body
 	if o, ok := lastOptions(records); ok {
+		o.Refused = "" // no news there
 		more = append(more, o)
 	}
 	dir, err := log.Fork(ctx, s.dir, to, first, more...)

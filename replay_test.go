@@ -20,8 +20,8 @@ func TestEachRecordHasItsEvent(t *testing.T) {
 		{log.Session{ID: "a", Folder: "/src"}, Started{ID: "a", Folder: "/src"}},
 		{log.Session{ID: "b", From: &log.From{ID: "a", At: 88}}, Started{ID: "b", From: "a", At: 88}},
 		{
-			log.Options{Connection: "work", Model: "baker-1", Effort: "high", Window: 9, Output: 8},
-			OptionsChanged{Connection: "work", Model: "baker-1", Effort: "high", Limits: Limits{Window: 9, Output: 8}},
+			log.Options{Connection: "work", Model: "baker-1", Effort: "high", Window: 9, Output: 8, Refused: "max"},
+			OptionsChanged{Connection: "work", Model: "baker-1", Effort: "high", Refused: "max", Limits: Limits{Window: 9, Output: 8}},
 		},
 		{log.Turn{Turn: 2, Cause: "command ended", Program: "shop"}, TurnStarted{Turn: 2, Cause: "command ended", Program: "shop"}},
 		{log.Turn{Turn: 3, Cause: "compact", Hint: "Rye"}, TurnStarted{Turn: 3, Cause: "compact", Hint: "Rye"}},
