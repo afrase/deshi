@@ -267,8 +267,9 @@ func (p *player) build(records []log.Record) view.Request {
 func (p *player) reply(request int64, r log.Reply) string {
 	r.Request, r.By = request, p.by()
 	calls := p.log.Calls()
-	for i := range r.Calls {
-		r.Calls[i].Call = fmt.Sprintf("c%d", calls+i+1)
+	for i, c := range r.Calls {
+		c.Call = fmt.Sprintf("c%d", calls+i+1)
+		r.Calls[i] = meant(c)
 	}
 	p.add(r)
 	stopped := false

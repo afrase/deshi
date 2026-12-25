@@ -39,8 +39,12 @@ func TestEachRecordHasItsEvent(t *testing.T) {
 			}},
 		},
 		{
-			log.Reply{Request: 7, Text: "Yes", Thinking: "Hm", Stop: log.StopToolUse, Cut: true, Usage: &logged, Calls: []log.Call{{Call: "c1", ID: "x", Command: "ls"}}},
-			Reply{Request: 7, Text: "Yes", Thinking: "Hm", Stop: "tool_use", Cut: true, Usage: &usage, Calls: []Call{{Call: "c1", Command: "ls"}}},
+			log.Reply{Request: 7, Text: "Yes", Thinking: "Hm", Stop: log.StopToolUse, Cut: true, Usage: &logged, Calls: []log.Call{
+				{Call: "c1", ID: "x", Command: "ls"}, {Call: "c2", ID: "y", Tool: "mcp", Input: []byte(`{}`)},
+			}},
+			Reply{Request: 7, Text: "Yes", Thinking: "Hm", Stop: "tool_use", Cut: true, Usage: &usage, Calls: []Call{
+				{Call: "c1", Command: "ls"}, {Call: "c2", Tool: "mcp", Input: []byte(`{}`)},
+			}},
 		},
 		{
 			log.Command{Call: "c1", Command: "ls", PID: 4242, Start: noon, Out: "out/c1.txt"},

@@ -117,10 +117,12 @@ type Reply struct {
 	Usage    *Usage `json:"usage,omitempty"` // nil if the server didn't say
 }
 
-// Call is a command the model asks for.
+// Call is a command the model asks for, or another tool.
 type Call struct {
-	Call    string `json:"call"` // its id in this chat: c1, c2 and so on
-	Command string `json:"command"`
+	Call    string          `json:"call"` // its id in this chat: c1, c2 and so on
+	Command string          `json:"command"`
+	Tool    string          `json:"tool,omitempty"`  // "" for a command; the chat need not have it
+	Input   json.RawMessage `json:"input,omitempty"` // the arguments of Tool, a JSON object; nil if it isn't one
 }
 
 // CommandStarted says that a command runs.

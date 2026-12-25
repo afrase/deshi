@@ -12,6 +12,7 @@ import (
 
 // books are what a program that crashed left open in a log.
 type books struct {
+	tools   []log.Tool    // of the chat
 	started []log.Command // whose end nobody saw
 	open    []log.Call    // without a result, all of one reply
 	reply   log.Reply     // the one they are of, or the last of the turn
@@ -30,8 +31,11 @@ func openBooks(records []log.Record) *books {
 		return b
 	}
 	var copied int64
-	if s, ok := records[0].Body.(log.Session); ok && s.From != nil {
-		copied = s.From.At
+	if s, ok := records[0].Body.(log.Session); ok {
+		b.tools = s.Offered()
+		if s.From != nil {
+			copied = s.From.At
+		}
 	}
 	for _, r := range records[min(copied, int64(len(records))):] {
 		b.read(r)
@@ -115,7 +119,7 @@ func (s *Session) closeBooks() error {
 		})
 	}
 	for i, c := range b.started {
-		if len(b.open) > 0 && c.Call == firstRun(b.open) { // its result says it
+		if len(b.open) > 0 && c.Call == b.firstRun() { // its result says it
 			continue
 		}
 		e := log.Ended{Call: c.Call, How: log.HowUnknown}
@@ -136,9 +140,9 @@ func (s *Session) closeBooks() error {
 }
 
 // firstRun is the call that was running, or about to.
-func firstRun(open []log.Call) string {
-	for _, c := range open {
-		if c.Bad == "" {
+func (b *books) firstRun() string {
+	for _, c := range b.open {
+		if useless(c, b.tools) == "" {
 			return c.Call
 		}
 	}
@@ -158,11 +162,11 @@ func (s *Session) results(b *books, stuck [][]int) []log.Body {
 			r.Text = shell.NotRunCut
 		case over: // it was refused
 			r.Text = notRun(end.How)
-		case c.Bad != "":
-			r.Text = shell.NotRunArguments(c.Bad)
+		case useless(c, b.tools) != "":
+			r.Text = useless(c, b.tools)
 		case b.behind:
 			r.Text = shell.NotRunBehind
-		case b.unknown || c.Call != firstRun(b.open):
+		case b.unknown || c.Call != b.firstRun():
 			r.Text = notRun(log.EndInterrupted)
 		default:
 			r.How, r.Text = log.HowUnknown, shell.CutOff

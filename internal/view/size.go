@@ -45,7 +45,7 @@ func (s *size) reply(r Reply) {
 	}
 	s.bytes += int64(len(r.Text))
 	for _, c := range r.Calls {
-		s.bytes += int64(len(c.Command))
+		s.bytes += int64(len(c.Command) + len(c.Input))
 	}
 }
 

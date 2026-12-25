@@ -6,6 +6,7 @@
 package view
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,9 +45,12 @@ type Reply struct {
 	Calls       []Call
 }
 
-// Call is a command the model asked for.
+// Call is a use of a tool that the model asked for. Input has the arguments, as
+// a JSON object, or for a command Command and Wait have them.
 type Call struct {
 	ID      string // the server's beside Raw, else the harness's own
+	Tool    string
+	Input   json.RawMessage
 	Command string
 	Wait    int  // seconds; 0: not said
 	Bad     bool // the arguments were no use: they go back as {}
@@ -290,7 +294,9 @@ func (b *builder) reply(n int64, r log.Reply) error {
 			id = c.ID
 		}
 		b.open[c.Call] = id
-		out.Calls = append(out.Calls, Call{ID: id, Command: c.Command, Wait: c.Wait, Bad: c.Bad != ""})
+		out.Calls = append(out.Calls, Call{
+			ID: id, Tool: cmp.Or(c.Tool, log.Bash), Input: c.Input, Command: c.Command, Wait: c.Wait, Bad: c.Bad != "",
+		})
 	}
 	b.messages = append(b.messages, Message{Reply: out})
 	if out.Raw == nil || out.NoReasoning || !b.size.counted(r.Usage) {
@@ -321,7 +327,7 @@ func (b *builder) result(n int64, r log.Result) error {
 // answered checks that no call waits for a result.
 func (b *builder) answered() error {
 	for call := range b.open {
-		return fmt.Errorf("the command %s has no result", call)
+		return fmt.Errorf("the call %s has no result", call)
 	}
 	return nil
 }

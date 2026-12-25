@@ -25,7 +25,7 @@ func fullRequest() api.Request {
 	raw := `[{"type":"thinking","thinking":"","signature":"s1=="},{"type":"redacted_thinking","data":"r1"},` +
 		`{"type":"text","text":"I'll look & see."},{"type":"later","new":{"z":1,"a":[1.0]}},` +
 		`{"type":"tool_use","id":"toolu_01","name":"bash","input":{"wait": 5, "command":"ls <a>"},"caller":{"type":"direct"}}]`
-	call := view.Call{ID: "toolu_01", Command: "ls <a>", Wait: 5}
+	call := view.Call{ID: "toolu_01", Tool: "bash", Command: "ls <a>", Wait: 5}
 	return api.Request{
 		Model: "baker-1", Effort: "high", Output: 64_000, Adaptive: true, Image: loadImage,
 		Chat: view.Request{CacheKey: "chat-1", System: "You bake.", Tools: []log.Tool{tool}, Messages: []view.Message{
@@ -39,9 +39,10 @@ func fullRequest() api.Request {
 			{Reply: &view.Reply{Raw: json.RawMessage(raw), NoReasoning: true, Text: "I'll look & see.", Calls: []view.Call{call}}},
 			{Results: []view.Result{{ID: "toolu_01", Text: "left out"}}},
 			{Reply: &view.Reply{Text: "Two at once.", Calls: []view.Call{
-				{ID: "c3", Command: "make > log", Wait: 60}, {ID: "c4", Command: "ls"}, {ID: "c5", Bad: true},
+				{ID: "c3", Tool: "bash", Command: "make > log", Wait: 60}, {ID: "c4", Tool: "bash", Command: "ls"}, {ID: "c5", Tool: "bash", Bad: true},
+				{ID: "c6", Tool: "mcp", Input: json.RawMessage(`{"server":"oven","arguments":{"z":1.0,"a":"<b>"}}`)}, {ID: "c7", Tool: "mcp", Bad: true},
 			}}},
-			{Results: []view.Result{{ID: "c3", Text: "[exit 0, 1.0 s]"}, {ID: "c4", Text: "[no output, exit 0, 0.1 s]"}, {ID: "c5", Text: "[not run]"}}},
+			{Results: []view.Result{{ID: "c3", Text: "[exit 0, 1.0 s]"}, {ID: "c4", Text: "[no output, exit 0, 0.1 s]"}, {ID: "c5", Text: "[not run]"}, {ID: "c6", Text: "Baked"}, {ID: "c7", Text: "[not run]"}}},
 		}},
 	}
 }

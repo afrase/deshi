@@ -140,7 +140,7 @@ func (a *Adapter) Build(r api.Request) ([]byte, error) {
 		var err error
 		if m.Reply != nil {
 			out.Role = "assistant"
-			out.Content, err = replyBlocks(r.Chat.Tools[0].Name, *m.Reply)
+			out.Content, err = replyBlocks(*m.Reply)
 		} else {
 			out.Content, err = userBlocks(m, r.Image)
 		}
@@ -180,7 +180,7 @@ func userBlocks(m view.Message, load func(log.Image) ([]byte, error)) ([]any, er
 	return blocks, nil
 }
 
-func replyBlocks(tool string, r view.Reply) ([]any, error) {
+func replyBlocks(r view.Reply) ([]any, error) {
 	if r.Raw != nil {
 		return rawBlocks(r)
 	}
@@ -189,9 +189,12 @@ func replyBlocks(tool string, r view.Reply) ([]any, error) {
 		blocks = append(blocks, textBlock{"text", r.Text})
 	}
 	for _, c := range r.Calls {
-		b := callBlock{Type: "tool_use", ID: c.ID, Name: tool, Input: struct{}{}}
-		if !c.Bad {
-			b.Input = arguments{c.Command, c.Wait}
+		b := callBlock{Type: "tool_use", ID: c.ID, Name: c.Tool, Input: arguments{c.Command, c.Wait}}
+		switch {
+		case c.Bad:
+			b.Input = struct{}{}
+		case c.Input != nil:
+			b.Input = c.Input
 		}
 		blocks = append(blocks, b)
 	}

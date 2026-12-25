@@ -74,7 +74,9 @@
         {"type": "text", "text": "Two at once."},
         {"type": "tool_use", "id": "c3", "name": "bash", "input": {"command": "make > log", "wait": 60}},
         {"type": "tool_use", "id": "c4", "name": "bash", "input": {"command": "ls"}},
-        {"type": "tool_use", "id": "c5", "name": "bash", "input": {}}
+        {"type": "tool_use", "id": "c5", "name": "bash", "input": {}},
+        {"type": "tool_use", "id": "c6", "name": "mcp", "input": {"server": "oven", "arguments": {"z": 1.0, "a": "<b>"}}},
+        {"type": "tool_use", "id": "c7", "name": "mcp", "input": {}}
       ]
     },
     {
@@ -82,7 +84,9 @@
       "content": [
         {"type": "tool_result", "tool_use_id": "c3", "content": "[exit 0, 1.0 s]"},
         {"type": "tool_result", "tool_use_id": "c4", "content": "[no output, exit 0, 0.1 s]"},
-        {"type": "tool_result", "tool_use_id": "c5", "content": "[not run]"}
+        {"type": "tool_result", "tool_use_id": "c5", "content": "[not run]"},
+        {"type": "tool_result", "tool_use_id": "c6", "content": "Baked"},
+        {"type": "tool_result", "tool_use_id": "c7", "content": "[not run]"}
       ]
     }
   ]

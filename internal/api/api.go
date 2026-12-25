@@ -5,6 +5,7 @@ package api
 
 import (
 	"context"
+	"regexp"
 
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
@@ -16,8 +17,9 @@ type Adapter interface {
 	// Request always gives the same bytes.
 	Build(r Request) ([]byte, error)
 	// Stream sends a body and gives the complete reply. Its pieces go to
-	// on as they come. Request, By and each call's own id are left for the
-	// caller to fill in.
+	// on as they come. Request and By are left for the caller to fill in. Of
+	// each call it gives the server's id, the ToolName and what came as its
+	// input, which may be no JSON. What that means the caller knows.
 	//
 	// With an error it gives what is worth keeping: the text so far, the
 	// finished thinking and the usage. No calls are among it, since only a
@@ -39,6 +41,16 @@ type Request struct {
 	NoCalls  bool   // the model has to answer in words
 	// Image reads an image of the chat.
 	Image func(log.Image) ([]byte, error)
+}
+
+var notInNames = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
+
+// ToolName gives the name of a tool that a model called in the form that
+// servers take. The model may have made it up, and in any other form the reply
+// could never go back.
+func ToolName(name string) string {
+	name = notInNames.ReplaceAllString(name, "_")
+	return name[:min(len(name), 64)]
 }
 
 // Delta is a piece of a reply, of its text or of its thinking. All pieces

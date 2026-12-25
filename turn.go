@@ -31,7 +31,7 @@ type turn struct {
 	began   time.Time  // when that was sent
 	tries   api.Retry  // that failed since the last reply
 	empty   bool       // the last reply was empty
-	cuts    int        // how many replies in a row were cut inside a command
+	cuts    int        // how many replies in a row were cut inside a call
 	calls   []log.Call // of the last reply, those without a result
 	command *command   // the one that runs in front
 	steers  []*steer   // the messages that wait for the next step
@@ -283,8 +283,9 @@ func (s *Session) replied(reply log.Reply, err error) {
 		return
 	}
 	asked := s.log.Calls()
-	for i := range reply.Calls {
-		reply.Calls[i].Call = fmt.Sprintf("c%d", asked+i+1)
+	for i, c := range reply.Calls {
+		c.Call = fmt.Sprintf("c%d", asked+i+1)
+		reply.Calls[i] = meant(c)
 	}
 	if err := s.add(reply); err != nil {
 		s.halt(log.EndFailed, notWritten(err))
@@ -342,11 +343,11 @@ func (s *Session) goOn(reply log.Reply) {
 
 const (
 	continueText = "Go on from where you stopped."
-	cutText      = "Your reply was cut at its length limit, inside a command. That command was not run."
+	cutText      = "Your reply was cut at its length limit, inside a tool call. That call was not run."
 	maxCuts      = 2 // in a row, after which the turn ends
 )
 
-// wasCut tells the model that its reply was cut inside a command. half
+// wasCut tells the model that its reply was cut inside a call. half
 // says that this one can only be told in a note.
 func (s *Session) wasCut(half bool) {
 	t := s.turn
@@ -429,17 +430,18 @@ func endOf(r log.Reply) (log.End, bool) {
 	}
 }
 
-// next runs the next command of the reply. After the last one it sends the
+// next runs the next call of the reply. After the last one it sends the
 // results.
 func (s *Session) next() {
 	t := s.turn
 	for len(t.calls) > 0 && t.end == nil {
 		c := t.calls[0]
-		if c.Bad == "" {
+		why := useless(c, s.first.Offered())
+		if why == "" {
 			s.launch(c)
 			return
 		}
-		s.answer(log.Result{Call: c.Call, How: log.HowNotRun, Text: shell.NotRunArguments(c.Bad)})
+		s.answer(log.Result{Call: c.Call, How: log.HowNotRun, Text: why})
 	}
 	if t.end != nil {
 		s.finish()

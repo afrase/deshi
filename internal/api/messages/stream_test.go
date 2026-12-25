@@ -63,7 +63,7 @@ func TestReply(t *testing.T) {
 	r.Adaptive = true
 	s := fake.New(fake.Reply{
 		fake.Thinking("Rye or oat?"), fake.Redacted{}, fake.Text("Let me look."),
-		fake.Command{Command: "ls <a> & b", Wait: 7}, fake.Command{Command: "make"},
+		fake.Command{Command: "ls <a> & b", Wait: 7}, fake.Call{Tool: "mcp", Arguments: `{"server": "oven"`}, fake.Call{Tool: "Bäcker.1 " + strings.Repeat("x", 90)},
 	})
 	reply, err := ask(t, connect(t, s), r)
 	if err != nil {
@@ -72,8 +72,16 @@ func TestReply(t *testing.T) {
 	if reply.Text != "Let me look." || reply.Thinking != "Rye or oat?" || reply.Stop != log.StopToolUse {
 		t.Errorf("got %+v", reply)
 	}
-	if len(reply.Calls) != 2 || reply.Calls[0].Command != "ls <a> & b" || reply.Calls[0].Wait != 7 || reply.Calls[1].Command != "make" {
+	want := []log.Call{
+		{ID: "toolu_01", Tool: "bash", Input: json.RawMessage(`{"command":"ls \u003ca\u003e \u0026 b","wait":7}`)},
+		{ID: "toolu_02", Tool: "mcp", Input: json.RawMessage(`{"server": "oven"`)},
+		{ID: "toolu_03", Tool: "B_cker_1_" + strings.Repeat("x", 55), Input: json.RawMessage(`{}`)},
+	}
+	if !reflect.DeepEqual(reply.Calls, want) {
 		t.Errorf("calls %+v", reply.Calls)
+	}
+	if !strings.Contains(string(reply.Raw), `"name":"B_cker_1_`+strings.Repeat("x", 55)+`"`) {
+		t.Errorf("the odd name goes back in %s", reply.Raw)
 	}
 	if reply.Usage == nil || reply.Usage.Input == 0 || reply.Usage.Output == 0 {
 		t.Errorf("usage %+v", reply.Usage)
@@ -153,7 +161,7 @@ func TestRawBlocks(t *testing.T) {
 	}
 	want := log.Reply{
 		Stop: log.StopToolUse, Text: "First <b>\u2028\n\n\nSecond", Thinking: "never signed",
-		Calls: []log.Call{{ID: "t1", Command: "ls", Wait: 5}},
+		Calls: []log.Call{{ID: "t1", Tool: "bash", Input: json.RawMessage(`{"wait": 5, "command": "ls"}`)}},
 		Usage: &log.Usage{Input: 5, CacheRead: 90, CacheWrite: 3, Output: 44, Thinking: 30},
 		Raw: json.RawMessage(`[{"type":"thinking","thinking":"","signature":"abc/+==","new":{"b":1,"a":2}},` +
 			`{"type":"text","text":"First <b>\u2028\n"},{"type":"later_block","data":[1.0,2]},` +
@@ -162,32 +170,6 @@ func TestRawBlocks(t *testing.T) {
 	}
 	if !reflect.DeepEqual(reply, want) {
 		t.Errorf("got  %+v\n%s\nwant %+v\n%s", reply, reply.Raw, want, want.Raw)
-	}
-}
-
-func TestCallArguments(t *testing.T) {
-	for input, want := range map[string]log.Call{
-		`{"command":"ls"}`:                    {Command: "ls"},
-		`{"command":"ls","wait":null}`:        {Command: "ls"},
-		`{"command":"ls","wait":"30"}`:        {Command: "ls", Wait: 30},
-		`{"command":"ls","wait":0.2}`:         {Command: "ls", Wait: 1},
-		`{"command":"ls","wait":0}`:           {Command: "ls", Wait: 1},
-		`{"command":"ls","wait":-4}`:          {Command: "ls", Wait: 1},
-		`{"command":"ls","wait":1e99}`:        {Command: "ls", Wait: 1<<31 - 1},
-		`{"command":"ls","wait":"a while"}`:   {Command: "ls"},
-		`{"command":"ls","wait":[1],"x":"y"}`: {Command: "ls"},
-		`{"command":" "}`:                     {Bad: `{"command":" "}`},
-		`{"cmd":"ls"}`:                        {Bad: `{"cmd":"ls"}`},
-		`{"command":["ls"]}`:                  {Bad: `{"command":["ls"]}`},
-		`{"command":"ls`:                      {Bad: `{"command":"ls`},
-		`["ls"]`:                              {Bad: `["ls"]`},
-		`null`:                                {Bad: `null`},
-		`ls`:                                  {Bad: `ls`},
-		``:                                    {Bad: `{}`},
-	} {
-		if got := callOf("", input); !reflect.DeepEqual(got, want) {
-			t.Errorf("%s\ngot  %+v\nwant %+v", input, got, want)
-		}
 	}
 }
 

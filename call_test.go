@@ -1,0 +1,117 @@
+package deshi
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/afrase/deshi/fake"
+	"github.com/afrase/deshi/internal/log"
+)
+
+func TestWhatACallMeans(t *testing.T) {
+	for input, want := range map[string]log.Call{
+		`{"command":"ls"}`:                    {Command: "ls"},
+		`{"command":"ls","wait":null}`:        {Command: "ls"},
+		`{"command":"ls","wait":"30"}`:        {Command: "ls", Wait: 30},
+		`{"command":"ls","wait":0.2}`:         {Command: "ls", Wait: 1},
+		`{"command":"ls","wait":0}`:           {Command: "ls", Wait: 1},
+		`{"command":"ls","wait":-4}`:          {Command: "ls", Wait: 1},
+		`{"command":"ls","wait":1e99}`:        {Command: "ls", Wait: 1<<31 - 1},
+		`{"command":"ls","wait":"a while"}`:   {Command: "ls"},
+		`{"command":"ls","wait":[1],"x":"y"}`: {Command: "ls"},
+		`{"command":" "}`:                     {Bad: `{"command":" "}`},
+		`{"cmd":"ls"}`:                        {Bad: `{"cmd":"ls"}`},
+		`{"command":["ls"]}`:                  {Bad: `{"command":["ls"]}`},
+		`{"command":"ls`:                      {Bad: `{"command":"ls`},
+		`["ls"]`:                              {Bad: `["ls"]`},
+		`null`:                                {Bad: `null`},
+		`ls`:                                  {Bad: `ls`},
+	} {
+		for _, name := range []string{"", "bash"} {
+			if got := meant(log.Call{Tool: name, Input: json.RawMessage(input)}); !reflect.DeepEqual(got, want) {
+				t.Errorf("%s\ngot  %+v\nwant %+v", input, got, want)
+			}
+		}
+	}
+	for input, bad := range map[string]bool{
+		`{"command":"ls","a":[1.0]}`: false, `{}`: false, `["ls"]`: true, `null`: true, `{"command":"ls`: true,
+	} {
+		want := log.Call{ID: "x", Tool: "mcp", Input: json.RawMessage(input)}
+		if bad {
+			want = log.Call{ID: "x", Tool: "mcp", Bad: input}
+		}
+		if got := meant(log.Call{ID: "x", Tool: "mcp", Input: json.RawMessage(input)}); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s\ngot  %+v\nwant %+v", input, got, want)
+		}
+	}
+}
+
+func TestUseless(t *testing.T) {
+	both := []log.Tool{{Name: "bash"}, {Name: "mcp"}}
+	for want, c := range map[string]struct {
+		call  log.Call
+		tools []log.Tool
+	}{
+		"":                                  {log.Call{Command: "ls"}, both},
+		`[not run: there is no tool "mcp"]`: {log.Call{Tool: "mcp"}, both[:1]},
+		`[not run: there is no tool "a \"b\" c"]`:                {log.Call{Tool: "a\n\"b\"\nc", Bad: "{"}, both},
+		`[not run: the arguments have no command: {"cmd":"ls"}]`: {log.Call{Bad: `{"cmd":"ls"}`}, both},
+		`[not run: the arguments are not a JSON object: ["ls"]]`: {log.Call{Tool: "mcp", Bad: `["ls"]`}, both},
+		`[not run: the arguments were not valid JSON: {]`:        {log.Call{Tool: "mcp", Bad: `{`}, both},
+	} {
+		if got := useless(c.call, c.tools); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+	if got := useless(log.Call{Tool: "mcp", Input: json.RawMessage(`{}`)}, both); got != "" {
+		t.Errorf("a good call gets %s", got)
+	}
+}
+
+// A tool that the model made up is not run as a command, whatever its
+// arguments are. The model is told so, and so is another one later.
+func TestAToolThatIsNotThere(t *testing.T) {
+	made := fake.Call{Tool: "show", Arguments: `{"command":"touch ran","path":"a <b>"}`}
+	odd := fake.Call{Tool: "functions.bash", Arguments: `{"command":"touch ran"}`}
+	b := newBakery(
+		t, nil,
+		fake.Reply{fake.Thinking("Hm"), made, fake.Command{Command: "echo rye"}, fake.Call{Tool: "a_b", Arguments: "{"}}, fake.Reply{fake.Text("Rye.")},
+		fake.Reply{odd, odd}, fake.Reply{fake.Text("Oat.")}, fake.Reply{fake.Text("Yes.")},
+	)
+	c := b.create()
+	c.say("Bake")
+	if end := c.ends(1); end.How != "done" {
+		t.Errorf("it ended as %+v, %v", end, end.Error)
+	}
+	b.checkPrefixes()
+	b.must(c.SetOptions(t.Context(), Options{Connection: "work", Model: "gardener-1"}))
+	c.say("And now?")
+	c.ends(2)
+	b.must(c.SetOptions(t.Context(), Options{Connection: "work", Model: "baker-1"}))
+	c.say("Thanks")
+	c.ends(3)
+	if _, err := os.Stat(filepath.Join(b.folder, "ran")); err == nil {
+		t.Error("it ran as a command")
+	}
+	got := told(c.closeAndCompare())
+	want := "reply tool_use\nresult c1 not run [not run: there is no tool \"show\"]\ncommand\nresult c2 ended rye\n[exit 0, T s]\n" +
+		"result c3 not run [not run: there is no tool \"a_b\"]\nrequest\nreply end Rye.\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("got\n%s", got)
+	}
+	posts := b.posts()
+	if own := string(posts[1].Body); !strings.Contains(own, `{"id":"toolu_01","input":{"command":"touch ran","path":"a <b>"},"name":"show","type":"tool_use"}`) {
+		t.Errorf("the same model gets %s", own)
+	}
+	if other := string(posts[2].Body); !strings.Contains(other, `{"type":"tool_use","id":"c1","name":"show","input":{"command":"touch ran","path":"a <b>"}}`+
+		`,{"type":"tool_use","id":"c2","name":"bash","input":{"command":"echo rye"}},{"type":"tool_use","id":"c3","name":"a_b","input":{}}`) {
+		t.Errorf("another model gets %s", other)
+	}
+	if last := string(posts[4].Body); strings.Count(last, `"name":"functions_bash"`) != 2 {
+		t.Errorf("the odd names go back in %s", last)
+	}
+}

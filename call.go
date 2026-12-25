@@ -1,0 +1,67 @@
+package deshi
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/shell"
+)
+
+// meant says what a call means of which an adapter has only given the name and
+// the arguments. Of a command that is the command and its wait. The arguments
+// of any other tool stay as they came, if they are a JSON object.
+//
+// A server that gives no name can only mean the shell, or the arguments say
+// that it doesn't.
+func meant(c log.Call) log.Call {
+	received := string(c.Input)
+	if c.Tool != "" && c.Tool != log.Bash {
+		if _, err := api.ParseObject(c.Input); err != nil {
+			c.Input, c.Bad = nil, received
+		}
+		return c
+	}
+	c.Tool, c.Input = "", nil
+	var args struct {
+		Command string
+		Wait    json.RawMessage
+	}
+	if err := json.Unmarshal([]byte(received), &args); err != nil || strings.TrimSpace(args.Command) == "" {
+		c.Bad = received
+		return c
+	}
+	c.Command, c.Wait = args.Command, seconds(string(args.Wait))
+	return c
+}
+
+// seconds reads a wait that the model asked for, also one written as a
+// text or with a fraction. In the log 0 means that it didn't, so the
+// shortest is 1.
+func seconds(wait string) int {
+	f, err := strconv.ParseFloat(strings.Trim(wait, `"`), 64)
+	if err != nil || math.IsNaN(f) {
+		return 0
+	}
+	return int(math.Ceil(min(max(f, 1), math.MaxInt32)))
+}
+
+// useless is what a call gets that can't run, in a chat with these tools, or ""
+// for one that can. After a crash it has to be the same.
+func useless(c log.Call, tools []log.Tool) string {
+	switch {
+	case c.Tool != "" && !slices.ContainsFunc(tools, func(t log.Tool) bool { return t.Name == c.Tool }):
+		return fmt.Sprintf("[not run: there is no tool %q]", brief(c.Tool))
+	case c.Bad == "":
+		return ""
+	case c.Tool == "":
+		return shell.NotRunArguments(c.Bad, "have no command")
+	default:
+		return shell.NotRunArguments(c.Bad, "are not a JSON object")
+	}
+}

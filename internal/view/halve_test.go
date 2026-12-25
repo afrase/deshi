@@ -88,6 +88,8 @@ func TestTokens(t *testing.T) {
 	counted.Usage = &log.Usage{Input: 10, CacheRead: 100, CacheWrite: 1000, Output: 5}
 	zeros := answer(strings.Repeat("b", 28)) // and two quotes in the JSON
 	zeros.Usage = &log.Usage{}
+	tool := answer("Baked")
+	tool.Raw, tool.Calls = nil, []log.Call{{Call: "c1", Tool: "mcp", Input: json.RawMessage(`{"a":"` + strings.Repeat("i", 17) + `"}`)}} // 30 with its text
 	word := say(strings.Repeat("w", 30))
 	for name, c := range map[string]struct {
 		bodies []log.Body
@@ -100,6 +102,7 @@ func TestTokens(t *testing.T) {
 		"what came after it":            {[]log.Body{word, counted, word, word}, 1135},
 		"a count of nothing":            {[]log.Body{word, zeros}, 50},
 		"a result":                      {[]log.Body{word, ask("Yes", "c1", "x"), log.Result{Call: "c1", Text: strings.Repeat("r", 30)}}, 51},
+		"a call of another tool":        {[]log.Body{word, tool}, 50},
 		"a count from before a shrink":  {[]log.Body{word, counted, log.Shrink{}, word}, 51},
 		"a count from before a summary": {[]log.Body{word, counted, log.Compact{Text: strings.Repeat("c", 30)}}, 40},
 		"a count of another model":      {[]log.Body{word, counted, gardener, word}, 51},

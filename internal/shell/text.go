@@ -33,12 +33,12 @@ func NotStarted(err error) string {
 }
 
 // NotRunArguments is what a call gets whose arguments were no use. It quotes
-// the start of them.
-func NotRunArguments(received string) string {
+// the start of them. wrong says what is the matter if they are valid JSON.
+func NotRunArguments(received, wrong string) string {
 	start, _ := front([]byte(received), 200)
 	what := "were not valid JSON"
 	if json.Valid([]byte(received)) {
-		what = "have no command"
+		what = wrong
 	}
 	return "[not run: the arguments " + what + ": " + strings.NewReplacer("\r", " ", "\n", " ").Replace(start) + "]"
 }

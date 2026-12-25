@@ -217,7 +217,7 @@ func TestAnEmptyReply(t *testing.T) {
 	}
 }
 
-// A reply that is cut inside a command goes on, but not forever.
+// A reply that is cut inside a call goes on, but not forever.
 func TestACommandIsTooLong(t *testing.T) {
 	cut := fake.Reply{fake.Text("One"), fake.Command{Command: "touch ran"}, fake.Arguments(`{"command": "cat > a`), fake.Length}
 	half := fake.HTTPError{Status: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: `data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t1","name":"bash","input":{}}}
@@ -236,7 +236,7 @@ data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}
 	got := told(c.closeAndCompare())
 	for _, want := range []string{
 		"reply length One\nresult c1 not run [not run: the reply was cut at its length limit]\nresult c2 not run [not run: the reply was cut at its length limit]\n" +
-			"request\nreply length\ninput <note kind=\"cut\">Your reply was cut at its length limit, inside a command. That command was not run.</note>|\n" +
+			"request\nreply length\ninput <note kind=\"cut\">Your reply was cut at its length limit, inside a tool call. That call was not run.</note>|\n" +
 			"request\nreply tool_use\ncommand\nresult c3 ended short",
 		"result c9 not run [not run: the reply was cut at its length limit]\nend length\nturn",
 	} {

@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"math"
-	"strconv"
 	"strings"
 
 	"github.com/afrase/deshi/internal/api"
@@ -151,7 +149,7 @@ type block struct {
 
 // start has the fields of a block that is only beginning.
 type start struct {
-	Type, Text, Thinking, ID string
+	Type, Text, Thinking, ID, Name string
 }
 
 func (r *reader) start(e event) error {
@@ -280,8 +278,11 @@ func (b *block) finish() (api.Object, *log.Call, error) {
 		b.raw = b.raw.With("signature", signature)
 		return b.raw, nil, err
 	case "tool_use":
-		input := cmp.Or(b.pieces.String(), string(b.raw.Get("input"))) // some servers send it whole
-		c := callOf(b.begin.ID, input)
+		input := cmp.Or(b.pieces.String(), string(b.raw.Get("input")), "{}") // some servers send it whole
+		c := log.Call{ID: b.begin.ID, Tool: api.ToolName(b.begin.Name), Input: json.RawMessage(input)}
+		if c.Tool != b.begin.Name {
+			b.raw = b.raw.With("name", json.RawMessage(`"`+c.Tool+`"`))
+		}
 		if _, err := api.ParseObject([]byte(input)); err != nil {
 			input = "{}" // the API takes nothing else, and c has what came
 		}
@@ -290,26 +291,4 @@ func (b *block) finish() (api.Object, *log.Call, error) {
 	default:
 		return b.raw, nil, nil
 	}
-}
-
-func callOf(id, input string) log.Call {
-	var args struct {
-		Command string
-		Wait    json.RawMessage
-	}
-	if err := json.Unmarshal([]byte(input), &args); err != nil || strings.TrimSpace(args.Command) == "" {
-		return log.Call{ID: id, Bad: cmp.Or(input, "{}")}
-	}
-	return log.Call{ID: id, Command: args.Command, Wait: seconds(string(args.Wait))}
-}
-
-// seconds reads a wait that the model asked for, also one written as a
-// text or with a fraction. In the log 0 means that it didn't, so the
-// shortest is 1.
-func seconds(wait string) int {
-	f, err := strconv.ParseFloat(strings.Trim(wait, `"`), 64)
-	if err != nil || math.IsNaN(f) {
-		return 0
-	}
-	return int(math.Ceil(min(max(f, 1), math.MaxInt32)))
 }

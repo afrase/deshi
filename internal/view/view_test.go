@@ -85,6 +85,9 @@ func replyWords(r Reply) []string {
 	}
 	for _, c := range r.Calls {
 		word := c.ID + ":" + c.Command
+		if c.Tool != log.Bash {
+			word += c.Tool + string(c.Input)
+		}
 		if c.Wait > 0 {
 			word += fmt.Sprintf("(wait %d)", c.Wait)
 		}
@@ -108,6 +111,11 @@ func TestBuild(t *testing.T) {
 	elsewhere.URL, otherAPI.API = "http://shed.example", "chat"
 	waits := ask("Yes", "c1", "x1")
 	waits.Calls[0].Wait = 5
+	tools := ask("Try", "", "")
+	tools.Calls = []log.Call{
+		{Call: "c1", ID: "x1", Tool: "mcp", Input: json.RawMessage(`{"server":"oven"}`)},
+		{Call: "c2", ID: "x2", Tool: "mcp", Bad: "["}, {Call: "c3", ID: "x3", Tool: "show", Input: json.RawMessage(`{}`)},
+	}
 	bad := ask("Try", "c1", "x1")
 	bad.Calls[0] = log.Call{Call: "c1", ID: "x1", Bad: `{"comm`}
 
@@ -143,6 +151,14 @@ func TestBuild(t *testing.T) {
 		"bad arguments": {
 			[]log.Body{say("Bake"), bad, done("c1")},
 			"user: [Bake]\nmodel: raw \"Try\" x1:(bad)\nuser: x1=c1 done",
+		},
+		"another tool, and one that was made up": {
+			[]log.Body{say("Bake"), tools, done("c1"), done("c2"), done("c3")},
+			"user: [Bake]\nmodel: raw \"Try\" x1:mcp{\"server\":\"oven\"} x2:mcp(bad) x3:show{}\nuser: x1=c1 done x2=c2 done x3=c3 done",
+		},
+		"their plain version": {
+			[]log.Body{say("Bake"), tools, done("c1"), done("c2"), done("c3"), gardener},
+			"user: [Bake]\nmodel: [Try] c1:mcp{\"server\":\"oven\"} c2:mcp(bad) c3:show{}\nuser: c1=c1 done c2=c2 done c3=c3 done",
 		},
 		"another model gets the plain version, with our ids": {
 			[]log.Body{say("Bake"), ask("Yes", "c1", "x/1!"), done("c1"), answer("Baked"), gardener, say("Plant")},
@@ -285,7 +301,7 @@ func TestAnswered(t *testing.T) {
 		"a reply":         {chat(say("Bake"), answer("Baked")), "true <nil>"},
 		"an empty reply":  {chat(say("Bake"), answer("")), "false <nil>"},
 		"a result":        {chat(say("Bake"), ask("Yes", "c1", "x1"), done("c1")), "false <nil>"},
-		"a call is open":  {chat(say("Bake"), ask("Yes", "c1", "x1")), "false the command c1 has no result"},
+		"a call is open":  {chat(say("Bake"), ask("Yes", "c1", "x1")), "false the call c1 has no result"},
 		"a rewound reply": {chat(say("Bake"), answer("Baked"), log.Rewind{To: 3}), "false <nil>"},
 	} {
 		answered, err := Answered(c.records)

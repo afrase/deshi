@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -68,15 +69,21 @@ func (c *chat) ask() log.Reply {
 		c.t.Fatal(err)
 	}
 	reply.By = log.By{c.options.API, c.options.URL, c.options.Model}
+	came := reply
+	came.Calls = slices.Clone(reply.Calls)
 	for i := range reply.Calls {
 		c.calls++
-		reply.Calls[i].Call = fmt.Sprintf("c%d", c.calls)
+		call := &reply.Calls[i]
+		call.Call = fmt.Sprintf("c%d", c.calls)
+		if !json.Valid(call.Input) { // as a session does it
+			call.Input, call.Bad = nil, string(call.Input)
+		}
 	}
 	c.write(reply)
 	for _, call := range reply.Calls {
 		c.write(log.Result{Call: call.Call, How: log.HowEnded, Text: "[done]"})
 	}
-	return reply
+	return came
 }
 
 // Calls that were cut or make no sense are logged, read back and sent
@@ -90,17 +97,17 @@ func TestBadCallsGoBack(t *testing.T) {
 	)
 	c := begin(t, connect(t, s))
 	c.write(log.Input{Text: "Bake", Images: []log.Image{{File: "img/loaf.png", Type: "image/png", Bytes: 9}}})
-	var bad []string
+	var inputs []string
 	for range 3 {
 		reply := c.ask()
 		for _, call := range reply.Calls {
-			bad = append(bad, call.Bad)
+			inputs = append(inputs, string(call.Input))
 		}
 	}
 	c.write(log.Input{Text: "Thanks"})
 	c.ask()
-	if want := []string{`{"command":"cat > loa`, `["ls"]`, `{"cmd": "ls"}`, `{}`, ``}; !reflect.DeepEqual(bad, want) {
-		t.Errorf("got  %q\nwant %q", bad, want)
+	if want := []string{`{"command":"cat > loa`, `["ls"]`, `{"cmd": "ls"}`, `{}`, `{"command":"ls"}`}; !reflect.DeepEqual(inputs, want) {
+		t.Errorf("got  %q\nwant %q", inputs, want)
 	}
 	before := ""
 	for i, r := range s.Requests() {

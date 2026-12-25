@@ -21,7 +21,7 @@ const (
 	maxHalvings    = 2
 )
 
-const compactText = "This chat is about to be cut down. Write the summary you will go on from. Do not run a command. " +
+const compactText = "This chat is about to be cut down. Write the summary you will go on from. Do not run a command or call a tool. " +
 	"Say: what the user wants, in their own words where it matters; what was decided and why; what is done; what is not; " +
 	"which files and commands matter; what you were doing just now."
 
