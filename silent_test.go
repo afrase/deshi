@@ -2,6 +2,7 @@ package deshi
 
 import (
 	"errors"
+	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -127,6 +128,7 @@ func TestASilentModel(t *testing.T) {
 func TestASilentModelKeepsItsFields(t *testing.T) {
 	money := fake.HTTPError{Status: 400, Body: `{"error":{"message":"You have reached your limit"}}`}
 	oh := fake.HTTPError{Status: 500, Body: "oh"}
+	later := fake.HTTPError{Status: 500, Header: http.Header{"Retry-After": {"300"}}, Body: "oh"}
 	for name, c := range map[string]struct {
 		steps []fake.Step
 		want  string
@@ -142,6 +144,7 @@ func TestASilentModelKeepsItsFields(t *testing.T) {
 		"an error in a word":   {[]fake.Step{fake.Reply{fake.Text("Ba"), fake.StreamError{Type: "invalid_request_error", Message: "Hm"}}}, "TE", KindRefused},
 		"it broke before one":  {append(slices.Repeat([]fake.Step{fake.Reply{fake.Text("Ba"), fake.Break{}}}, 2), fake.Reply{fake.Break{}}), "TE|TE|TE", KindBroken},
 		"a refusal after one":  {[]fake.Step{fake.Reply{fake.Text("Ba"), fake.Break{}}, money}, "TE|TE", KindRefused},
+		"come back later":      {[]fake.Step{oh, later}, "TE|TE", KindServerError},
 		"a guess, then a wait": {[]fake.Step{money, overloaded, money, money}, "TE|E|E|-", KindRefused},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -280,21 +283,26 @@ func TestAskWithoutTheThinking(t *testing.T) {
 	}
 }
 
-// A question that the server has begun to answer keeps its fields too.
-func TestAskIsBegunAndBreaks(t *testing.T) {
+// A question keeps its fields too if the server wants to be asked later, or has
+// begun to answer.
+func TestAskKeepsItsFields(t *testing.T) {
 	b := newBakery(t, nil, fake.Reply{fake.Text("Baked.")})
 	b.silent(all)
 	c := b.createSilent("max")
 	c.say("Bake")
 	c.ends(1)
 	b.must(c.SetOptions(t.Context(), Options{Connection: "work", Model: "loaf", Effort: "low"}))
+	b.server.Add(fake.HTTPError{Status: 500, Header: http.Header{"Retry-After": {"300"}}, Body: "oh"})
+	if _, err := c.Ask(t.Context(), question); err == nil || b.fields() != "TE|TE" {
+		t.Errorf("the requests had %q, and the error is %v", b.fields(), err)
+	}
 	half := fake.Reply{fake.Text("Ry"), fake.Break{}}
 	b.server.Add(half, half, fake.Reply{fake.Break{}})
 	_, err := c.Ask(t.Context(), question)
 	if e, ok := errors.AsType[*Error](err); !ok || e.Kind != KindBroken {
 		t.Errorf("got %v", err)
 	}
-	if got := b.fields(); got != "TE|TE|TE|TE" {
+	if got := b.fields(); got != "TE|TE|TE|TE|TE" {
 		t.Errorf("the requests had %q", got)
 	}
 }

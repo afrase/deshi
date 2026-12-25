@@ -11,9 +11,9 @@ const (
 	// maxBreaks is how many of them may go silent or break: each may have
 	// cost a whole reply.
 	maxBreaks = 3
-	// maxWait is the longest wait a server may ask for. The user learns of
+	// MaxWait is the longest wait a server may ask for. The user learns of
 	// a longer one, instead of looking at a chat that hangs.
-	maxWait = time.Minute
+	MaxWait = time.Minute
 )
 
 // Retry counts the failed tries of one request.
@@ -21,11 +21,11 @@ type Retry struct{ failed, broke, slept int }
 
 // Next takes the error of a try and says how long to wait before the next
 // one, or false if there should be none. Once it says no, it goes on to do so.
-// slept says that the computer slept
-// during the try, which is nobody's fault and doesn't count.
+// slept says that the computer slept during the try, which is nobody's fault
+// and doesn't count.
 func (r *Retry) Next(err error, slept bool) (time.Duration, bool) {
 	e, ok := errors.AsType[*Error](err)
-	if !ok || e.NoRetry || e.RetryAfter > maxWait {
+	if !ok || e.NoRetry || e.RetryAfter > MaxWait {
 		return 0, false
 	}
 	switch e.Kind {

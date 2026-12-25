@@ -6,7 +6,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -115,8 +117,12 @@ func (a *attempt) halve(records []log.Record) ([]log.Drop, bool) {
 }
 
 // mayBeAField says whether a failure that no more tries will mend may be about
-// a field. Some gateways answer so, although it is the request that is wrong.
+// a field. Some gateways answer so, although it is the request that is wrong. A
+// server that says when to come back means itself, and is not asked before that.
 func mayBeAField(failure *log.Error) bool {
+	if time.Duration(failure.RetryAfter)*time.Millisecond > api.MaxWait {
+		return false
+	}
 	switch ErrorKind(failure.Kind) {
 	case KindServerError, KindBroken, KindNotFound:
 		return true
