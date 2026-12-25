@@ -104,6 +104,8 @@ func (f *fetching) over(err error) {
 // RefreshCatalog fetches the public list if its copy is over a day old, as a Refresh
 // does, and waits for it. It asks no server for its models, so a program can call it
 // in the background as it starts, for connections that have been there for long.
+//
+//nolint:contextcheck // the request has a time limit of its own
 func (h *Harness) RefreshCatalog(ctx context.Context) error {
 	if done, _ := h.startFetch(); done == nil && !h.usesCatalog() {
 		return nil
