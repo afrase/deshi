@@ -39,6 +39,7 @@ type Rules struct {
 	Deny           string // the error that the browser comes back with
 	Status         int    // of each answer for a refresh token
 	Error          string // the error in it
+	Odd            bool   // it writes what is beside a token in another form than it should
 	Known          bool   // it asks nobody for a token but for calls
 }
 
@@ -188,6 +189,9 @@ func (g *Gate) register(w http.ResponseWriter, r *http.Request) {
 		g.rules.Secret = g.secret("secret")
 		got["client_secret"], got["client_secret_expires_at"], got["token_endpoint_auth_method"] = g.rules.Secret, 0, g.rules.Method
 	}
+	if g.rules.Odd {
+		got["client_secret_expires_at"] = "never"
+	}
 	tell(w, http.StatusCreated, got)
 }
 
@@ -299,6 +303,9 @@ func (g *Gate) token(w http.ResponseWriter, r *http.Request, base string) {
 	got := object{"access_token": access, "token_type": "bearer", "scope": scope}
 	if g.rules.Expires != 0 {
 		got["expires_in"] = strconv.Itoa(g.rules.Expires) // some send it as a text
+	}
+	if g.rules.Odd {
+		got["expires_in"], got["scope"], got["token_type"] = "", []string{"bread", "salt"}, nil
 	}
 	if !g.rules.NoRefresh {
 		refresh := g.secret("refresh")

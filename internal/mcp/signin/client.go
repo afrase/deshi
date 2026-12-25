@@ -115,10 +115,10 @@ func (a *agent) register(ctx context.Context, meta *oauthex.AuthServerMeta, redi
 	}
 	req.Header.Set("Content-Type", "application/json")
 	var got struct {
-		ID     string      `json:"client_id"`
-		Secret string      `json:"client_secret"`
-		Until  json.Number `json:"client_secret_expires_at"`
-		Method string      `json:"token_endpoint_auth_method"`
+		ID     string `json:"client_id"`
+		Secret string `json:"client_secret"`
+		Until  any    `json:"client_secret_expires_at"`
+		Method string `json:"token_endpoint_auth_method"`
 	}
 	if err := a.ask(req, &got); err != nil {
 		return client{}, fmt.Errorf("%s did not register this program: %w", host, err)
@@ -133,7 +133,7 @@ func (a *agent) register(ctx context.Context, meta *oauthex.AuthServerMeta, redi
 	case c.Method != byBody && c.Method != byHeader:
 		c.Method = withSecret(meta)
 	}
-	if seconds, err := got.Until.Float64(); err == nil && seconds > 0 && c.Secret != "" {
+	if seconds := numberIn(got.Until); seconds > 0 && c.Secret != "" {
 		c.Until = time.Unix(int64(seconds), 0).UTC()
 	}
 	return c, nil

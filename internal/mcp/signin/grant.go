@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -50,32 +51,64 @@ const (
 func (a *agent) tokens(ctx context.Context, g *grant, form url.Values) error {
 	form.Set("resource", g.Resource)
 	var got struct {
-		Access  string      `json:"access_token"`
-		Type    string      `json:"token_type"`
-		Refresh string      `json:"refresh_token"`
-		Expires json.Number `json:"expires_in"` // some send it as a text, which this takes too
-		Scope   string      `json:"scope"`
+		Access  string `json:"access_token"`
+		Refresh string `json:"refresh_token"`
+		// Not every server writes these as it should. Nor are they worth the tokens
+		// beside them, which it gives only once.
+		Type    any `json:"token_type"`
+		Expires any `json:"expires_in"`
+		Scope   any `json:"scope"`
 	}
 	asked := time.Now()
 	if err := a.post(ctx, g.TokenURL, g.Client, form, &got); err != nil {
 		return err
 	}
-	if got.Access == "" || got.Type != "" && !strings.EqualFold(got.Type, "Bearer") || !fits(got.Access) {
+	kind, _ := got.Type.(string)
+	if got.Access == "" || kind != "" && !strings.EqualFold(kind, "Bearer") || !fits(got.Access) {
 		return errNotJSON
 	}
 	g.Access, g.Due = got.Access, time.Time{}
 	if got.Refresh != "" {
 		g.Refresh = got.Refresh
 	}
-	if scopes := scopesIn(got.Scope); len(scopes) > 0 {
+	if scopes := scopesIn(wordsIn(got.Scope)); len(scopes) > 0 {
 		g.Scopes = scopes
 	}
-	if seconds, err := got.Expires.Float64(); err == nil && seconds > 0 {
+	if seconds := numberIn(got.Expires); seconds > 0 {
 		lasts := time.Duration(min(seconds, maxSeconds) * float64(time.Second))
 		// By the clock on the wall: the other one stands while the computer sleeps.
 		g.Due = asked.Add(lasts - min(margin, lasts/4)).Round(0).UTC()
 	}
 	return nil
+}
+
+// numberIn reads a number that may be written as a text. 0 is for anything else.
+func numberIn(field any) float64 {
+	switch v := field.(type) {
+	case float64:
+		return v
+	case string:
+		n, _ := strconv.ParseFloat(v, 64)
+		return n
+	}
+	return 0
+}
+
+// wordsIn reads words with spaces between that may be written as a list.
+func wordsIn(field any) string {
+	switch v := field.(type) {
+	case string:
+		return v
+	case []any:
+		var words []string
+		for _, item := range v {
+			if word, ok := item.(string); ok {
+				words = append(words, word)
+			}
+		}
+		return strings.Join(words, " ")
+	}
+	return ""
 }
 
 // fits says whether a token can stand in a header.

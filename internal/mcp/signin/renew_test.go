@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -122,6 +123,23 @@ func TestARenewalThatIsHeldUp(t *testing.T) {
 	b.gate.Change(func(r *mcptest.Rules) { r.Status = 0 })
 	if got := b.says(a); got != "200" {
 		t.Errorf("then it says %s", got)
+	}
+}
+
+// Fields that nobody needs may look as they like: the tokens beside them come only
+// once.
+func TestOddAnswers(t *testing.T) {
+	b := newBakery(t, mcptest.Rules{Odd: true, Method: byBody})
+	a := b.program(nil)
+	must(t, a.SignIn(t.Context(), nil, opens))
+	for range 2 {
+		b.gate.Expire(false)
+		if got := b.says(a); got != "200" {
+			t.Errorf("got %s", got)
+		}
+	}
+	if got := a.now().Scopes; !slices.Equal(got, []string{"bread", "salt"}) {
+		t.Errorf("the scopes are %q", got)
 	}
 }
 
