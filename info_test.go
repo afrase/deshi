@@ -2,13 +2,16 @@ package deshi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/afrase/deshi/fake"
 )
@@ -106,6 +109,46 @@ func TestTheLongestReplyLeavesRoomForTheChat(t *testing.T) {
 				t.Errorf("it was made shorter %d times", n)
 			}
 		})
+	}
+}
+
+// A Refresh that is called off while the gateway is asked for the limits changes
+// nothing. If its time is up then, the list that was there in time is kept.
+func TestARefreshThatEndsEarly(t *testing.T) {
+	var hangs func() // called when the gateway is asked for the limits
+	b := newBakery(t, func(c *Config) {
+		c.HTTP = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+			if hangs != nil && strings.HasSuffix(r.URL.Path, "/info") {
+				hangs()
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			}
+			return http.DefaultTransport.RoundTrip(r)
+		})}
+	})
+	loaf := fake.Model{ID: "loaf", Window: 100_000, Silent: true}
+	b.server.SetModels(loaf)
+	b.server.SetInfo(fake.InfoDeployments)
+	if _, err := b.Refresh(t.Context(), "work"); err != nil {
+		t.Fatal(err)
+	}
+	b.server.SetModels(loaf, fake.Model{ID: "bun", Silent: true})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	hangs = cancel
+	if models, err := b.Refresh(ctx, "work"); !errors.Is(err, context.Canceled) {
+		t.Errorf("called off, it gave %+v, %v", models, err)
+	}
+	if models, err := b.Models("work"); err != nil || len(models) != 1 || models[0].Limits.Window != 100_000 {
+		t.Errorf("then there is %+v, %v", models, err)
+	}
+
+	hangs = func() {}
+	ctx, cancel = context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if models, err := b.Refresh(ctx, "work"); err != nil || len(models) != 2 {
+		t.Errorf("out of time, it gave %+v, %v", models, err)
 	}
 }
 
