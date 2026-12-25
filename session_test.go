@@ -134,6 +134,25 @@ func TestAChatGoesOnAfterItWasClosed(t *testing.T) {
 	}
 }
 
+// What the host adds stands behind the harness's own lines, and a fork keeps
+// what its first chat began with.
+func TestTheHostAddsToTheSystemPrompt(t *testing.T) {
+	add := "This chat runs in a bakery.\nFrom the user: use rye."
+	yes := fake.Reply{fake.Thinking("Hm"), fake.Text("Yes.")}
+	b := newBakery(t, func(c *Config) { c.System = func() string { return add } }, yes, yes, yes)
+	c := b.create()
+	c.asks("Bake")
+	add = ""
+	c.fork(0, "").asks("Bake again")
+	b.create().asks("Bake")
+	posts := b.posts()
+	for i, want := range []string{`by the user.\n\nThis chat runs in a bakery.\nFrom the user: use rye."`, `use rye."`, `by the user."`} {
+		if !strings.Contains(string(posts[i].Body), want) {
+			t.Errorf("request %d has no %s:\n%s", i+1, want, posts[i].Body)
+		}
+	}
+}
+
 // The model's earlier thinking is tied to the text it was told first, so a chat
 // of an older version keeps its own.
 func TestAnOldChatKeepsItsSystemPrompt(t *testing.T) {

@@ -39,6 +39,10 @@ type Config struct {
 	HTTP *http.Client
 	// Program is the program's name, as others that use the same chats see it.
 	Program string
+	// System gives what a new chat tells the model of the program around it,
+	// after the harness's own lines. The chat and its forks keep it for good.
+	// nil or "" adds nothing.
+	System func() string
 }
 
 // Harness has the chats and connections of one folder. It may be used by
@@ -107,12 +111,17 @@ func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Sessio
 		}
 	}
 
+	system := systemText(folder, time.Now())
+	if h.config.System != nil {
+		system = joined("\n\n", system, h.config.System())
+	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
 		return nil, ErrClosed
 	}
-	l, first, err := log.Create(h.sessions(), log.Session{Folder: folder, System: systemText(folder, time.Now()), Tools: tools()})
+	l, first, err := log.Create(h.sessions(), log.Session{Folder: folder, System: system, Tools: tools()})
 	if err != nil {
 		return nil, err
 	}
