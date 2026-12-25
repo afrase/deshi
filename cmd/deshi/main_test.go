@@ -179,6 +179,22 @@ func TestAFailedTurn(t *testing.T) {
 	}
 }
 
+func TestAnEffortIsNotTaken(t *testing.T) {
+	const said = "The model doesn't take the effort max. It goes on with the server's default.\n"
+	s := newShop(t, fake.Reply{fake.Text("Baked.")}, fake.Reply{fake.Text("Sliced.")})
+	s.server.SetModels(fake.Model{ID: "baker-1", Adaptive: true}, fake.Model{ID: "loaf", Silent: true})
+	s.connect()
+	out, errs, code := s.run("-p", "Bake", "--model", "work/loaf", "--effort", "max")
+	if out != "Baked.\n" || code != 0 || !strings.HasSuffix(errs, "\n"+said) {
+		t.Errorf("got %q, %q, exit %d", out, errs, code)
+	}
+	// It is no news in the next call.
+	out, errs, code = s.run("-p", "Slice", "--resume", chatID(t, errs), "--json")
+	if !strings.Contains(out, `"Sliced."`) || code != 0 || strings.Contains(errs, "effort") {
+		t.Errorf("then got %q, %q, exit %d", out, errs, code)
+	}
+}
+
 func TestWhatStillRunsIsStopped(t *testing.T) {
 	s := newShop(
 		t,

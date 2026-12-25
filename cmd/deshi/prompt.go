@@ -134,6 +134,8 @@ func (r request) play(ctx context.Context, s *deshi.Session, std streams) error 
 			}
 		}
 		switch b := e.Body.(type) {
+		case deshi.OptionsChanged:
+			tellRefused(b, std)
 		case deshi.Reply:
 			last = b.Text
 		case deshi.TurnEnded:
@@ -151,6 +153,12 @@ func (r request) play(ctx context.Context, s *deshi.Session, std streams) error 
 		}
 	}
 	return errors.New("the chat was closed")
+}
+
+func tellRefused(o deshi.OptionsChanged, std streams) {
+	if o.Refused != "" {
+		say(std.err, "The model doesn't take the effort "+o.Refused+". It goes on with the server's default.")
+	}
 }
 
 func tellRunning(s *deshi.Session, std streams) {
