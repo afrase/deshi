@@ -12,7 +12,7 @@ A coding agent as a Go library (`deshi`) and a command (`cmd/deshi`), for macOS 
 - **One goroutine owns a session.** Others report to it, and each recovers from a panic, also in the code of the host.
 - **An embedded library stays in its place**: never the program's working folder, environment, signals, default HTTP client or default logger.
 - **A key is never logged**, put in an error, an event or a file, or passed as an argument.
-- Dependencies: the standard library, `golang.org/x/sys`, and what the Linux key store needs. No vendor SDK.
+- Dependencies: the standard library, `golang.org/x/sys`, what the Linux key store needs, and the official MCP SDK, which only `internal/mcp` imports. No vendor SDK.
 
 ## Working here
 
