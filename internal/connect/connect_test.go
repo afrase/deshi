@@ -684,6 +684,7 @@ func TestTheSizeInAPublicList(t *testing.T) {
 		"the server does":         {Limits{Window: 100_000, Output: 90_000}, Limits{}, public, 0, Limits{Window: 100_000, Output: 90_000}, FromServer},
 		"the server's window":     {Limits{Window: 100_000}, Limits{}, public, 0, Limits{Window: 100_000, Output: 25_000}, FromServer},
 		"the server's reply":      {Limits{Output: 8_000}, Limits{}, public, 0, Limits{Window: 200_000, Output: 8_000}, FromCatalog},
+		"the server's long reply": {Limits{Output: 64_000}, Limits{}, public, 0, Limits{Window: 200_000, Output: 64_000}, FromCatalog},
 		"the user's window":       {Limits{}, Limits{Window: 40_000}, public, 0, Limits{Window: 40_000, Output: 10_000}, FromUser},
 		"the user's reply":        {Limits{}, Limits{Output: 90_000}, public, 0, Limits{Window: 200_000, Output: 90_000}, FromCatalog},
 		"the server refused more": {Limits{}, Limits{}, public, 16_000, Limits{Window: 200_000, Output: 16_000}, FromCatalog},

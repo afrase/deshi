@@ -143,8 +143,8 @@ func (l Listing) Model(c Connection, id string, over API) Model {
 }
 
 // size fills in what neither the user nor the server says of the size. Some servers
-// refuse a request if the chat and the longest reply don't fit together, so then the
-// reply is no more than a quarter of the window.
+// refuse a request if the chat and the longest reply don't fit together, so a reply
+// that only the public list names is no more than a quarter of the window.
 func (m *Model) size(typed, public Limits) {
 	switch {
 	case typed.Window > 0:
@@ -154,12 +154,12 @@ func (m *Model) size(typed, public Limits) {
 	case public.Window > 0:
 		m.LimitsFrom = FromCatalog
 	}
-	filled := Limits{cmp.Or(m.Limits.Window, public.Window), cmp.Or(m.Limits.Output, public.Output)}
-	if filled == m.Limits {
+	m.Limits.Window = cmp.Or(m.Limits.Window, public.Window)
+	if m.Limits.Output > 0 {
 		return
 	}
-	if filled.Window > 0 && typed.Output == 0 {
-		filled.Output = min(filled.Output, filled.Window/4)
+	m.Limits.Output = public.Output
+	if m.Limits.Window > 0 {
+		m.Limits.Output = min(public.Output, m.Limits.Window/4)
 	}
-	m.Limits = filled
 }
