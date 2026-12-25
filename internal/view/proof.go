@@ -36,7 +36,7 @@ func Proven(records []log.Record) Proof {
 			}
 			p.Carries = false
 		case log.Shrink:
-			p.Carries = false
+			p.Carries = p.Carries && b.New
 		case log.Reply:
 			if !b.Cut || b.Text != "" {
 				answered(r.N)

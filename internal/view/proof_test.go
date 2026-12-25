@@ -37,6 +37,7 @@ func TestProven(t *testing.T) {
 		"it said nothing":              {[]log.Body{say("Bake"), silent}, effort},
 		"it refused":                   {[]log.Body{say("Bake"), refused}, effort},
 		"a shrink":                     {[]log.Body{say("Bake"), thinks, say("Thanks"), log.Shrink{}, answer("Bye")}, effort},
+		"a shrink of new images":       {[]log.Body{say("Bake"), thinks, say("Thanks"), log.Shrink{New: true}, answer("Bye")}, all},
 		"thinking after a shrink":      {[]log.Body{say("Bake"), log.Shrink{}, thinks, say("Thanks"), answer("Bye")}, all},
 		"a compaction":                 {[]log.Body{say("Bake"), answer("Yes"), summary}, effort},
 		"one with thinking in it":      {[]log.Body{say("Bake"), thinks, summary}, Proof{Effort: true, Thinking: true}},

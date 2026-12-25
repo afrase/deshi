@@ -44,6 +44,10 @@ func room(records []log.Record, window int64) int {
 				model, least, taken = by, most, 0
 			}
 			now = most // the last refusals were for a field that is no longer sent
+		case log.Shrink:
+			if b.New { // or for images that aren't
+				now = most
+			}
 		case log.Compact:
 			least, now, taken = min(least, now), most, 0
 		case log.Request:

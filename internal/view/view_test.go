@@ -45,6 +45,15 @@ func done(call string) log.Result {
 	return log.Result{Call: call, How: log.HowEnded, Text: call + " done"}
 }
 
+// seen is a result with images.
+func seen(call string, names ...string) log.Result {
+	r := done(call)
+	for _, name := range names {
+		r.Images = append(r.Images, image(name, 9))
+	}
+	return r
+}
+
 // lines writes a request down, a line to a message.
 func lines(t *testing.T, records []log.Record) string {
 	t.Helper()
@@ -151,6 +160,11 @@ func TestBuild(t *testing.T) {
 		"bad arguments": {
 			[]log.Body{say("Bake"), bad, done("c1")},
 			"user: [Bake]\nmodel: raw \"Try\" x1:(bad)\nuser: x1=c1 done",
+		},
+		"images of results come after all of them": {
+			[]log.Body{say("Bake"), tools, seen("c1", "a", "b"), done("c2"), seen("c3", "c"), say("Rye!"), log.Shrink{New: true, Drop: []log.Drop{{N: 5, Image: new(1), Text: "[b]"}}}},
+			"user: [Bake]\nmodel: raw \"Try\" x1:mcp{\"server\":\"oven\"} x2:mcp(bad) x3:show{}\n" +
+				"user: x1=c1 done x2=c2 done x3=c3 done <img/a.png> [[b]] <img/c.png> [Rye!]",
 		},
 		"another tool, and one that was made up": {
 			[]log.Body{say("Bake"), tools, done("c1"), done("c2"), done("c3")},

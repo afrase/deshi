@@ -55,6 +55,14 @@ func TestEachRecordHasItsEvent(t *testing.T) {
 			CommandResult{Call: "c1", How: "ended", Exit: &exit, Took: 20 * time.Millisecond, Text: "rye", Left: true},
 		},
 		{
+			log.Command{Call: "c2", Server: "oven", Tool: "bake", Start: noon, Out: "out/c2.txt"},
+			CommandStarted{Call: "c2", Server: "oven", Tool: "bake", Started: noon, Output: "out/c2.txt"},
+		},
+		{
+			log.Result{Call: "c2", How: log.HowEnded, Text: "[done]", Failed: true, Images: []log.Image{{File: "img/a.png", Type: "image/png"}}, Out: "out/c2.txt"},
+			CommandResult{Call: "c2", How: "ended", Text: "[done]", Failed: true, Images: []InputImage{{File: "img/a.png", Type: "image/png"}}, Output: "out/c2.txt"},
+		},
+		{
 			log.Ended{Call: "c1", How: log.HowStopped, Took: 20, Left: true, Reason: "the disk is full"},
 			CommandEnded{Call: "c1", How: "stopped", Took: 20 * time.Millisecond, Left: true, Reason: "the disk is full"},
 		},

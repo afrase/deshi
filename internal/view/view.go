@@ -26,7 +26,9 @@ type Request struct {
 }
 
 // Message is the model's if Reply is set. If not, it is the user's:
-// Results, one for each call of the reply before it, and then Parts.
+// Results, one for each call of the reply before it, and then Parts. The
+// images of the results are among those, since not every API takes them in a
+// result.
 type Message struct {
 	Reply   *Reply
 	Results []Result
@@ -135,12 +137,14 @@ func sent(records []log.Record) []log.Record {
 }
 
 // drops gives what was taken out, with what stands there instead, and the
-// place of the last shrink, 0 for none.
+// place of the last shrink that made earlier reasoning useless, 0 for none.
 func drops(path []log.Record) (dropped map[place]string, last int64) {
 	dropped = map[place]string{}
 	for _, r := range path {
 		if s, ok := r.Body.(log.Shrink); ok {
-			last = r.N
+			if !s.New {
+				last = r.N
+			}
 			for _, d := range s.Drop {
 				dropped[placeOf(d)] = d.Text
 			}
@@ -207,7 +211,7 @@ func placeOf(d log.Drop) place {
 
 type builder struct {
 	by       log.By
-	shrunk   int64            // the last shrink; reasoning before it doesn't fit
+	shrunk   int64            // reasoning before this shrink doesn't fit
 	dropped  map[place]string // what stands there instead
 	messages []Message
 	open     map[string]string // our id of each call without a result: the id it is sent with
@@ -239,15 +243,22 @@ func (b *builder) input(n int64, in log.Input) []Part {
 	for _, f := range in.Files {
 		parts = append(parts, Part{Text: Note("instructions", [][2]string{{"file", f.Path}}, f.Text)})
 	}
-	for i := range in.Images {
+	parts = append(parts, b.pictures(n, in.Images)...)
+	if !blank(in.Text) {
+		parts = append(parts, Part{Text: in.Text})
+	}
+	return parts
+}
+
+// pictures gives the images of the record n, or what stands there instead.
+func (b *builder) pictures(n int64, images []log.Image) []Part {
+	var parts []Part
+	for i := range images {
 		if text, ok := b.dropped[place{n, i}]; ok {
 			parts = append(parts, Part{Text: text})
 		} else {
-			parts = append(parts, Part{Image: &in.Images[i]})
+			parts = append(parts, Part{Image: &images[i]})
 		}
-	}
-	if !blank(in.Text) {
-		parts = append(parts, Part{Text: in.Text})
 	}
 	return parts
 }
@@ -321,6 +332,7 @@ func (b *builder) result(n int64, r log.Result) error {
 	m := b.user()
 	m.Results = append(m.Results, Result{ID: id, Text: text})
 	b.size.bytes += int64(len(text))
+	b.say(b.pictures(n, r.Images)...)
 	return nil
 }
 

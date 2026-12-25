@@ -752,6 +752,9 @@ func TestRoom(t *testing.T) {
 			0, []log.Body{request(80_000), refusal, log.Compact{}, request(3010), refusal, request(3000), log.Options{Effort: "low"}, log.Reply{}, request(4000), log.Reply{}},
 			20_000,
 		},
+		"it was an image": {
+			0, []log.Body{request(80_000), refusal, request(3000), log.Shrink{New: true}, log.Reply{}, request(4000), log.Reply{}}, 64 << 10,
+		},
 		"another reason": {0, []log.Body{request(100), log.Void{Error: log.Error{Kind: string(KindOverloaded)}}}, 64 << 10},
 	} {
 		var records []log.Record

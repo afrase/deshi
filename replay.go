@@ -51,9 +51,14 @@ func bodyOf(body log.Body) Body {
 	case log.Reply:
 		return reply(b)
 	case log.Command:
-		return CommandStarted{Call: b.Call, Command: b.Command, PID: b.PID, Started: b.Start, Output: b.Out}
+		return CommandStarted{
+			Call: b.Call, Command: b.Command, Server: b.Server, Tool: b.Tool, PID: b.PID, Started: b.Start, Output: b.Out,
+		}
 	case log.Result:
-		return CommandResult{Call: b.Call, How: b.How, Exit: b.Exit, Took: ms(b.Took), Text: b.Text, Left: b.Left}
+		return CommandResult{
+			Call: b.Call, How: b.How, Exit: b.Exit, Took: ms(b.Took), Text: b.Text, Left: b.Left,
+			Failed: b.Failed, Images: images(b.Images), Output: b.Out,
+		}
 	case log.Ended:
 		return CommandEnded{Call: b.Call, How: b.How, Exit: b.Exit, Took: ms(b.Took), Left: b.Left, Reason: b.Reason}
 	case log.Shrink:
@@ -81,11 +86,15 @@ func started(s log.Session) Started {
 }
 
 func input(in log.Input) Input {
-	e := Input{ID: in.ID, Text: in.Text, Notes: in.Notes, Steered: in.Steered}
-	for _, i := range in.Images {
-		e.Images = append(e.Images, InputImage{Type: i.Type, File: i.File})
+	return Input{ID: in.ID, Text: in.Text, Notes: in.Notes, Steered: in.Steered, Images: images(in.Images)}
+}
+
+func images(logged []log.Image) []InputImage {
+	var all []InputImage
+	for _, i := range logged {
+		all = append(all, InputImage{Type: i.Type, File: i.File})
 	}
-	return e
+	return all
 }
 
 func reply(r log.Reply) Reply {

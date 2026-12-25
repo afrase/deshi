@@ -73,7 +73,7 @@ type Input struct {
 	Steered bool         `json:"steered,omitempty"` // it went into a turn that was running
 }
 
-// InputImage is an image as it is kept.
+// InputImage is an image to the model as it is kept.
 type InputImage struct {
 	Type string `json:"type"` // its media type
 	File string `json:"file"` // relative to the chat's folder
@@ -125,16 +125,19 @@ type Call struct {
 	Input   json.RawMessage `json:"input,omitempty"` // the arguments of Tool, a JSON object; nil if it isn't one
 }
 
-// CommandStarted says that a command runs.
+// CommandStarted says that a command runs, or that a tool server is asked. That
+// one has no process here.
 type CommandStarted struct {
 	Call    string    `json:"call"`
 	Command string    `json:"command"`
+	Server  string    `json:"server,omitempty"` // "" for a command
+	Tool    string    `json:"tool,omitempty"`   // the server's
 	PID     int       `json:"pid"`
 	Started time.Time `json:"started"` // by the process table
 	Output  string    `json:"output"`  // its output file, relative to the chat's folder
 }
 
-// CommandResult is what the model is told of a command. Each Call gets one.
+// CommandResult is what the model is told of a call. Each Call gets one.
 type CommandResult struct {
 	Call string        `json:"call"`
 	How  string        `json:"how"`            // ended, running, stopped, not run or unknown
@@ -142,6 +145,10 @@ type CommandResult struct {
 	Took time.Duration `json:"took_ns"`
 	Text string        `json:"text"`           // what the model gets
 	Left bool          `json:"left,omitempty"` // it ended, but processes it started live on
+
+	Failed bool         `json:"failed,omitempty"` // the tool of a server reported an error
+	Images []InputImage `json:"images,omitempty"`
+	Output string       `json:"output,omitempty"` // its output file, if there is no CommandStarted to name it
 }
 
 // CommandEnded is the end of a command that went on in the background, or

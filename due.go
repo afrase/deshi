@@ -22,7 +22,7 @@ type news struct {
 type known struct {
 	running map[string]bool // commands that run
 	folder  string          // where commands run
-	leftOut bool            // commands ran in a part that is gone, and nobody has said so
+	leftOut bool            // commands or calls ran in a part that is gone, and nobody has said so
 }
 
 // knownOn reads it off the log. The model has the folder from the system
@@ -151,7 +151,7 @@ func due(records []log.Record, anew bool) news {
 	return n
 }
 
-const leftOutText = "Part of this chat is left out from here. Commands ran in it, and what they changed is still changed. " +
+const leftOutText = "Part of this chat is left out from here. Commands or tool calls ran in it, and what they changed is still changed. " +
 	"Look again before you rely on a file you read."
 
 func endedNote(c log.Command, e log.Ended) string {

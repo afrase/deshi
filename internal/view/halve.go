@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,7 +15,7 @@ func Shown(file string) string { return "$DESHI_CHAT/" + file }
 
 // Halve gives what to take out of a chat that the server refused: the oldest
 // images until at most half of their bytes are left, and the same of the
-// commands' outputs. The images of the newest message stay.
+// calls' outputs. The images of the newest message stay.
 //
 // ok says whether the request would be another one then. It may be that also
 // with nothing to take out, since a shrink leaves out the reasoning before it.
@@ -22,7 +23,7 @@ func Halve(records []log.Record) (drop []log.Drop, ok bool) {
 	path, by := sent(records), pickedBy(records)
 	dropped, shrunk := drops(path)
 	newest := newestMessage(path)
-	files := map[string]string{} // the output file of each command
+	files := map[string]string{} // the output file of each call
 	var images, outputs []weight
 	for _, r := range path {
 		switch b := r.Body.(type) {
@@ -39,9 +40,11 @@ func Halve(records []log.Record) (drop []log.Drop, ok bool) {
 		case log.Command:
 			files[b.Call] = b.Out
 		case log.Result:
-			text := outputTaken(files[b.Call], b.Text)
+			images = append(images, weigh(r.N, b.Images, dropped)...)
+			file := cmp.Or(files[b.Call], b.Out)
+			text := outputTaken(file, b.Text)
 			_, gone := dropped[place{r.N, -1}]
-			if gain := int64(len(b.Text) - len(text)); files[b.Call] != "" && !gone && gain > 0 {
+			if gain := int64(len(b.Text) - len(text)); file != "" && !gone && gain > 0 {
 				outputs = append(outputs, weight{log.Drop{N: r.N, Text: text}, gain})
 			}
 		default:
@@ -84,7 +87,7 @@ func weigh(n int64, images []log.Image, dropped map[place]string) []weight {
 	return all
 }
 
-// outputTaken stands for an output. The last line, which says how the command
+// outputTaken stands for an output. The last line, which says how the call
 // went, stays.
 func outputTaken(file, text string) string {
 	last := text[strings.LastIndexByte(text, '\n')+1:]

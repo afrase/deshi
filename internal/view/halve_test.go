@@ -34,6 +34,7 @@ func TestHalve(t *testing.T) {
 		"nothing to take":            {[]log.Body{say("Bake")}, "", false},
 		"only reasoning":             {[]log.Body{say("Bake"), answer("Baked"), say("Eat")}, "", true},
 		"that is gone already":       {[]log.Body{say("Bake"), answer("Baked"), log.Shrink{}, say("Eat")}, "", false},
+		"beside new images":          {[]log.Body{say("Bake"), answer("Baked"), log.Shrink{New: true}, say("Eat")}, "", true},
 		"that another model wrote":   {[]log.Body{say("Bake"), answer("Baked"), gardener, say("Eat")}, "", false},
 		"a reply without its JSON":   {[]log.Body{say("Bake"), bare, say("Eat")}, "", false},
 		"the newest message's image": {[]log.Body{log.Input{Images: []log.Image{image("a", 9)}}, log.Input{Notes: []string{"n"}}}, "", false},
@@ -54,6 +55,16 @@ func TestHalve(t *testing.T) {
 		},
 		"what never ran has no file": {
 			[]log.Body{say("Bake"), ask("Yes", "c1", "c1"), log.Result{Call: "c1", How: log.HowNotRun, Text: strings.Repeat("x", 900) + "\n"}}, "", true,
+		},
+		"images of results, oldest first": {
+			[]log.Body{say("Bake"), ask("Yes", "c1", "c1"), seen("c1", "a", "b", "c"), ask("Yes", "c2", "c2"), seen("c2", "d")}, "5/0 5/1", true,
+		},
+		"an output of a server, and one that only the result names": {
+			[]log.Body{
+				say("Bake"), ask("Yes", "c1", "c1"), log.Command{Call: "c1", Server: "oven", Out: "out/c1.txt"},
+				log.Result{Call: "c1", Text: strings.Repeat("x", 900) + "\n[done]"},
+				ask("Yes", "c2", "c2"), log.Result{Call: "c2", Out: "out/c2.txt", Text: strings.Repeat("x", 910) + "\n[done]"},
+			}, "6 8", true,
 		},
 		"nothing from before a compaction": {
 			slices.Concat([]log.Body{say("Bake")}, ran("c1", 900), []log.Body{log.Compact{Text: "So far"}}), "", false,
@@ -101,6 +112,7 @@ func TestTokens(t *testing.T) {
 		"a count":                       {[]log.Body{word, counted}, 1115},
 		"what came after it":            {[]log.Body{word, counted, word, word}, 1135},
 		"a count of nothing":            {[]log.Body{word, zeros}, 50},
+		"an image of a result":          {[]log.Body{word, ask("Yes", "c1", "x"), log.Result{Call: "c1", Images: []log.Image{image("a", 9)}, Text: strings.Repeat("r", 30)}}, 3051},
 		"a result":                      {[]log.Body{word, ask("Yes", "c1", "x"), log.Result{Call: "c1", Text: strings.Repeat("r", 30)}}, 51},
 		"a call of another tool":        {[]log.Body{word, tool}, 50},
 		"a count from before a shrink":  {[]log.Body{word, counted, log.Shrink{}, word}, 51},
