@@ -20,7 +20,7 @@ type savedProvider struct {
 type entry struct {
 	Maker   string      `json:"maker,omitempty"`   // the provider that makes it
 	Renamed bool        `json:"renamed,omitempty"` // the maker has it under another id, or it makes only what this was made from
-	Efforts []string    `json:"efforts,omitzero"` // nil: not said; empty: it takes none
+	Efforts []string    `json:"efforts,omitzero"`  // nil: not said; empty: it takes none
 	Window  int64       `json:"window,omitempty"`
 	Output  int64       `json:"output,omitempty"`
 	API     connect.API `json:"api,omitempty"`

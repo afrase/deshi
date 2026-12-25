@@ -9,8 +9,8 @@ import (
 )
 
 // sample is a small public list. The garden makes the models rye and oat, the mill
-// makes corn, and the others only serve them. Each has a window of its own, by
-// which a test knows whose entry it got.
+// makes corn, the field makes spud with its own name in front, and the others only
+// serve them. Each has a window of its own, by which a test knows whose entry it got.
 const sample = `{
 	"garden": {"id": "garden", "npm": "@ai-sdk/openai", "models": {
 		"rye-5.6":  {"reasoning": true, "reasoning_options": [{"type": "effort", "values": ["low", "high", "max"]}], "limit": {"context": 101000, "output": 8000}, "canonical_model_id": "garden/rye-5.6"},
@@ -29,9 +29,14 @@ const sample = `{
 		"meadow/oat-fast": {"limit": {"context": 304000}, "canonical_model_id": "garden/oat"},
 		"garden/spelt":    {"limit": {"context": 305000}},
 		"mill/spelt":      {"limit": {"context": 306000}},
+		"field/auto":      {"limit": {"context": 310000}},
 		"garden/gone":     {"limit": {"context": 307000}, "canonical_model_id": "garden/gone"},
 		"native":          {"limit": {"context": 308000}, "provider": {"npm": "@ai-sdk/anthropic"}},
 		"shaped":          {"limit": {"context": 309000}, "provider": {"shape": "responses"}}
+	}},
+	"field": {"id": "field", "models": {
+		"field/Spud-2": {"limit": {"context": 601000}, "canonical_model_id": "field/spud-2"},
+		"field/auto":   {"limit": {"context": 602000}}
 	}},
 	"shed": {"id": "shed", "api": "http://127.0.0.1:8080/v1", "models": {
 		"shed/rye-5.6": {"limit": {"context": 401000}},
@@ -77,6 +82,8 @@ func TestWhoseEntryItIs(t *testing.T) {
 		{gate, "far/off/garden/rye-5.6", 101000},
 		{gate, "shed/rye-5.6", 402000},
 		{gate, "mill/corn-2", 201000},
+		{gate, "field/Spud-2", 601000}, // who has the name in front of its own ids too
+		{gate, "field/spud.2", 601000},
 		{gate, "nobody/rye-5.6", 0},
 		{gate, "garden/rye-5.6-20260901", 0},
 
@@ -91,6 +98,8 @@ func TestWhoseEntryItIs(t *testing.T) {
 		{gate, "shed/oat-prime", 406000},
 		{gate, "spelt", 0}, // two make one of that name
 		{gate, "gone", 0},  // its maker has it no longer, and who else has it isn't its maker
+		{gate, "spud-2", 601000},
+		{gate, "auto", 0}, // that may be anything here
 		{gate, "loaf", 0},
 		{gate, "rye", 0},
 		{gate, "", 0},
