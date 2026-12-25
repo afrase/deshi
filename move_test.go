@@ -330,6 +330,40 @@ func TestAChatMoves(t *testing.T) {
 	}
 }
 
+// What one chat has found out moves the others too. Each says so, once.
+func TestAnotherChatFoundTheMove(t *testing.T) {
+	yes := fake.Reply{fake.Thinking("Hm"), fake.Text("Yes.")}
+	for name, next := range map[string]func(*chat){
+		"in the next turn":    func(c *chat) { c.asks("And now?") },
+		"with another effort": func(c *chat) { c.b.must(c.SetOptions(c.b.t.Context(), Options{Connection: "work", Model: "loaf"})) },
+		"the user's choice":   func(c *chat) { c.b.over(APIMessages); c.asks("And now?") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, yes, yes, yes, yes)
+			b.elsewhere("responses", nil)
+			first := b.createSilent("high")
+			first.asks("Bake")
+			b.server.SetModels(fake.Model{ID: "loaf", Silent: true, Adaptive: true, Efforts: []string{"high"}, APIs: []string{"messages"}})
+			b.createSilent("high").asks("Bake")
+			next(first)
+			first.asks("Again")
+			if got := b.asked(); !strings.HasPrefix(got, "RRMM") || strings.Contains(got[2:], "R") {
+				t.Errorf("it was asked over %s", got)
+			}
+			moves := movesOf(first.closeAndCompare())
+			if name == "the user's choice" {
+				if moves != nil {
+					t.Errorf("it is told of %+v", moves)
+				}
+				return
+			}
+			if len(moves) != 1 || moves[0].API != APIMessages || moves[0].Moved != "responses: the server has refused the model there before" {
+				t.Errorf("it is told of %+v", moves)
+			}
+		})
+	}
+}
+
 // From each API to each other one. Only what the model thought stays behind.
 func TestAChatMovesFromEachToEach(t *testing.T) {
 	letter := map[API]string{APIResponses: "R", APIMessages: "M", APIChat: "C"}

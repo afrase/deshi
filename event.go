@@ -59,7 +59,8 @@ type OptionsChanged struct {
 	Named []string `json:"named,omitempty"`
 	API   API      `json:"api,omitempty"` // over which the model is asked
 	// Moved is set if deshi has changed the API by itself, since the server didn't
-	// take the model over the one before: that API, and the server's words.
+	// take the model over the one before: that API, and the server's words. If it was
+	// another chat that got them, it only says so.
 	Moved string `json:"moved,omitempty"`
 }
 
