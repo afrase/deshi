@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -283,6 +284,54 @@ work/rye
 	}
 	if n := asked.Load(); n != 1 {
 		t.Errorf("the list was fetched %d times", n)
+	}
+}
+
+// The command stays until the list has come, also if the server names no model. It says
+// so, and also if none comes.
+func TestAPublicListThatTakesLong(t *testing.T) {
+	var fails atomic.Bool
+	arrived := make(chan struct{})
+	list := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fails.Load() {
+			w.WriteHeader(http.StatusTeapot)
+			return
+		}
+		select {
+		case <-arrived:
+			_, _ = io.WriteString(w, `{"mill": {"models": {"loaf": {"limit": {"context": 90000}}}}}`)
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(list.Close)
+	bare := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotImplemented) }))
+	t.Cleanup(bare.Close)
+	s := newShop(t)
+	t.Setenv("DESHI_CATALOG", list.URL)
+	add := s.deshi("connect", "add", "work", "--url", bare.URL, "--key-env", "OVEN_KEY")
+	pipe, err := add.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := add.Start(); err != nil {
+		t.Fatal(err)
+	}
+	errs := bufio.NewReader(pipe)
+	first, _ := errs.ReadString('\n')
+	close(arrived)
+	rest, _ := io.ReadAll(errs)
+	if err := add.Wait(); err == nil || !strings.HasPrefix(first, "Waiting for the public list") || !strings.HasPrefix(string(rest), "deshi: the connection work is saved") {
+		t.Errorf("it said %q and %q, %v", first, rest, err)
+	}
+	if kept, err := filepath.Glob(filepath.Join(s.home, "catalog-*.json")); err != nil || len(kept) != 1 {
+		t.Errorf("kept is %v, %v", kept, err)
+	}
+
+	fails.Store(true)
+	s = newShop(t)
+	out, said, code := s.run("connect", "add", "work", "--url", s.url, "--key-env", "OVEN_KEY")
+	if code != 0 || !strings.HasPrefix(out, "Added work") || !strings.HasPrefix(said, "There is no new copy of the public list of models: the server answered 418.") {
+		t.Errorf("got %q, %q, exit %d", out, said, code)
 	}
 }
 
