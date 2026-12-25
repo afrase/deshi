@@ -1,12 +1,14 @@
 package responses
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -216,6 +218,62 @@ func TestStops(t *testing.T) {
 		if err := json.Unmarshal(reply.Raw, &raws); err != nil || c.stop != log.StopRefusal && len(raws) != len(ids) {
 			t.Errorf("%s: %s goes back", name, reply.Raw)
 		}
+	}
+}
+
+// Each call is run, so none may come out twice, however a server counts its items.
+func TestACallComesOnce(t *testing.T) {
+	call := func(id, status, arguments string) string {
+		return `{"type":"function_call","call_id":"` + id + `","name":"bash","arguments":"` + arguments + `"` + status + `}`
+	}
+	const (
+		ls, begun = `{\"n\":1}`, `,"status":"in_progress"`
+		message   = `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Look"}]}`
+		word      = `{"type":"response.output_text.delta","delta":"Look"}`
+	)
+	piece := func(place, id string) string {
+		return `{"type":"response.function_call_arguments.delta","output_index":` + place + `,"item_id":"` + id + `","delta":"` + ls + `"}`
+	}
+	// The three events of a call. Without a status is how the API allows it too.
+	all := func(place, id, status string) []string {
+		return []string{added(place, call(id, status, "")), piece(place, id), done(place, call(id, "", ls))}
+	}
+	said := []string{added("0", `{"type":"message","role":"assistant","content":[]}`), word, done("0", message)}
+	for name, c := range map[string]struct {
+		events []string
+		want   string // the types of the items that go back, and the ids of calls
+	}{
+		"nothing is counted":        {slices.Concat(said, all("0", "a", "")), "message a"},
+		"nor is it, with a status":  {slices.Concat(said, all("0", "a", begun), all("0", "b", begun)), "message a b"},
+		"and no item ends":          {slices.Concat(said[:2], all("0", "a", "")[:2], all("0", "b", begun)[:2]), "message a b"},
+		"and none begins":           {slices.Concat(said[1:], all("0", "a", "")[1:], all("0", "b", "")[1:]), "message a b"},
+		"only the text is not over": {slices.Concat(said[1:2], all("0", "a", "")), "message a"},
+		"it is over twice":          {append(all("0", "a", ""), done("0", call("a", "", ls))), "a"},
+		"all of it comes twice":     {slices.Concat(all("0", "a", begun), all("0", "a", begun)), "a"},
+		"and in another place":      {slices.Concat(all("0", "a", begun), all("1", "a", begun)), "a"},
+		"only its end is counted":   {[]string{added("0", call("a", begun, "")), piece("0", "a"), done("1", call("a", "", ls))}, "a"},
+		"twice in the last event":   {[]string{`{"type":"response.completed","response":{"output":[` + call("a", "", ls) + `,` + call("a", "", ls) + `]}}`}, "a"},
+		"the end has no arguments":  {[]string{added("0", call("a", begun, "")), piece("0", "a"), done("0", `{"type":"function_call","call_id":"a","name":"bash"}`)}, "a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reply, err := ask(t, connect(t, fake.New(canned(append(c.events, over("completed", ""))...))), bareRequest())
+			var back []item
+			if err := errors.Join(err, json.Unmarshal(reply.Raw, &back)); err != nil {
+				t.Fatal(err)
+			}
+			var got, ids []string
+			for _, i := range back {
+				got = append(got, cmp.Or(i.CallID, i.Type))
+			}
+			for _, call := range reply.Calls {
+				if ids = append(ids, call.ID); string(call.Input) != `{"n":1}` {
+					t.Errorf("the call %s has the arguments %s", call.ID, call.Input)
+				}
+			}
+			if all := strings.Join(got, " "); all != c.want || strings.TrimPrefix(c.want, "message ") != strings.Join(ids, " ") {
+				t.Errorf("the calls are %q, and back go %q", ids, all)
+			}
+		})
 	}
 }
 

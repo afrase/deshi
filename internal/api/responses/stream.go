@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -21,7 +20,7 @@ func (a *Adapter) Stream(ctx context.Context, body []byte, on func(api.Delta)) (
 		return log.Reply{}, err
 	}
 	defer events.Close()
-	r := reader{events: events, items: map[int]*output{}}
+	r := reader{events: events}
 	r.text.on = func(s string) { on(api.Delta{Text: s}) }
 	r.thinking.on = func(s string) { on(api.Delta{Thinking: s}) }
 	for r.end == nil && err == nil {
@@ -70,17 +69,10 @@ type usage struct {
 	} `json:"output_tokens_details"`
 }
 
-// output is one item of the reply.
-type output struct {
-	raw    json.RawMessage
-	done   bool            // raw is all of it
-	pieces strings.Builder // of its text or its arguments, for a server that never sends the whole
-}
-
 // reader puts a reply together.
 type reader struct {
 	events         *api.Events
-	items          map[int]*output // by their place in the reply
+	items          items
 	text, thinking words
 	thinks         string // the event that brings the thinking; some servers send it twice, short and in full
 	end            *response
@@ -124,38 +116,24 @@ func (r *reader) take(data []byte) error {
 			r.end.Status = strings.TrimPrefix(kind.Type, "response.")
 		}
 	case "response.output_item.added":
-		r.item(e.Index).raw = e.Item
+		r.items.begin(e.Index, e.Item)
 	case "response.output_item.done":
 		if _, err := api.ParseObject(e.Item); err != nil {
 			return r.events.Broken("the server sent an item of an unknown form")
 		}
-		if r.item(e.Index).done { // a server that counts none of them
-			e.Index = len(r.items)
-		}
-		*r.item(e.Index) = output{raw: e.Item, done: true}
+		r.items.end(e.Index, e.Item)
 		r.thinking.close()
 	case "response.output_text.delta", "response.refusal.delta":
-		o := r.item(e.Index)
-		if o.raw == nil { // not every server says that an item begins
-			o.raw = json.RawMessage(`{"type":"message","role":"assistant","content":[]}`)
-		}
-		o.pieces.WriteString(e.Delta)
+		r.items.piece(e.Index, "message", e.Delta)
 		r.text.add(place, e.Delta)
 	case "response.function_call_arguments.delta":
-		r.item(e.Index).pieces.WriteString(e.Delta)
+		r.items.piece(e.Index, "function_call", e.Delta)
 	default:
 		if r.thinks = cmp.Or(r.thinks, kind.Type); r.thinks == kind.Type {
 			r.thinking.add(place, e.Delta)
 		}
 	}
 	return nil
-}
-
-func (r *reader) item(i int) *output {
-	if r.items[i] == nil {
-		r.items[i] = &output{}
-	}
-	return r.items[i]
 }
 
 // words are the text or the thinking of a reply as they come.
@@ -238,17 +216,14 @@ func (r *reader) whole() (log.Reply, error) {
 // outputs gives the items in their order. If one was not sent whole, the last
 // event may have all of them. Words that never came live are passed on now.
 func (r *reader) outputs() []*output {
-	var all []*output
-	whole := true
-	for _, i := range slices.Sorted(maps.Keys(r.items)) {
-		all = append(all, r.items[i])
-		whole = whole && r.items[i].done
-	}
-	if last := r.end.Output; !whole && len(last) >= len(all) || len(all) == 0 {
-		all = nil
-		for _, raw := range last {
-			all = append(all, &output{raw: raw, done: true})
+	all := r.items.inOrder()
+	unfinished := slices.ContainsFunc(all, func(o *output) bool { return !o.done })
+	if last := r.end.Output; unfinished && len(last) >= len(all) || len(all) == 0 {
+		var anew items
+		for n, raw := range last {
+			anew.end(n, raw)
 		}
+		all = anew.all
 	}
 	said, thought := r.text.all.Len() == 0, r.thinking.all.Len() == 0
 	for n, o := range all {
