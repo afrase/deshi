@@ -21,6 +21,7 @@ import (
 	"github.com/afrase/deshi"
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/keys"
+	"github.com/afrase/deshi/internal/mcp/mcptest"
 )
 
 // secret is a key as a vendor might write one.
@@ -29,6 +30,7 @@ const secret = "sk-" + "rye-0123456789abcdef"
 // TestMain makes the test's own program the command when a test asks for it,
 // so that the command runs as a process of its own.
 func TestMain(m *testing.M) {
+	mcptest.Main()
 	keys.InMemory()
 	if os.Getenv("DESHI_TEST_MAIN") != "" {
 		main()
