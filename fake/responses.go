@@ -103,13 +103,21 @@ func (r *responsesStream) endItem(status string) {
 	if r.end == nil {
 		return
 	}
-	whole := mustJSON(r.end(status))
+	item := r.end(status)
+	whole := mustJSON(item)
 	r.end = nil
 	r.send("response.output_item.done", object{"output_index": len(r.items), "item": whole})
 	r.items = append(r.items, whole)
-	if r.reasoned == "" { // reasoning has a chain of its own
-		r.talk.prefix.add("assistant", whole)
+	if r.reasoned != "" { // reasoning has a chain of its own
+		return
 	}
+	// Arguments that are no object can't come back, only empty ones in their place.
+	var input map[string]any
+	if arguments, ok := item["arguments"].(string); ok && (json.Unmarshal([]byte(arguments), &input) != nil || input == nil) {
+		item["arguments"] = "{}"
+		whole = mustJSON(item)
+	}
+	r.talk.prefix.add("assistant", whole)
 }
 
 // id gives an item a name of its own. One that comes with reasoning has the name
