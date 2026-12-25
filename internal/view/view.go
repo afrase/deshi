@@ -268,8 +268,7 @@ func (b *builder) reply(n int64, r log.Reply) error {
 	if err := b.answered(); err != nil {
 		return err
 	}
-	// No server takes an empty message, and a refused one is refused again.
-	if r.Stop == log.StopRefusal || blank(r.Text) && len(r.Calls) == 0 {
+	if leftOut(r) {
 		for _, c := range r.Calls {
 			b.skipped[c.Call] = true
 		}
