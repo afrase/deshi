@@ -102,7 +102,8 @@ func (s *Session) begin(b log.Turn, conn Connection, options log.Options) error 
 
 // model gives the connection and the options for a new turn. What was known
 // of the model when it was picked stands, unless the connection has another
-// address since.
+// address since, or somebody names another API and no reply came yet. A size of
+// which nobody knew anything then is taken in.
 func (s *Session) model() (Connection, log.Options, error) {
 	conn, options, moved, err := s.h.modelOf(s.records)
 	if moved {
@@ -114,11 +115,19 @@ func (s *Session) model() (Connection, log.Options, error) {
 // modelOf is model for any log. moved says that the options are not in it.
 func (h *Harness) modelOf(records []log.Record) (conn Connection, options log.Options, moved bool, err error) {
 	picked, _ := lastOptions(records)
-	conn, now, err := h.resolve(pickOf(records), picked)
-	if err != nil || now.API == picked.API && now.URL == picked.URL {
+	conn, now, err := h.resolve(pickOf(records), records)
+	switch {
+	case err != nil:
 		return conn, picked, false, err
+	case now.API != picked.API || now.URL != picked.URL:
+		return conn, now, true, nil
+	case picked.Window == 0 && now.Window > 0:
+		picked = untold(picked)
+		picked.Window, picked.Output = now.Window, cmp.Or(picked.Output, now.Output)
+		return conn, picked, true, nil
+	default:
+		return conn, picked, false, nil
 	}
-	return conn, now, true, nil
 }
 
 // givenFiles gives the instruction files that the model has, and whether it has

@@ -38,6 +38,8 @@ const (
 	FromUser    = connect.FromUser    // of efforts: and nobody else
 	FromServer  = connect.FromServer  // in what it says of its models
 	FromRefusal = connect.FromRefusal // of something else, as another effort
+	FromCatalog = connect.FromCatalog // the public list of Config.Catalog says so
+	FromOthers  = connect.FromOthers  // of efforts: only what most models of that list take, not confirmed for this one
 )
 
 // The three APIs.
@@ -72,8 +74,9 @@ func (h *Harness) DeleteConnection(name string) error { return h.connections.Del
 
 // Models gives the models of a connection as its server last listed them, and
 // those that only the user has said something of, with what is known of each. It
-// asks no server, and it makes nothing up: of a model of which nobody has named
-// an effort Efforts is nil. Options takes any effort all the same.
+// asks no server, so a host can call it whenever it shows them. Of a model of
+// which nobody has named an effort Efforts is nil, or with Config.Catalog what most
+// models take, from FromOthers. Options takes any effort all the same.
 func (h *Harness) Models(connection string) ([]Model, error) {
 	c, err := h.connections.Get(connection)
 	if err != nil {
@@ -104,6 +107,12 @@ func (h *Harness) models(c Connection) ([]Model, error) {
 // is looked for in /v1/model/info and /model_group/info, where LiteLLM's proxy
 // has it. That takes a few seconds at most, and the longest reply is then no more
 // than a quarter of the window. If nothing comes of it the list stands as it is.
+//
+// With Config.Catalog the public list is fetched beside it, if the copy is over a
+// day old, and not again for some minutes if that fails. Refresh never fails for it,
+// and waits for it only if there is no copy at all, a few seconds at most. If it
+// takes longer it still goes on, and Models has what comes of it. WaitForCatalog is
+// for a program that ends before that.
 func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, error) {
 	c, err := h.connections.Get(connection)
 	if err != nil {
@@ -113,6 +122,7 @@ func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, erro
 	if err != nil {
 		return nil, public(err)
 	}
+	settle := h.fetchCatalog(ctx)
 	listed, err := conn.List(ctx)
 	if err != nil {
 		return nil, public(err)
@@ -125,6 +135,7 @@ func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, erro
 		return nil, err
 	}
 	h.refused.forget(c)
+	settle()
 	return h.models(c)
 }
 
@@ -204,11 +215,12 @@ func (h *Harness) key(ctx context.Context, c Connection, env []string) (string, 
 }
 
 // resolve gives the picked connection, and the pick with what is known of the
-// model, as a chat keeps it. A chat whose last options were for the same model
-// stays with its API unless the user has picked another or the server has refused
-// the model over it since: a move costs it the model's reasoning, and so it is told
-// also if it was another chat that found it out.
-func (h *Harness) resolve(o Options, last log.Options) (Connection, log.Options, error) {
+// model, as a chat with these records keeps it. A chat that the same model has
+// answered stays with its API unless the user has picked another or the server has
+// refused the model over it since: a move costs it the model's reasoning, and so it is
+// told also if it was another chat that found it out. One without a reply goes where
+// the server or the public list says by now.
+func (h *Harness) resolve(o Options, records []log.Record) (Connection, log.Options, error) {
 	if o.Model == "" {
 		return Connection{}, log.Options{}, errors.New("no model is picked")
 	}
@@ -220,19 +232,30 @@ func (h *Harness) resolve(o Options, last log.Options) (Connection, log.Options,
 	if err != nil {
 		return Connection{}, log.Options{}, err
 	}
+	last, _ := lastOptions(records)
 	was := API(last.API)
 	same := last.Connection == o.Connection && last.URL == c.Address() && last.Model == o.Model && slices.Contains(connect.Order, was)
-	if _, from := l.APIsFor(c, o.Model); !same || from == FromUser {
+	_, from := l.APIsFor(c, o.Model)
+	if !same || from == FromUser {
 		return c, h.optionsFor(c, l, o, ""), nil
 	}
-	if !l.Found[o.Model][was].No {
+	refused := l.Found[o.Model][was].No
+	if !refused && (from == FromNobody || answered(records, log.By{last.API, last.URL, last.Model})) {
 		return c, h.optionsFor(c, l, o, was), nil
 	}
 	now := h.optionsFor(c, l, o, "")
-	if now.API != last.API {
+	if refused && now.API != last.API {
 		now.Moved = last.API + ": the server has refused the model there before"
 	}
 	return c, now, nil
+}
+
+// answered says whether there is a reply of that model in a chat.
+func answered(records []log.Record, by log.By) bool {
+	return slices.ContainsFunc(records, func(r log.Record) bool {
+		reply, ok := r.Body.(log.Reply)
+		return ok && reply.By == by
+	})
 }
 
 // optionsFor gives a pick with what is known of the model over that API, or for

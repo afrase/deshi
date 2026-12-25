@@ -68,10 +68,13 @@ type Said struct {
 type Model struct {
 	ID, Name string
 	Limits   Limits
-	API      API // the one that it is asked over
-	APIFrom  Source
-	APIs     []API // that the server says it can be asked with; nil: it doesn't say
-	Adaptive *bool // whether it takes adaptive thinking; nil if the server doesn't say
+	// LimitsFrom is who gave the window. Where nobody else does, the longest reply may
+	// be from the public list beside it.
+	LimitsFrom Source
+	API        API // the one that it is asked over
+	APIFrom    Source
+	APIs       []API // that the server says it can be asked with; nil: it doesn't say
+	Adaptive   *bool // whether it takes adaptive thinking; nil if the server doesn't say
 	// Efforts are in the order in which they were given. nil is unknown, and an
 	// empty list says that the model takes none. A level that was refused is no
 	// longer among them.
@@ -88,6 +91,8 @@ const (
 	FromUser    Source = "user"    // of efforts: and nobody else
 	FromServer  Source = "server"  // in what it says of its models
 	FromRefusal Source = "refusal" // of something else, as another effort
+	FromCatalog Source = "catalog" // the public list says so
+	FromOthers  Source = "others"  // of efforts: only what most models take, which nobody has confirmed for this one
 )
 
 // Address is where the API's paths begin, without a slash at its end.

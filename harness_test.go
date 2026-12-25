@@ -209,7 +209,8 @@ func (c *chat) events() []Event {
 	return slices.Clip(c.came)
 }
 
-// wait waits until the events are such that enough says yes.
+// wait waits until enough says yes. It may look at more than the events, so it is
+// asked again now and then also when none come.
 func (c *chat) wait(what string, enough func([]Event) bool) {
 	c.b.t.Helper()
 	late := time.After(20 * time.Second)
@@ -222,6 +223,7 @@ func (c *chat) wait(what string, enough func([]Event) bool) {
 		}
 		select {
 		case <-fresh:
+		case <-time.After(10 * time.Millisecond):
 		case <-late:
 			c.b.t.Fatalf("no %s among\n%s", what, script(events))
 		}

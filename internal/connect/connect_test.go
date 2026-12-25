@@ -630,6 +630,111 @@ func TestTheAPIOfAModel(t *testing.T) {
 	}
 }
 
+// A public list comes after the user, the server and its refusals, and before what
+// most models take.
+func TestWhatAPublicListAdds(t *testing.T) {
+	low, all, none, usual := []string{"low"}, []string{"low", "high"}, []string{}, []string{"low", "max"}
+	refused := func(efforts ...string) Found { return Found{Refused: efforts} }
+	for name, c := range map[string]struct {
+		listed, public []string
+		said           Said
+		found          Found
+		want           []string
+		from           Source
+	}{
+		"it names them":            {nil, all, Said{}, Found{}, all, FromCatalog},
+		"it says none":             {nil, none, Said{}, Found{}, none, FromCatalog},
+		"the server knows better":  {low, all, Said{}, Found{}, low, FromServer},
+		"the server says none":     {none, all, Said{}, Found{}, none, FromServer},
+		"a refusal named them":     {nil, all, Said{}, Found{Efforts: low}, low, FromRefusal},
+		"no such field":            {nil, all, Said{}, Found{NoEffort: true}, none, FromRefusal},
+		"the user says none":       {nil, all, Said{NoEffort: true}, Found{}, none, FromUser},
+		"the user adds one":        {nil, low, Said{Efforts: []string{"odd"}}, Found{}, []string{"low", "odd"}, FromCatalog},
+		"the user, against a none": {nil, none, Said{Efforts: low}, Found{}, low, FromUser},
+		"one is refused":           {nil, all, Said{}, refused("high"), low, FromCatalog},
+		"nobody knows":             {nil, nil, Said{}, Found{}, usual, FromOthers},
+		"nobody but the user":      {nil, nil, Said{Efforts: []string{"odd"}}, Found{}, []string{"odd"}, FromUser},
+		"one of those is refused":  {nil, nil, Said{}, refused("max"), low, FromOthers},
+		"all are":                  {nil, nil, Said{}, refused("max", "low"), nil, FromNobody},
+		"its own are all refused":  {nil, all, Said{}, refused("high", "low"), []string{"max"}, FromOthers},
+	} {
+		l := Listing{
+			Models: []Model{{ID: "rye", Efforts: c.listed}}, Found: map[string]map[API]Found{"rye": {Responses: c.found}},
+			Public: func(string) Public { return Public{Efforts: c.public} }, Usual: usual,
+		}
+		m := l.Model(Connection{Models: map[string]Said{"rye": c.said}}, "rye", "")
+		if !slices.Equal(m.Efforts, c.want) || (m.Efforts == nil) != (c.want == nil) || m.EffortsFrom != c.from {
+			t.Errorf("%s: got %q from %q", name, m.Efforts, m.EffortsFrom)
+		}
+	}
+	if !slices.Equal(usual, []string{"low", "max"}) || !slices.Equal(all, []string{"low", "high"}) {
+		t.Error("the lists were changed")
+	}
+}
+
+func TestTheSizeInAPublicList(t *testing.T) {
+	public := Limits{Window: 200_000, Output: 64_000}
+	for name, c := range map[string]struct {
+		server, typed, public Limits
+		named                 int64 // in a refusal, as the longest reply
+		want                  Limits
+		from                  Source
+	}{
+		"nobody else says":        {Limits{}, Limits{}, public, 0, Limits{Window: 200_000, Output: 50_000}, FromCatalog},
+		"the server does":         {Limits{Window: 100_000, Output: 90_000}, Limits{}, public, 0, Limits{Window: 100_000, Output: 90_000}, FromServer},
+		"the server's window":     {Limits{Window: 100_000}, Limits{}, public, 0, Limits{Window: 100_000, Output: 25_000}, FromServer},
+		"the server's reply":      {Limits{Output: 8_000}, Limits{}, public, 0, Limits{Window: 200_000, Output: 8_000}, FromCatalog},
+		"the server's long reply": {Limits{Output: 64_000}, Limits{}, public, 0, Limits{Window: 200_000, Output: 64_000}, FromCatalog},
+		"the user's window":       {Limits{}, Limits{Window: 40_000}, public, 0, Limits{Window: 40_000, Output: 10_000}, FromUser},
+		"the user's reply":        {Limits{}, Limits{Output: 90_000}, public, 0, Limits{Window: 200_000, Output: 90_000}, FromCatalog},
+		"the server refused more": {Limits{}, Limits{}, public, 16_000, Limits{Window: 200_000, Output: 16_000}, FromCatalog},
+		"only a reply":            {Limits{}, Limits{}, Limits{Output: 64_000}, 0, Limits{Output: 64_000}, FromNobody},
+		"nobody at all":           {Limits{}, Limits{}, Limits{}, 0, Limits{}, FromNobody},
+	} {
+		s, _ := newStore(t)
+		conn := Connection{Name: "bakery", BaseURL: "https://oven.example", Limits: map[string]Limits{"rye": c.typed}}
+		must(t, s.Save(conn))
+		must(t, s.SaveListing(conn, Listing{Models: []Model{{ID: "rye", Limits: c.server}}}))
+		must(t, s.Learn(conn, "rye", Responses, Found{Output: c.named}))
+		l, err := s.Listing(conn)
+		must(t, err)
+		l.Public = func(string) Public { return Public{Limits: c.public} }
+		if m := l.Model(conn, "rye", ""); m.Limits != c.want || m.LimitsFrom != c.from {
+			t.Errorf("%s: got %+v from %q", name, m.Limits, m.LimitsFrom)
+		}
+	}
+}
+
+// It says what is tried first. What a refusal or the server's list says counts more.
+func TestTheAPIInAPublicList(t *testing.T) {
+	no := Found{No: true}
+	for name, c := range map[string]struct {
+		conn   Connection
+		public API
+		listed []API
+		found  map[API]Found
+		want   []API
+		from   Source
+	}{
+		"nobody else says":       {Connection{}, Chat, nil, nil, []API{Chat, Responses, Messages}, FromCatalog},
+		"the user does":          {Connection{API: Messages}, Chat, nil, nil, []API{Messages}, FromUser},
+		"the server does":        {Connection{}, Chat, []API{Messages}, nil, []API{Messages, Responses, Chat}, FromServer},
+		"the server lists some":  {Connection{}, Chat, []API{Responses, Chat}, nil, []API{Responses, Chat, Messages}, FromServer},
+		"the server lists all":   {Connection{}, Messages, Order, nil, []API{Messages, Responses, Chat}, FromServer},
+		"a turn has shown it":    {Connection{}, Chat, nil, map[API]Found{Chat: no}, []API{Responses, Messages, Chat}, FromRefusal},
+		"and took it elsewhere":  {Connection{}, Chat, nil, map[API]Found{Responses: no, Messages: {}}, []API{Messages, Chat, Responses}, FromRefusal},
+		"another one is refused": {Connection{}, Chat, nil, map[API]Found{Responses: no}, []API{Chat, Messages, Responses}, FromCatalog},
+	} {
+		l := Listing{
+			Models: []Model{{ID: "rye", APIs: c.listed}}, Found: map[string]map[API]Found{"rye": c.found},
+			Public: func(string) Public { return Public{API: c.public} },
+		}
+		if apis, from := l.APIsFor(c.conn, "rye"); !slices.Equal(apis, c.want) || from != c.from {
+			t.Errorf("%s: got %q from %q", name, apis, from)
+		}
+	}
+}
+
 // What answered last is asked first, also if it was once refused.
 func TestMoved(t *testing.T) {
 	s, _ := newStore(t)

@@ -33,8 +33,8 @@ func TestAGatewayHasTheLimitsElsewhere(t *testing.T) {
 			models, err := b.Refresh(t.Context(), "work")
 			b.must(err)
 			want := []Model{
-				{ID: "loaf", Name: "loaf", Limits: Limits{Window: 10_000, Output: 2500}, Adaptive: new(false), Efforts: []string{}, EffortsFrom: FromServer, API: APIMessages, APIFrom: FromUser},
-				{ID: "bun", Name: "bun", Limits: Limits{Window: 50_000, Output: 9000}, API: APIMessages, APIFrom: FromUser},
+				{ID: "loaf", Name: "loaf", Limits: Limits{Window: 10_000, Output: 2500}, LimitsFrom: FromServer, Adaptive: new(false), Efforts: []string{}, EffortsFrom: FromServer, API: APIMessages, APIFrom: FromUser},
+				{ID: "bun", Name: "bun", Limits: Limits{Window: 50_000, Output: 9000}, LimitsFrom: FromUser, API: APIMessages, APIFrom: FromUser},
 			}
 			if !reflect.DeepEqual(models, want) {
 				t.Errorf("got  %+v\nwant %+v", models, want)

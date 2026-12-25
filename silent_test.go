@@ -372,14 +372,14 @@ func TestWhereThinkingIsNotTried(t *testing.T) {
 		"it is taken away": {`{"thinking":null}`, false},
 	} {
 		b.must(b.SaveConnection(Connection{Name: "shed", API: APIMessages, BaseURL: oven, Extra: extraOf(c.extra)}))
-		_, o, err := b.resolve(Options{Connection: "shed", Model: "bun", Effort: "max"}, log.Options{})
+		_, o, err := b.resolve(Options{Connection: "shed", Model: "bun", Effort: "max"}, nil)
 		want := log.Options{Connection: "shed", API: "messages", URL: o.URL, Model: "bun", Effort: "max", Adaptive: c.want, Unsure: c.want}
 		if err != nil || !reflect.DeepEqual(o, want) {
 			t.Errorf("%s: got %+v, %v", name, o, err)
 		}
 	}
 	// What the list does say is what counts.
-	_, o, err := b.resolve(Options{Connection: "work", Model: "baker-1"}, log.Options{})
+	_, o, err := b.resolve(Options{Connection: "work", Model: "baker-1"}, nil)
 	if err != nil || !o.Adaptive || o.Unsure || !slices.Equal(o.Efforts, []string{"low", "high"}) {
 		t.Errorf("got %+v, %v", o, err)
 	}

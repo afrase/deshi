@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/catalog"
 	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/keys"
 	"github.com/afrase/deshi/internal/log"
@@ -51,7 +52,15 @@ type Config struct {
 	// it can't be read. The model gets the name of the file then. nil sends every
 	// picture as it is.
 	Fit func(Image) (Image, error)
+	// Catalog is the address of a public list of models, as ModelsDev. It says what
+	// servers leave out of theirs. Refresh fetches it if the copy is over a day old. The
+	// request says nothing of the user or the models, and it is never part of a turn. ""
+	// is for no list: nothing is fetched, and a copy that is there isn't used.
+	Catalog string
 }
+
+// ModelsDev is the address of the list of https://models.dev, for Config.Catalog.
+const ModelsDev = "https://models.dev/api.json"
 
 // Harness has the chats and connections of one folder. It may be used by
 // many at a time.
@@ -60,6 +69,8 @@ type Harness struct {
 	connections *connect.Store
 	clock       clock
 	refused     refusals
+	catalog     *catalog.Store
+	fetching    fetching
 
 	mu     sync.Mutex
 	open   map[string]*Session // by id
@@ -85,7 +96,11 @@ func New(c Config) (*Harness, error) {
 	if c.HTTP == nil {
 		c.HTTP = api.NewClient()
 	}
-	h := &Harness{config: c, connections: connect.New(c.Home, keys.New()), clock: realClock, open: map[string]*Session{}}
+	public, err := catalog.New(c.Home, c.Catalog, c.HTTP)
+	if err != nil {
+		return nil, err
+	}
+	h := &Harness{config: c, catalog: public, connections: connect.New(c.Home, keys.New()), clock: realClock, open: map[string]*Session{}}
 	if err := log.RemoveHalfDone(h.sessions(), halfDoneAge); err != nil {
 		c.Log.Warn("what a crash left of a fork could not be removed", "error", err)
 	}
@@ -114,7 +129,7 @@ func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Sessio
 	}
 	var picked log.Options
 	if o != (Options{}) {
-		if _, picked, err = h.resolve(o, log.Options{}); err != nil {
+		if _, picked, err = h.resolve(o, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -295,6 +310,7 @@ func (h *Harness) Close(ctx context.Context) error {
 	for i, s := range open {
 		wait.Go(func() { errs[i] = s.Close(ctx) })
 	}
+	wait.Go(func() { h.fetching.stop(ctx) })
 	wait.Wait()
 	return errors.Join(errs...)
 }

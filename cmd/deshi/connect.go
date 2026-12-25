@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/afrase/deshi"
 )
@@ -35,6 +36,8 @@ func addConnection(ctx context.Context, args []string, std streams) error {
 	if err != nil {
 		return err
 	}
+	defer func() { _ = harness.Close(ctx) }() // no chat is open
+	defer waitForCatalog(ctx, harness, std)   // also if the server has no list of its own
 	c := deshi.Connection{Name: args[0]}
 	word := "Added "
 	all, listErr := harness.Connections()
@@ -82,6 +85,21 @@ func addConnection(ctx context.Context, args []string, std streams) error {
 	}
 	say(std.out, fmt.Sprintf("%s%s, %s: %s listed.", word, c.Name, c.Address(), count))
 	return nil
+}
+
+// waitForCatalog lets the public list come, which the end of the program would give up
+// else, and says if it doesn't. The connection is there without it.
+func waitForCatalog(ctx context.Context, harness *deshi.Harness, std streams) {
+	soon, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	err := harness.WaitForCatalog(soon)
+	if soon.Err() != nil && ctx.Err() == nil {
+		say(std.err, "Waiting for the public list of models. Ctrl+C goes on without it.")
+		err = harness.WaitForCatalog(ctx)
+	}
+	if err != nil && ctx.Err() == nil {
+		say(std.err, "There is no new copy of the public list of models: "+err.Error()+". The next deshi connect add asks for it again, and DESHI_CATALOG=off does without it.")
+	}
 }
 
 // setModel keeps over which API the user wants a model to be asked.

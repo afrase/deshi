@@ -34,8 +34,8 @@ const usage = `deshi is a small coding agent. It has one tool, a shell.
 
   deshi models [CONNECTION]
       Prints what is known of each model, of one connection or of all, without
-      asking a server: the API it is asked over and the efforts it takes, and
-      who said so.
+      asking a server: the API it is asked over, the efforts it takes and its
+      window, and who said so.
 
   deshi prompt
       Prints the text that a new chat begins with, to change it for --prompt.
@@ -49,6 +49,9 @@ const usage = `deshi is a small coding agent. It has one tool, a shell.
       Commands that still run at the end are stopped.
 
 Everything is kept in ~/.deshi, or in the folder that DESHI_HOME names.
+What a server leaves out of its list of models comes from the public one at
+https://models.dev, which connect add fetches at most once a day.
+DESHI_CATALOG=off turns that off, and DESHI_CATALOG=URL names another list.
 It ends with 0 if all went well, 1 if not, 2 if it was called in a wrong way
 and 130 if it was interrupted.
 `
@@ -168,7 +171,14 @@ func newHarness(text string) (*deshi.Harness, error) {
 	if err != nil {
 		return nil, err
 	}
-	config := deshi.Config{Home: home, Program: "deshi CLI"}
+	config := deshi.Config{Home: home, Program: "deshi CLI", Catalog: deshi.ModelsDev}
+	switch list := os.Getenv("DESHI_CATALOG"); list {
+	case "":
+	case "off":
+		config.Catalog = ""
+	default:
+		config.Catalog = list
+	}
 	if text != "" {
 		config.Prompt = func() string { return text }
 	}
