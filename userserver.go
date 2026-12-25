@@ -5,10 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
-	"runtime/debug"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -116,10 +112,11 @@ func (u *userServer) callAlive(ctx context.Context, tool string, arguments json.
 		if ended && wrong.Status == 0 && !again && ctx.Err() == nil {
 			continue
 		}
-		if wrong.WantsSignIn() {
+		err = u.troubled(err, ": ")
+		if _, ok := errors.AsType[*SignInError](err); ok || wrong.WantsSignIn() {
 			u.retire(conn) // the next one is made with the key that there is then
 		}
-		return ToolResult{}, notRunError{u.troubled(err, ": ")}
+		return ToolResult{}, notRunError{err}
 	}
 	r := ToolResult{Text: result.Text, Failed: result.Failed, lost: u.lost()}
 	for _, f := range result.Files {
@@ -353,73 +350,6 @@ func (u *userServer) troubled(err error, between string) error {
 type notRunError struct{ error }
 
 func (e notRunError) Unwrap() error { return e.error }
-
-// serverError is a failure of a server, in words for the user and the model.
-type serverError struct {
-	server string
-	what   string // it goes on from the name
-	cause  error
-}
-
-func (e *serverError) Error() string { return e.server + e.what }
-
-func (e *serverError) Unwrap() error { return e.cause }
-
-func troubled(server servers.Server, err error, between string) error {
-	wrong, ok := errors.AsType[*client.Error](err)
-	if !ok || !wrong.WantsSignIn() {
-		return &serverError{server.Name, between + err.Error(), err}
-	}
-	for name := range server.Headers {
-		if strings.EqualFold(name, "Authorization") { // no sign-in would change that
-			return &serverError{server.Name, " did not take the key in its headers (HTTP 401)", err}
-		}
-	}
-	return &SignInError{Server: server.Name, cause: err}
-}
-
-// connect reaches a server that is written down as entry. A program runs in
-// folder, an absolute path.
-//
-// A sign-in belongs in here: its transport goes into Wrap and brings the token,
-// and h.servers.Account names the place of that in the key store.
-func (h *Harness) connect(ctx context.Context, entry servers.Server, env []string, folder string, changed func()) (*client.Client, error) {
-	filled, err := entry.Fill(env)
-	if err != nil {
-		return nil, &serverError{entry.Name, " can't be used: " + err.Error(), err}
-	}
-	config := client.Config{Client: "deshi", Version: version(), Secrets: filled.Secrets(), Changed: changed}
-	between := " can't be reached: "
-	if filled.Kind == servers.Remote {
-		config.URL, config.Headers = filled.URL, filled.Headers
-	} else {
-		between = " did not start: "
-		config.Command, config.Args, config.Dir, config.Env = filled.Command, filled.Args, folder, slices.Clone(env)
-		for _, name := range slices.Sorted(maps.Keys(filled.Env)) {
-			config.Env = append(config.Env, name+"="+filled.Env[name])
-		}
-	}
-	conn, err := client.Connect(ctx, config)
-	if err != nil {
-		return nil, troubled(entry, err, between)
-	}
-	return conn, nil
-}
-
-// version is that of this library in the program, as a server is told it.
-func version() string {
-	const path = "github.com/afrase/deshi"
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "unknown"
-	}
-	for _, m := range append(info.Deps, &info.Main) {
-		if m.Path == path && m.Version != "" {
-			return m.Version
-		}
-	}
-	return "unknown"
-}
 
 func listOf(conn *client.Client) servers.Tools {
 	list := servers.Tools{About: conn.About()}

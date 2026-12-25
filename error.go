@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/keys"
 	"github.com/afrase/deshi/internal/log"
 )
 
@@ -19,6 +20,9 @@ var (
 	ErrPoint = errors.New("the chat can't go back to there")
 	// ErrClosed means that Close was called.
 	ErrClosed = errors.New("it is closed")
+	// ErrNotKept comes from SignIn when the user is signed in, but only until the
+	// program ends: the system has no key store, or that could not take it.
+	ErrNotKept = keys.ErrNotKept
 )
 
 // BusyError means that another program works in the chat, or has left a
@@ -48,14 +52,22 @@ func busy(err error) error {
 }
 
 // SignInError says that an MCP server wants the user to sign in, and that it did
-// nothing before that.
+// nothing before that. Harness.SignIn is for that.
 type SignInError struct {
 	Server string // its name
+	// Scopes are what the server wants to be allowed on top of what it is, in its
+	// own words. nil if nobody is signed in.
+	Scopes []string
 
 	cause error
 }
 
-func (e *SignInError) Error() string { return e.Server + " needs a sign-in" }
+func (e *SignInError) Error() string {
+	if len(e.Scopes) > 0 {
+		return e.Server + " needs a new sign-in that allows " + strings.Join(e.Scopes, " ")
+	}
+	return e.Server + " needs a sign-in"
+}
 
 func (e *SignInError) Unwrap() error { return e.cause }
 

@@ -1,0 +1,198 @@
+package deshi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	client "github.com/afrase/deshi/internal/mcp"
+	"github.com/afrase/deshi/internal/mcp/signin"
+	"github.com/afrase/deshi/internal/servers"
+)
+
+// SignIn has the user sign in to an MCP server in the browser, and returns when
+// that is done or has failed. folder and name are as in CheckMCPServers. Every
+// chat can use the server from its next call on.
+//
+// open has to show the user an address, most often in the browser. It is one of
+// the server's making, so it must never go through a shell. It begins with
+// https://, or with http:// for a server on this machine, and there is no key in
+// it. An error of open ends the sign-in. The browser comes back to a port of this
+// machine, and the user has five minutes for that. ctx and Close end it sooner.
+//
+// What comes of it is in the system's key store, for this address of the server
+// only. If the store can't take it the error is ErrNotKept, and the user is signed
+// in until the program ends.
+func (h *Harness) SignIn(ctx context.Context, folder, name string, open func(address string) error) error {
+	ctx, done, err := h.checking(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	server, err := h.toSignIn(folder, name)
+	if err != nil {
+		return err
+	}
+	if !server.SignsIn() {
+		return &serverError{name, " has a header Authorization in its entry, and that comes before a sign-in", nil}
+	}
+	account, err := h.account(server)
+	if err != nil {
+		return err
+	}
+	challenge, refused, err := h.challenge(ctx, server)
+	if err == nil {
+		err = account.SignIn(ctx, challenge, func(address string) error {
+			err := errFault
+			h.protect("", func() { err = open(address) })
+			return err
+		})
+	}
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrNotKept):
+		return fmt.Errorf("you are signed in to %s, but %w", name, err)
+	case ctx.Err() != nil:
+		return context.Cause(ctx)
+	case errors.Is(err, signin.ErrNone) && !refused:
+		return &serverError{name, " lets everybody in, and has no sign-in", err}
+	default:
+		return fmt.Errorf("the sign-in to %s failed: %w", name, err)
+	}
+}
+
+// SignOut forgets the sign-in to an MCP server, here and in the key store, and
+// tells the authorization server if that wants to know. folder and name are as in
+// CheckMCPServers. Open chats lose it with their next call. After an error of the
+// server it is forgotten all the same. That nobody was signed in is no error.
+func (h *Harness) SignOut(ctx context.Context, folder, name string) error {
+	ctx, done, err := h.checking(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	server, err := h.toSignIn(folder, name)
+	if err != nil {
+		return err
+	}
+	account, err := h.account(server)
+	if err != nil {
+		return err
+	}
+	if err := account.SignOut(ctx); err != nil {
+		return fmt.Errorf("the sign-out from %s: %w", name, err)
+	}
+	return nil
+}
+
+// toSignIn gives the server that a chat in folder has by that name, filled.
+func (h *Harness) toSignIn(folder, name string) (servers.Server, error) {
+	states, err := h.MCPServers(folder)
+	named := func(s MCPState) bool { return s.Server.Name == name }
+	i := slices.IndexFunc(states, func(s MCPState) bool { return named(s) && s.How != MCPNotAllowed })
+	switch {
+	case i < 0 && slices.ContainsFunc(states, named):
+		return servers.Server{}, &serverError{name, " is a server of the project, and those are not allowed", nil}
+	case i < 0:
+		return servers.Server{}, errors.Join(fmt.Errorf("there is no server %q", brief(name)), err)
+	}
+	server, err := states[i].Server.Fill(h.config.Env(""))
+	switch {
+	case err != nil:
+		return server, &serverError{name, " can't be used: " + err.Error(), err}
+	case server.Kind != servers.Remote:
+		return server, &serverError{name, " is a program on this machine, and has no sign-in: a key for it belongs in its env", nil}
+	}
+	return server, nil
+}
+
+// challenge asks a server for nothing in particular without a token, to hear how
+// it refuses that. It may not.
+func (h *Harness) challenge(ctx context.Context, server servers.Server) (challenge []string, refused bool, err error) {
+	conn, err := client.Connect(ctx, client.Config{
+		Client: "deshi", Version: version(), URL: server.URL, Headers: server.Headers, Secrets: server.Secrets(),
+	})
+	if err == nil {
+		conn.Close()
+		return nil, false, nil
+	}
+	if wrong, ok := errors.AsType[*client.Error](err); ok && (wrong.WantsSignIn() || wrong.Status == http.StatusForbidden) {
+		return wrong.Challenge, true, nil
+	}
+	return nil, false, err
+}
+
+// account gives the sign-in to a server, which was filled. All chats share it.
+func (h *Harness) account(server servers.Server) (*signin.Account, error) {
+	name, err := h.servers.Account(server)
+	if err != nil {
+		return nil, err
+	}
+	now := signin.Server{
+		URL: server.URL, Headers: server.Headers, ClientID: server.OAuth.ClientID, ClientSecret: server.OAuth.ClientSecret,
+		Port: server.OAuth.CallbackPort, MetadataURL: server.OAuth.MetadataURL, Scopes: strings.Fields(server.OAuth.Scopes),
+		Secrets: server.Secrets(),
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	account := h.accounts[name]
+	if account == nil {
+		host := signin.Host{Keys: h.keys, Folder: h.config.Home, HTTP: h.config.HTTP, Log: h.config.Log, Run: h.background}
+		account = signin.NewAccount(host, name, now)
+		h.accounts[name] = account
+	}
+	account.Meet(now)
+	return account, nil
+}
+
+// background runs f so that Close waits for it. It says no after Close.
+func (h *Harness) background(f func()) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return false
+	}
+	h.checks.Go(func() { h.protect("", f) })
+	return true
+}
+
+func (h *Harness) signedIn(server servers.Server) bool {
+	if !server.SignsIn() {
+		return false
+	}
+	account, err := h.account(server)
+	return err == nil && account.SignedIn()
+}
+
+// ownAccount gives the sign-in to one of the user's own servers as it is in the
+// file, or nil if it can't have one.
+func (h *Harness) ownAccount(name string) *signin.Account {
+	all, _ := h.servers.List() // whoever changes the file says what is wrong with it
+	i := slices.IndexFunc(all, func(s servers.Server) bool { return s.Name == name })
+	if i < 0 || all[i].Kind != servers.Remote {
+		return nil
+	}
+	server, err := all[i].Fill(h.config.Env(""))
+	if err != nil {
+		return nil
+	}
+	account, err := h.account(server)
+	if err != nil {
+		return nil
+	}
+	return account
+}
+
+// forgetSignIn is for a server that is gone, so a failure is no reason to stop.
+func (h *Harness) forgetSignIn(account *signin.Account, server string) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := account.Forget(ctx); err != nil {
+		h.config.Log.Warn("the sign-in to a server that is gone could not be removed", "server", server, "error", err)
+	}
+}

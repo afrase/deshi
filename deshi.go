@@ -21,6 +21,7 @@ import (
 	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/keys"
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/mcp/signin"
 	"github.com/afrase/deshi/internal/servers"
 )
 
@@ -87,12 +88,14 @@ type Harness struct {
 	catalog     *catalog.Store
 	fetching    fetching
 
-	checks sync.WaitGroup // of the MCP servers
+	keys   *keys.Store
+	checks sync.WaitGroup // of the MCP servers, with the sign-ins and what renews them
 	over   chan struct{}  // closed by Close, and ends them
 
-	mu     sync.Mutex
-	open   map[string]*Session // by id
-	closed bool
+	mu       sync.Mutex
+	open     map[string]*Session        // by id
+	accounts map[string]*signin.Account // at the MCP servers, by their name in the key store
+	closed   bool
 }
 
 // halfDoneAge is how old the half of a fork is when nobody can be at work on
@@ -119,7 +122,12 @@ func New(c Config) (*Harness, error) {
 		return nil, err
 	}
 	user, _ := os.UserHomeDir()
-	h := &Harness{user: user, config: c, catalog: public, connections: connect.New(c.Home, keys.New()), servers: servers.New(c.Home, c.ServerNames...), clock: realClock, over: make(chan struct{}), open: map[string]*Session{}}
+	kept := keys.New()
+	h := &Harness{
+		user: user, config: c, catalog: public, keys: kept, connections: connect.New(c.Home, kept),
+		servers: servers.New(c.Home, c.ServerNames...), clock: realClock, over: make(chan struct{}),
+		open: map[string]*Session{}, accounts: map[string]*signin.Account{},
+	}
 	if err := log.RemoveHalfDone(h.sessions(), halfDoneAge); err != nil {
 		c.Log.Warn("what a crash left of a fork could not be removed", "error", err)
 	}
@@ -316,7 +324,7 @@ func (h *Harness) Delete(ctx context.Context, id string) error {
 }
 
 // Close closes every open chat, as Session.Close does, all at once, and ends the
-// checks of MCP servers that go on.
+// checks of MCP servers and the sign-ins that go on.
 func (h *Harness) Close(ctx context.Context) error {
 	h.mu.Lock()
 	if !h.closed {

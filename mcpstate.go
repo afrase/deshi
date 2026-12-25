@@ -22,6 +22,9 @@ type (
 	MCPServer = servers.Server
 	// MCPKind is how a server is reached.
 	MCPKind = servers.Kind
+	// MCPOAuth is what the user says of the sign-in to a server, which most need
+	// nothing of. ClientSecret is a key like those in Headers.
+	MCPOAuth = servers.OAuth
 )
 
 // The kinds.
@@ -50,7 +53,10 @@ type MCPState struct {
 	// Tools are those that it had when it was last reached, by a check or by a
 	// chat. nil means that it never was, as it is written down now.
 	Tools []Tool
-	Err   error // in words for the user, without a key
+	// SignedIn says that the user has signed in, so that SignOut makes sense. If
+	// that still holds only a check can say.
+	SignedIn bool
+	Err      error // in words for the user, without a key
 }
 
 // MCPServers gives the servers that a chat in folder can use, and those that it
@@ -91,7 +97,10 @@ func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
 			o.know(*lists[i])
 			states[i].Tools = o.tools
 		}
-		_, unfilled := server.Fill(env)
+		filled, unfilled := server.Fill(env)
+		if unfilled == nil {
+			states[i].SignedIn = h.signedIn(filled)
+		}
 		switch {
 		case server.Off:
 			states[i].How = MCPOff
@@ -107,18 +116,29 @@ func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
 // SaveMCPServer adds a server to the user's own file, or changes the one of its
 // name. What else is in the file stays, also in the server's entry what this
 // version doesn't know. Its Source and its Err don't count. Every open chat has
-// it from its next message on.
+// it from its next message on. With another address the user has to sign in again.
 func (h *Harness) SaveMCPServer(server MCPServer) error {
 	defer h.serversChanged()
 	server.Err = nil
-	return h.servers.Save(server)
+	before := h.ownAccount(server.Name)
+	err := h.servers.Save(server)
+	if err == nil && before != nil && before != h.ownAccount(server.Name) {
+		h.forgetSignIn(before, server.Name)
+	}
+	return err
 }
 
 // DeleteMCPServer takes a server out of the user's own file. Chats that use it
-// lose it at once.
+// lose it at once. A sign-in is forgotten, but the server isn't told: SignOut
+// does that, if it is called before.
 func (h *Harness) DeleteMCPServer(name string) error {
 	defer h.serversChanged()
-	return h.servers.Remove(name)
+	before := h.ownAccount(name)
+	err := h.servers.Remove(name)
+	if err == nil && before != nil {
+		h.forgetSignIn(before, name)
+	}
+	return err
 }
 
 // TurnMCPServer turns one of the user's own servers on or off, and changes
