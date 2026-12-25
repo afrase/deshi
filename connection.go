@@ -2,6 +2,7 @@ package deshi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -61,13 +62,23 @@ func (h *Harness) SetKey(connection string, key []byte) error {
 func (h *Harness) DeleteConnection(name string) error { return h.connections.Delete(name) }
 
 // Models gives the models of a connection as its server last listed them, and
-// those that only its Limits name. It asks no server.
+// those that only its Limits name. It asks no server. Of a model whose server
+// said nothing of efforts it gives all that the API has, but for those that the
+// server has refused since New or since the last Refresh.
 func (h *Harness) Models(connection string) ([]Model, error) {
 	c, err := h.connections.Get(connection)
 	if err != nil {
 		return nil, err
 	}
-	return h.connections.Models(c)
+	return h.models(c)
+}
+
+func (h *Harness) models(c Connection) ([]Model, error) {
+	models, err := h.connections.Models(c)
+	for i := range models {
+		h.fill(c, &models[i])
+	}
+	return models, err
 }
 
 // Refresh asks the server of a connection for its models and keeps the list.
@@ -93,7 +104,8 @@ func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, erro
 	if err := h.connections.SaveModels(c, models); err != nil {
 		return nil, err
 	}
-	return h.connections.Models(c)
+	h.refused.forget(c)
+	return h.models(c)
 }
 
 // public gives an error of a server its public type.
@@ -160,16 +172,37 @@ func (h *Harness) resolve(o Options) (Connection, log.Options, error) {
 	if err != nil {
 		return Connection{}, log.Options{}, err
 	}
-	models, err := h.connections.Models(c)
+	models, err := h.models(c)
 	if err != nil {
 		return Connection{}, log.Options{}, err
 	}
-	picked := log.Options{Connection: o.Connection, API: string(c.API), URL: c.Address(), Model: o.Model, Effort: o.Effort}
-	for _, m := range models {
-		if m.ID == o.Model {
-			picked.Window, picked.Output = m.Limits.Window, m.Limits.Output
-			picked.Adaptive, picked.Efforts = m.Adaptive != nil && *m.Adaptive, m.Efforts
-		}
+	m := Model{ID: o.Model}
+	if i := slices.IndexFunc(models, func(m Model) bool { return m.ID == o.Model }); i >= 0 {
+		m = models[i]
+	} else {
+		h.fill(c, &m)
+	}
+	picked := log.Options{
+		Connection: o.Connection, API: string(c.API), URL: c.Address(), Model: o.Model, Effort: o.Effort,
+		Window: m.Limits.Window, Output: m.Limits.Output,
+	}
+	if m.Listed {
+		picked.Efforts = m.Efforts
+	}
+	if m.Adaptive != nil {
+		picked.Adaptive = *m.Adaptive
+	} else if mayTry(c) {
+		picked.Adaptive, picked.Unsure = true, true
 	}
 	return c, picked, nil
+}
+
+// mayTry says whether to ask a model for adaptive thinking of which the server
+// doesn't say that it takes it. The vendor's own server does say it. And what
+// the user has set for thinking would be mixed with ours.
+func mayTry(c Connection) bool {
+	var extra map[string]json.RawMessage
+	_ = json.Unmarshal(c.Extra, &extra) // it was checked when it was read
+	_, set := extra["thinking"]
+	return c.API == APIMessages && c.Address() != Connection{API: c.API}.Address() && !set
 }

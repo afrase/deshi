@@ -39,6 +39,8 @@ deshi -p "The login test fails, fix it" --model work/MODEL
 
 A call without `--model` lists the models. The chat's id goes to stderr: `--resume ID` goes on in that chat. `--json` prints every event, one to a line. `deshi --help` has the rest.
 
+Some servers list no more than the names of their models. Such a model is asked for thinking and may be given any `--effort` that the API has. If the server refuses one of the two, the chat goes on without it, and says so if it was the effort.
+
 **The model's commands run as you, without asking.** They can do what you can do. Use it in a folder you can restore.
 
 Chats and connections are in `~/.deshi`, or in the folder that `DESHI_HOME` names. A chat's log holds all that was said and printed, secrets included.

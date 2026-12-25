@@ -46,6 +46,7 @@ type Harness struct {
 	config      Config
 	connections *connect.Store
 	clock       clock
+	refused     refusals
 
 	mu     sync.Mutex
 	open   map[string]*Session // by id

@@ -213,11 +213,15 @@ func (s *Session) summed(reply log.Reply) {
 // server took it.
 func (s *Session) keepTrial() error {
 	t := s.turn
-	options, shrink, changed := t.options, t.shrink(t.trial), t.changed()
+	options, logged, changed := t.options, t.logged, t.changed()
+	shrink, halved := t.shrink(t.trial), t.trial != nil
 	t.trial, t.attempt = nil, newAttempt(options)
 	if changed {
 		if err := s.add(options); err != nil {
 			return err
+		}
+		if !halved { // else that may be why the server took it
+			s.h.refused.learn(logged, options)
 		}
 	}
 	if shrink == nil {

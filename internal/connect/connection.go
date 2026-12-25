@@ -50,6 +50,7 @@ type Model struct {
 	Limits   Limits
 	Adaptive *bool    // whether it takes adaptive thinking; nil if the server doesn't say
 	Efforts  []string // the weakest first; nil is unknown
+	Listed   bool     // the server gave Efforts. If not, they are all that its API has, less what it refused
 }
 
 // Address is where the API's paths begin, without a slash at its end.

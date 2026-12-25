@@ -350,6 +350,15 @@ func (b *bakery) tellSize(window int64) {
 	b.must(err)
 }
 
+// typeSize sets the window of the silent model as the user would.
+func (b *bakery) typeSize(window int64) {
+	b.t.Helper()
+	connections, err := b.Connections()
+	b.must(err)
+	connections[0].Limits = map[string]Limits{"loaf": {Window: window}}
+	b.must(b.SaveConnection(connections[0]))
+}
+
 // In the middle of a turn the chat becomes too full. The turn goes on after a
 // summary, with the user's words and picture of this turn, and a command that
 // still runs. What came after changes nothing of it.
@@ -422,9 +431,10 @@ end done`
 }
 
 // filledChat is a chat with thinking, outputs and images.
-func (b *bakery) filledChat() *chat {
+func (b *bakery) filledChat() *chat { return b.fill(b.create()) }
+
+func (b *bakery) fill(c *chat) *chat {
 	b.t.Helper()
-	c := b.create()
 	for i := range 6 {
 		b.server.Add(
 			fake.Reply{fake.Thinking("Hm"), fake.Command{Command: fmt.Sprintf("printf '%%2000d\\nrye' %d", i)}},
@@ -590,6 +600,8 @@ func TestAlwaysAWayOut(t *testing.T) {
 		"two images":              {0, fake.Limits{Images: 2}},
 		"two images, and a code":  {200_000, fake.Limits{Images: 2, Code: "context_length_exceeded"}},
 		"all of it":               {0, fake.Limits{Images: 1, Tokens: 9_000, Bytes: 40_000}},
+		"8k, wrong and silent":    {200_000, fake.Limits{Tokens: 8_000}},
+		"all of it, and silent":   {0, fake.Limits{Images: 1, Tokens: 9_000, Bytes: 40_000}},
 	}
 	for name, c := range cases {
 		for _, first := range []bool{true, false} { // the limit is there from the start
@@ -604,7 +616,14 @@ func TestAlwaysAWayOut(t *testing.T) {
 					chat, turn = b.filledChat(), 6
 				}
 				b.tellSize(c.window)
-				b.must(chat.SetOptions(t.Context(), Options{Connection: "work", Model: "baker-1"}))
+				silent := strings.HasSuffix(name, "silent") // and the model takes no field that nobody spoke of
+				picked := Options{Connection: "work", Model: "baker-1"}
+				if silent {
+					picked = Options{Connection: "work", Model: "loaf", Effort: "max"}
+					b.silent(fake.Model{Refuses: fake.HTTPError{Status: 400, Body: "what?"}})
+					b.typeSize(c.window)
+				}
+				b.must(chat.SetOptions(t.Context(), picked))
 				b.server.SetLimits(c.server)
 				b.server.Add(slices.Repeat([]fake.Step{fake.Reply{fake.Thinking("Hm"), fake.Text("Yes.")}}, 40)...)
 				next := func(do func()) TurnEnded {
@@ -613,7 +632,7 @@ func TestAlwaysAWayOut(t *testing.T) {
 					do()
 					turn++
 					end := chat.ends(turn)
-					if n := len(b.posts()) - before; n > 9 {
+					if n := len(b.posts()) - before; n > 9 && !silent || n > 11 {
 						t.Errorf("turn %d sent %d requests", turn, n)
 					}
 					return end
