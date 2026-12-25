@@ -51,6 +51,9 @@ type Optional struct {
 	Name  string
 	Words []string // by which a refusal may name it, in lower case
 	Guess bool     // to be left out too if a refusal names nothing
+	// Valued says that the value is the user's, and only the name is ours. The field
+	// is left out if the server doesn't know it, but not if the value is refused.
+	Valued bool
 }
 
 var notInNames = regexp.MustCompile(`[^a-zA-Z0-9_-]`)

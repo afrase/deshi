@@ -23,15 +23,18 @@ const (
 	cacheKey   = "prompt_cache_key"
 	cacheMark  = "cache_control" // of gateways that hand the request on to another API
 	thought    = "messages.reasoning"
+	maxOutput  = "max_completion_tokens"
 )
 
-// Optional has them. The last one is what the server itself sent with a reply: a
-// few servers don't take it back.
+// Optional has them. The longest reply goes out by its older name where the newer
+// one is not known. The last one is what the server itself sent with a reply: a few
+// servers don't take it back.
 var Optional = []api.Optional{
 	{Name: usageAsked, Words: []string{usageAsked, "include_usage"}, Guess: true},
 	{Name: store, Words: []string{"'store'", `"store"`, "`store`"}, Guess: true},
 	{Name: cacheKey, Words: []string{cacheKey}, Guess: true},
 	{Name: cacheMark, Words: []string{cacheMark}, Guess: true},
+	{Name: maxOutput, Words: []string{maxOutput}, Valued: true},
 	{Name: thought, Words: []string{
 		"property 'reasoning'", "property 'reasoning_content'", "property 'reasoning_details'", "property 'thinking_blocks'",
 		"].reasoning", "].thinking_blocks",
@@ -52,6 +55,7 @@ type body struct {
 	StreamOptions *streamOptions `json:"stream_options,omitempty"`
 	Store         *bool          `json:"store,omitempty"` // the chat is ours to keep
 	MaxOutput     int64          `json:"max_completion_tokens,omitempty"`
+	MaxTokens     int64          `json:"max_tokens,omitempty"` // its older name
 	Effort        string         `json:"reasoning_effort,omitempty"`
 	CacheKey      string         `json:"prompt_cache_key,omitempty"`
 	CacheControl  *kind          `json:"cache_control,omitempty"`
@@ -134,7 +138,9 @@ func (a *Adapter) Build(r api.Request) ([]byte, error) {
 		b.Store = new(bool)
 	}
 	if r.Typed { // else the server knows best, and what the model thinks would count too
-		b.MaxOutput = r.Output
+		if b.MaxOutput = r.Output; !takes(maxOutput) {
+			b.MaxOutput, b.MaxTokens = 0, r.Output
+		}
 	}
 	if takes(cacheKey) {
 		b.CacheKey = r.Chat.CacheKey

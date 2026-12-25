@@ -1,7 +1,7 @@
 {
   "model": "baker-1",
   "stream": true,
-  "max_completion_tokens": 64000,
+  "max_tokens": 64000,
   "reasoning_effort": "high",
   "tools": [
     {

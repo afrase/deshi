@@ -18,6 +18,7 @@ type chatBody struct {
 	} `json:"stream_options"`
 	Store        *bool             `json:"store"`
 	MaxOutput    int64             `json:"max_completion_tokens"`
+	MaxTokens    int64             `json:"max_tokens"` // its older name
 	Effort       string            `json:"reasoning_effort"`
 	CacheKey     string            `json:"prompt_cache_key"`
 	CacheControl json.RawMessage   `json:"cache_control"`
@@ -106,8 +107,8 @@ func checkChat(_ http.Header, body []byte, models []Model) (*conversation, error
 		if c.refusal, c.refuses = m.takesEffort("reasoning_effort", b.Effort), m.Refuses; c.refusal != nil && !m.Silent {
 			return nil, c.refusal
 		}
-		if m.Output > 0 && b.MaxOutput > m.Output {
-			return nil, coded("integer_above_max_value", "max_completion_tokens", "max_completion_tokens is too large: %d.", b.MaxOutput)
+		if longest := max(b.MaxOutput, b.MaxTokens); m.Output > 0 && longest > m.Output {
+			return nil, coded("integer_above_max_value", "max_completion_tokens", "max_completion_tokens is too large: %d.", longest)
 		}
 	}
 	last := ""

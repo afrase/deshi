@@ -107,6 +107,46 @@ func TestAServerLacksFieldsOfChatCompletions(t *testing.T) {
 	}
 }
 
+// The user's longest reply has two names over this API, and a server may know only
+// the older one. A server that refuses the number itself is told no other.
+func TestTheOlderNameOfTheLongestReply(t *testing.T) {
+	yes := fake.Reply{fake.Text("Yes.")}
+	b := newBakery(t, nil, yes, yes, yes)
+	b.over(APIChat)
+	b.silent(fake.Model{Lacks: []string{"max_completion_tokens"}})
+	b.edit(func(c *Connection) { c.Limits = map[string]Limits{"loaf": {Output: 4000}} })
+	c := b.createSilent("")
+	c.asks("Bake")
+	c.asks("Again")
+	b.createSilent("").asks("Bake")
+	posts := b.posts()
+	if len(posts) != 4 || !strings.Contains(string(posts[0].Body), `"max_completion_tokens":4000`) {
+		t.Errorf("%d requests were sent, the first is %s", len(posts), posts[0].Body)
+	}
+	for _, r := range posts[1:] {
+		if body := string(r.Body); !strings.Contains(body, `"max_tokens":4000`) || strings.Contains(body, "max_completion_tokens") {
+			t.Errorf("then it was sent %s", body)
+		}
+	}
+	c.closeAndCompare()
+
+	tooLong := fake.HTTPError{Status: 400, Body: `{"error":{"param":"max_completion_tokens","message":"max_completion_tokens is too large: 4000. This model supports at most 2000."}}`}
+	b = newBakery(t, nil, slices.Repeat([]fake.Step{tooLong}, 3)...)
+	b.over(APIChat)
+	b.silent(fake.Model{})
+	b.edit(func(c *Connection) { c.Limits = map[string]Limits{"loaf": {Output: 4000}} })
+	c = b.createSilent("")
+	c.say("Bake")
+	if end := c.ends(1); end.Error == nil || !strings.Contains(end.Error.Message, "at most 2000") {
+		t.Errorf("it ended as %+v, %v", end, end.Error)
+	}
+	for _, r := range b.posts() {
+		if strings.Contains(string(r.Body), `"max_tokens"`) {
+			t.Errorf("it was sent %s", r.Body)
+		}
+	}
+}
+
 // The server's list may name the one API that a model has. Then no other is tried.
 func TestTheListNamesChatCompletions(t *testing.T) {
 	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")})

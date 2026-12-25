@@ -35,7 +35,7 @@ func (a *attempt) withoutNamed(failure *log.Error) bool {
 	}
 	var names []string
 	for _, f := range optional(a.options.API) {
-		if !slices.Contains(a.options.Without, f.Name) && a.says(failure, f.Words...) {
+		if !slices.Contains(a.options.Without, f.Name) && a.says(failure, f.Words...) && (!f.Valued || isUnknown(failure)) {
 			names = append(names, f.Name)
 		}
 	}
@@ -48,6 +48,20 @@ func (a *attempt) withoutNamed(failure *log.Error) bool {
 		a.before.Without = slices.Concat(a.before.Without, names)
 	}
 	return true
+}
+
+// unknown is how servers say that they don't know a field, and not that its value is
+// wrong.
+var unknown = regexp.MustCompile(`unknown|unrecogni[sz]ed|unexpected|unsupported (parameter|field|argument|property)|` +
+	`not (supported|permitted|allowed|recogni[sz]ed)|(does not|doesn't) support|extra (input|field|parameter)|additional propert`)
+
+func isUnknown(failure *log.Error) bool {
+	switch failure.Code {
+	case "unsupported_parameter", "unknown_parameter":
+		return true
+	default:
+		return unknown.MatchString(strings.ToLower(failure.Message))
+	}
 }
 
 // guessable gives the fields of ours that may be what a server doesn't take if
