@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/afrase/deshi/fake"
+	"github.com/afrase/deshi/internal/log"
 )
 
 // A panic beside a turn or in its own goroutine ends the turn. The chat goes
@@ -76,6 +77,41 @@ func TestAPanicEndsTheTurn(t *testing.T) {
 			if diary := b.diary.String(); !strings.Contains(diary, "a fault in a chat") && !where.inFront || strings.Contains(diary, secret) {
 				t.Errorf("the log for developers has\n%s", diary)
 			}
+		})
+	}
+}
+
+// A fault while a tool server works: what was asked of it may have been done.
+func TestAPanicBesideAServer(t *testing.T) {
+	for name, asked := range map[string]bool{"before it was asked": false, "after": true} {
+		t.Run(name, func(t *testing.T) {
+			silence := make(chan struct{})
+			b := newBakery(t, nil, fake.Reply{fake.Silence(silence)}, fake.Reply{fake.Text("Here I am.")})
+			c := b.create()
+			c.say("Bake")
+			c.wait("request", func(events []Event) bool { return count[RequestStarted](events, nil) > 0 })
+			c.do(func() { // as if that had been the reply
+				c.turn.calls = []log.Call{{Call: "c1", Tool: "mcp", Input: []byte(`{}`)}, {Call: "c2", Command: "touch never"}}
+				b.must(c.add(log.Reply{Request: c.turn.request, Stop: log.StopToolUse, Calls: c.turn.calls}))
+				if asked {
+					b.must(c.add(log.Command{Call: "c1", Server: "oven", Tool: "bake"}))
+				}
+				c.broke(errFault)
+			})
+			close(silence)
+			c.ends(1)
+			want := "\nresult c1 not run [not run: the turn failed]\n"
+			if asked {
+				want = "\ncommand\nresult c1 unknown [cut off by a fault in the program. It may or may not have been done]\n"
+			}
+			if got := script(c.events()); !strings.Contains(got, want+"result c2 not run [not run: the turn failed]\nend failed") {
+				t.Errorf("got\n%s", got)
+			}
+			c.say("Are you there?")
+			if end := c.ends(2); end.How != "done" {
+				t.Errorf("then it ended as %+v, %v", end, end.Error)
+			}
+			c.closeAndCompare()
 		})
 	}
 }

@@ -220,14 +220,17 @@ func (s *Session) ran(c *command, r log.Result) {
 	s.next()
 }
 
-// broke is for a panic beside the command in front: nobody waits for it now.
+// broke is for a panic beside the call in front: nobody waits for it now.
 func (s *Session) broke(err error) {
 	t := s.turn
 	t.end = &log.End{Turn: t.number, How: log.EndFailed, Error: logged(err)}
 	r := log.Result{Call: t.calls[0].Call, How: log.HowNotRun, Text: notRun(log.EndFailed)}
 	c := t.command
-	if c != nil {
+	switch {
+	case c != nil:
 		r.How, r.Left, r.Text = log.HowUnknown, true, "[stopped by a fault in the program]"
+	case openBooks(s.records).asked == r.Call:
+		r.How, r.Text = log.HowUnknown, "[cut off by a fault in the program. It may or may not have been done]"
 	}
 	s.ran(c, r)
 	if c != nil {

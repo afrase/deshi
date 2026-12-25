@@ -2,11 +2,13 @@ package deshi
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -22,18 +24,100 @@ import (
 // as after a crash, and opens it.
 func (b *bakery) written(bodies ...log.Body) *chat {
 	b.t.Helper()
+	return b.writtenWith(tools(), bodies...)
+}
+
+// writtenWith is that for a chat that has other tools.
+func (b *bakery) writtenWith(tools []log.Tool, bodies ...log.Body) *chat {
+	b.t.Helper()
 	c := b.create()
 	b.must(c.Close(b.t.Context()))
-	l, _, err := log.Open(c.dir)
+	records := readLog(b.t, c.dir)
+	first := records[0].Body.(log.Session)
+	first.Tools = tools
+	l, _, err := log.Create(b.sessions(), first)
 	b.must(err)
-	for _, body := range bodies {
+	for _, body := range append([]log.Body{records[1].Body}, bodies...) {
 		_, err := l.Append(body)
 		b.must(err)
 	}
 	b.must(l.Close())
-	s, err := b.Open(b.t.Context(), c.id)
+	b.must(os.RemoveAll(c.dir))
+	s, err := b.Open(b.t.Context(), filepath.Base(l.Dir()))
 	b.must(err)
 	return b.watch(s)
+}
+
+// serving are the tools of a chat that can call servers.
+func serving() []log.Tool {
+	return append(tools(), log.Tool{Name: "mcp", Schema: []byte(`{"type":"object"}`)})
+}
+
+// A call to a tool server that was cut off may have been done, and one that
+// the server was not asked for was not. There is no process to look for.
+func TestTheBooksOfCallsToServers(t *testing.T) {
+	calls := []log.Call{
+		{Call: "c1", ID: "t1", Tool: "mcp", Input: []byte(`{"server":"oven","tool":"bake","arguments":{}}`)},
+		{Call: "c2", ID: "t2", Tool: "mcp", Input: []byte(`{"server":"oven"}`)},
+		{Call: "c3", ID: "t3", Command: "touch ran"},
+	}
+	made := []log.Call{{Call: "c1", ID: "t1", Tool: "show", Input: []byte(`{"command":"touch ran"}`)}, calls[1], calls[2]}
+	made[1].Bad, made[1].Input = "[", nil
+	asked := log.Command{Call: "c1", Server: "oven", Tool: "bake", Out: "out/c1.txt"}
+	const closed = "not run [not run: the program was closed]\n"
+	for name, c := range map[string]struct {
+		calls  []log.Call
+		bodies []log.Body
+		want   string
+	}{
+		"before the server was asked": {calls, nil, "result c1 " + closed + "result c2 " + closed + "result c3 " + closed},
+		"and a second crash in here":  {calls, []log.Body{log.Result{Call: "c1", How: log.HowNotRun, Text: "[not run: the program was closed]"}}, "result c2 " + closed + "result c3 " + closed},
+		"after it was asked":          {calls, []log.Body{asked}, "result c1 unknown " + shell.CutOff + "\nresult c2 " + closed + "result c3 " + closed},
+		"after it had answered":       {calls, []log.Body{asked, log.Result{Call: "c1", How: log.HowEnded, Text: "[done]"}}, "result c2 " + closed + "result c3 " + closed},
+		"after the last one": {
+			calls[:1], []log.Body{asked, log.Result{Call: "c1", How: log.HowEnded, Text: "[done]", Images: []log.Image{{File: "img/a.png", Type: "image/png"}}}}, "",
+		},
+		"what can't run is no call that ran": {
+			made, nil, "result c1 not run [not run: there is no tool \"show\"]\nresult c2 not run [not run: the arguments were not valid JSON: []\n" +
+				"result c3 unknown " + shell.CutOff + "\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, fake.Reply{fake.Text("Here.")})
+			reply := log.Reply{Stop: log.StopToolUse, Text: "Yes.", Calls: c.calls}
+			chat := b.writtenWith(serving(), append([]log.Body{log.Turn{Turn: 1}, log.Input{Text: "Bake"}, log.Request{For: log.ForTurn}, reply}, c.bodies...)...)
+			b.must(os.WriteFile(filepath.Join(chat.dir, "img", "a.png"), []byte("a loaf"), 0o600))
+			if got := script(chat.history()); !strings.HasSuffix(got, "\n"+c.want+"end interrupted") || strings.Contains(got, "ended c1") {
+				t.Errorf("got\n%s", got)
+			}
+			chat.say("Are you there?")
+			if end := chat.ends(2); end.How != "done" {
+				t.Errorf("the next turn ended as %+v, %v", end, end.Error)
+			}
+			// A fork has the calls, their files and all tools.
+			b.must(os.WriteFile(filepath.Join(chat.dir, "out", "c1.txt"), []byte("baked"), 0o600))
+			fork := chat.fork(0, "")
+			b.server.Add(fake.Reply{fake.Text("Yes.")}, fake.Reply{fake.Text("Yes.")})
+			chat.asks("And now?")
+			fork.asks("And now?")
+			posts := b.posts()
+			if !bytes.Equal(posts[1].Body, posts[2].Body) || strings.Count(string(posts[1].Body), `"name":"mcp"`) < 1 {
+				t.Errorf("the chat sent\n%s\nand the fork\n%s", posts[1].Body, posts[2].Body)
+			}
+			b.checkPrefixes()
+			if _, err := os.Stat(filepath.Join(fork.dir, "out", "c1.txt")); (err == nil) != slices.Contains(c.bodies, log.Body(asked)) {
+				t.Errorf("the output in the fork: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(b.folder, "ran")); err == nil {
+				t.Error("the command ran")
+			}
+			// Back before the calls the model is told that something ran.
+			chat.rewind(find(t, chat.history(), says("Bake")))
+			if n := due(readLog(t, chat.dir), false); (len(n.notes) == 1) != slices.Contains(c.bodies, log.Body(asked)) {
+				t.Errorf("then these are due: %q", n.notes)
+			}
+		})
+	}
 }
 
 func TestTheBooksAreClosed(t *testing.T) {
