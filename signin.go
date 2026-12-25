@@ -114,9 +114,7 @@ func (h *Harness) toSignIn(folder, name string) (servers.Server, error) {
 // challenge asks a server for nothing in particular without a token, to hear how
 // it refuses that. It may not.
 func (h *Harness) challenge(ctx context.Context, server servers.Server) (challenge []string, refused bool, err error) {
-	conn, err := client.Connect(ctx, client.Config{
-		Client: "deshi", Version: version(), URL: server.URL, Headers: server.Headers, Secrets: server.Secrets(),
-	})
+	conn, err := client.Connect(ctx, configFor(server))
 	if err == nil {
 		conn.Close()
 		return nil, false, nil
@@ -136,7 +134,7 @@ func (h *Harness) account(server servers.Server) (*signin.Account, error) {
 	now := signin.Server{
 		URL: server.URL, Headers: server.Headers, ClientID: server.OAuth.ClientID, ClientSecret: server.OAuth.ClientSecret,
 		Port: server.OAuth.CallbackPort, MetadataURL: server.OAuth.MetadataURL, Scopes: strings.Fields(server.OAuth.Scopes),
-		Secrets: server.Secrets(),
+		Secrets: configFor(server).Hidden(),
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()

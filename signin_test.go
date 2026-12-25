@@ -268,6 +268,26 @@ func TestNoSignInForThese(t *testing.T) {
 	b.must(b.SignOut(t.Context(), "", "hand")) // nobody was in, and that is no error
 }
 
+// What is before a server may repeat a key of its entry.
+func TestASignInShowsNoKey(t *testing.T) {
+	b := larder(t, nil)
+	gateway := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mcp" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = fmt.Fprintf(w, `{"error": "busy", "error_description": "%s and %s are over their limit"}`, r.Header.Get("X-Gateway-Key"), r.URL.Query().Get("key"))
+	})
+	b.must(b.SaveMCPServer(MCPServer{
+		Name: "shop", Kind: MCPRemote, URL: serve(t, gateway) + "?key=barley", Headers: map[string]string{"X-Gateway-Key": "sunflower"},
+	}))
+	err := b.SignIn(t.Context(), "", "shop", browser)
+	if err == nil || !strings.HasSuffix(err.Error(), "busy: *** and *** are over their limit") {
+		t.Errorf("got %v", err)
+	}
+}
+
 // Close doesn't wait for a user who went away, and a call with it says so.
 func TestCloseEndsASignIn(t *testing.T) {
 	b := larder(t, nil)

@@ -93,7 +93,11 @@ func placeOf(s deshi.MCPServer) string {
 	if err != nil || u.Host == "" {
 		return "address: see the file"
 	}
-	return "address: " + u.Scheme + "://" + u.Host + u.Path
+	place := "address: " + u.Scheme + "://" + u.Host
+	if strings.Trim(u.Path, "/") != "" || u.RawQuery != "" {
+		place += "/..."
+	}
+	return place
 }
 
 func stateOf(s deshi.MCPState) string {

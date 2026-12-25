@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -117,6 +119,37 @@ func TestDecode(t *testing.T) {
 	} {
 		if got := decode([]byte(line)); len(got) != want {
 			t.Errorf("%q has %d messages", line, len(got))
+		}
+	}
+}
+
+// What people type as a key where nobody says that it is one.
+func TestHidden(t *testing.T) {
+	const loaf = "rye7Flour9Meadow" // a made-up key
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Garden7Tools.js"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		config Config
+		want   []string
+	}{
+		{Config{Args: []string{"-y", "@garden/tools7Beds", "wrap9Bread@1.2.3", "bakery7.example:8080", "Garden7Tools.js", dir, "--port=3000", "run", "--verbose"}}, nil},
+		{Config{Args: []string{"--header", "Authorization: Bearer crumb"}}, []string{"Bearer crumb", "crumb"}},
+		{Config{Args: []string{"-H", "X-Meadow:crumb"}}, []string{"crumb"}},
+		{Config{Args: []string{"--api-key", "crumb", "north"}}, []string{"crumb"}},
+		{Config{Args: []string{"--api-key=crumb", "--no-auth", "true"}}, []string{"crumb"}},
+		{Config{Args: []string{"--key-file", "Garden7Tools.js"}}, nil},
+		{Config{Args: []string{"-e", "SHOP_TOKEN=crumb", loaf}}, []string{loaf, "crumb"}},
+		{Config{Args: []string{`{"port": 80, "apiKey": "sunflower", "at": "` + loaf + `"}`}}, []string{loaf, "sunflower"}},
+		{Config{Args: []string{"-c", "exec shop --at https://bakery.example/s/" + loaf + "/mcp?k=crumb && echo done"}}, []string{loaf, "crumb"}},
+		{Config{Args: []string{"--url=https://ben:oven%2Ddoor@bakery.example/"}}, []string{"oven%2Ddoor", "oven-door"}},
+		{Config{URL: "https://bakery.example/v1/server/s/rye7%20Flour9/mcp"}, []string{"rye7%20Flour9", "rye7 Flour9"}},
+		{Config{Headers: map[string]string{"A": "Bearer " + loaf}, Secrets: []string{"one", "crumbs"}}, []string{"Bearer " + loaf, loaf, "crumbs"}},
+	} {
+		c.config.Dir = dir
+		if got := c.config.Hidden(); !slices.Equal(got, c.want) {
+			t.Errorf("of %q %q %q: %q", c.config.Args, c.config.URL, c.config.Headers, got)
 		}
 	}
 }

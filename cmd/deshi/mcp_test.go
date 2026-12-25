@@ -50,7 +50,7 @@ func TestServersOnTheCommandLine(t *testing.T) {
 	self, _ := os.Executable()
 	out, errs, code := s.run("mcp", "list")
 	want := "bakery\n  program: " + self + " ...\n  from: " + file + "\n  state: on, never reached\n" +
-		"far\n  address: http://127.0.0.1:1/mcp\n  from: " + file + "\n  state: on, never reached\n" +
+		"far\n  address: http://127.0.0.1:1/...\n  from: " + file + "\n  state: on, never reached\n" +
 		"garden\n  program: " + self + " ...\n  from: " + filepath.Join(folder, ".mcp.json") + "\n  state: on, never reached\n" +
 		"off\n  program: x\n  from: " + file + "\n  state: off\n"
 	if out != want || code != 0 {

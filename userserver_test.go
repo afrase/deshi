@@ -486,7 +486,7 @@ func TestTheProgramOfAServerCrashes(t *testing.T) {
 func TestTheKeysOfServers(t *testing.T) {
 	const typed = "loaf-" + "0123456789"
 	shut := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "the key "+r.Header.Get("X-Shop-Key")+" of "+r.URL.RawQuery+" is no good", http.StatusForbidden)
+		http.Error(w, "the key "+r.Header.Get("X-Shop-Key")+" of "+r.URL.String()+" is no good", http.StatusForbidden)
 	})
 	b := larder(t, func(c *Config) {
 		c.Env = func(string) []string { return append(os.Environ(), "SHOP_KEY="+secret) }
@@ -494,8 +494,9 @@ func TestTheKeysOfServers(t *testing.T) {
 	weeps, _ := program(t, "weeps", mcptest.Script{Exit: 2, Weep: "no " + secret + " and no " + typed})
 	weeps.Env["KEY"], weeps.Env["TYPED"] = "${SHOP_KEY}", typed
 	dies, _ := program(t, "dies", mcptest.Script{Weep: secret + " " + typed})
-	dies.Env["KEY"], dies.Env["TYPED"] = "${SHOP_KEY}", typed
-	b.must(b.SaveMCPServer(MCPServer{Name: "shut", Kind: MCPRemote, URL: serve(t, shut) + "?key=" + typed, Headers: map[string]string{"X-Shop-Key": "${SHOP_KEY}"}}))
+	dies.Args = []string{"--header", "X-Shop-Key: " + typed}
+	dies.Env["KEY"] = "${SHOP_KEY}"
+	b.must(b.SaveMCPServer(MCPServer{Name: "shut", Kind: MCPRemote, URL: strings.TrimSuffix(serve(t, shut), "/mcp") + "/s/" + typed + "/mcp?key=" + typed, Headers: map[string]string{"X-Shop-Key": "${SHOP_KEY}"}}))
 	b.must(b.SaveMCPServer(weeps))
 	b.must(b.SaveMCPServer(dies))
 	c := b.create()

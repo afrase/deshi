@@ -45,6 +45,14 @@ func troubled(server servers.Server, err error, between string) error {
 	}
 }
 
+// configFor says how to reach a server that was filled.
+func configFor(server servers.Server) client.Config {
+	return client.Config{
+		Client: "deshi", Version: version(), Command: server.Command, Args: server.Args,
+		URL: server.URL, Headers: server.Headers, Secrets: server.Secrets(),
+	}
+}
+
 // connect reaches a server that is written down as entry. A program runs in
 // folder, an absolute path. If the user has signed in, that goes with it.
 func (h *Harness) connect(ctx context.Context, entry servers.Server, env []string, folder string, changed func()) (*client.Client, error) {
@@ -52,10 +60,10 @@ func (h *Harness) connect(ctx context.Context, entry servers.Server, env []strin
 	if err != nil {
 		return nil, &serverError{entry.Name, " can't be used: " + err.Error(), err}
 	}
-	config := client.Config{Client: "deshi", Version: version(), Secrets: filled.Secrets(), Changed: changed}
+	config := configFor(filled)
+	config.Changed = changed
 	between := " can't be reached: "
 	if filled.Kind == servers.Remote {
-		config.URL, config.Headers = filled.URL, filled.Headers
 		if filled.SignsIn() {
 			if account, err := h.account(filled); err != nil { // it may need no sign-in
 				h.config.Log.Warn("the sign-in to a tool server can't be used", "server", entry.Name, "error", err)
@@ -66,7 +74,7 @@ func (h *Harness) connect(ctx context.Context, entry servers.Server, env []strin
 		}
 	} else {
 		between = " did not start: "
-		config.Command, config.Args, config.Dir, config.Env = filled.Command, filled.Args, folder, slices.Clone(env)
+		config.Dir, config.Env = folder, slices.Clone(env)
 		for _, name := range slices.Sorted(maps.Keys(filled.Env)) {
 			config.Env = append(config.Env, name+"="+filled.Env[name])
 		}

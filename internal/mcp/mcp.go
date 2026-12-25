@@ -52,7 +52,7 @@ type Config struct {
 	Wrap func(http.RoundTripper) http.RoundTripper
 
 	// Secrets are values that no error may show, as those of the variables that
-	// the user has set for the server. Those of Headers and in URL are known.
+	// the user has set for the server. Hidden finds more by itself.
 	Secrets []string
 	// Clean takes such values out of a text too, those that come up later, as a
 	// token that Wrap has got. nil if there are none. It may be called at any time.

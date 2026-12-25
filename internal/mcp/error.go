@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -147,59 +146,6 @@ func (e *UndoneError) Error() string { return e.Err.Error() }
 
 // Unwrap gives the reason.
 func (e *UndoneError) Unwrap() error { return e.Err }
-
-// blank takes secrets out of a text.
-type blank struct {
-	known *strings.Replacer
-	later func(string) string // for those that came later; nil if there are none
-}
-
-// Replace gives the text without them.
-func (b blank) Replace(text string) string {
-	if b.later != nil {
-		text = b.later(text)
-	}
-	return b.known.Replace(text)
-}
-
-// minSecret is the size from which on a value is taken for a secret. A shorter
-// one, as a 1 that turns something on, would make every text unreadable.
-const minSecret = 4
-
-func newBlank(config Config) blank {
-	var secrets []string
-	for _, secret := range config.Secrets {
-		// Of one with several lines, as a private key, each stands for itself.
-		secrets = append(append(secrets, secret), strings.Split(secret, "\n")...)
-	}
-	for _, value := range config.Headers {
-		// The server may repeat a key without the word before it.
-		secrets = append(append(secrets, value), strings.Fields(value)...)
-	}
-	if u, err := url.Parse(config.URL); err == nil {
-		if password, ok := u.User.Password(); ok {
-			secrets = append(secrets, password)
-		} else {
-			secrets = append(secrets, u.User.Username()) // some want their key there
-		}
-		for _, values := range u.Query() {
-			secrets = append(secrets, values...)
-			for _, value := range values {
-				secrets = append(secrets, url.QueryEscape(value))
-			}
-		}
-	}
-	secrets = slices.DeleteFunc(secrets, func(secret string) bool {
-		return len(secret) < minSecret || strings.EqualFold(secret, "bearer") || strings.EqualFold(secret, "basic")
-	})
-	// Of two that begin alike the longer one has to go first.
-	slices.SortFunc(secrets, func(a, b string) int { return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b)) })
-	var pairs []string
-	for _, secret := range slices.Compact(secrets) {
-		pairs = append(pairs, secret, "***")
-	}
-	return blank{strings.NewReplacer(pairs...), config.Clean}
-}
 
 // tail keeps the end of what a process writes.
 type tail struct {
