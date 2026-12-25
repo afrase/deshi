@@ -117,9 +117,9 @@ func (s *Store) KeepTools(server Server, tools Tools) error {
 }
 
 // forget is for a caller that has the lock.
-func (s *Store) forget(name string) error {
+func (s *Store) forget(source, name string) error {
 	lists := s.readTools().Lists
-	left := slices.DeleteFunc(slices.Clone(lists), func(k keptList) bool { return k.is(s.Path(), name) })
+	left := slices.DeleteFunc(slices.Clone(lists), func(k keptList) bool { return k.is(source, name) })
 	if len(left) == len(lists) {
 		return nil
 	}

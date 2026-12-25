@@ -1,6 +1,6 @@
 // Package servers keeps where the user's MCP servers are: in a file of the
-// harness's own, and in the .mcp.json of a project, which is only read. It
-// starts none and speaks to none.
+// harness's own, and in the .mcp.json of a project, which other agents use too.
+// It starts none and speaks to none.
 package servers
 
 import (
@@ -45,7 +45,7 @@ type Server struct {
 	Headers map[string]string
 	OAuth   OAuth // what a sign-in needs to know, if it can't find it out
 
-	Off     bool          // the user has turned it off
+	Off     bool          // it is turned off, by the user or in the file
 	Timeout time.Duration // the longest silence in a call; 0 is the default
 	// Err says all that keeps the server from being used, and never quotes a value.
 	// Then the name may be anything, and Kind is "" if nobody knows it. The other

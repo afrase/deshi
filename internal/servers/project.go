@@ -1,15 +1,18 @@
 package servers
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 
 	"golang.org/x/sys/unix"
 
+	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/instructions"
 )
 
@@ -25,11 +28,43 @@ const projectName = ".mcp.json"
 // timeout is in milliseconds, and one under a second counts as none. In two
 // things it is read otherwise. An entry with a url needs no type, and one with
 // "enabled": false is off. A field that isn't known here, as headersHelper, does
-// nothing.
+// nothing. What the user has said with TurnProject comes before "enabled". If
+// that can't be read there is an error, and the servers are there with the same
+// one: one that was turned off must not start.
 //
 // The file is somebody else's: a server in it is a program that they chose. Ask
 // the user before one is started.
 func (s *Store) Project(folder, home string) ([]Server, error) {
+	f, err := locate(folder, home)
+	if err != nil {
+		return nil, err
+	}
+	defer f.close()
+	if !f.there {
+		return nil, nil
+	}
+	_, entries, _, err := f.read()
+	if err != nil {
+		return nil, err
+	}
+	servers := s.servers(projectFormat, f.path, entries)
+	if len(servers) == 0 {
+		return nil, nil
+	}
+	return servers, s.choose(f.key(), servers)
+}
+
+// projectFile is the .mcp.json that counts for a folder.
+type projectFile struct {
+	root  *os.Root // the top of the repository; it opens no link that leads out
+	path  string   // where a new one belongs if it isn't there; "" is nowhere
+	there bool
+}
+
+func (f *projectFile) close() { _ = f.root.Close() }
+
+// locate finds the file for folder as Project says it. The caller closes it.
+func locate(folder, home string) (*projectFile, error) {
 	if !filepath.IsAbs(folder) {
 		return nil, fmt.Errorf("the folder %q is not an absolute path", folder)
 	}
@@ -38,26 +73,33 @@ func (s *Store) Project(folder, home string) ([]Server, error) {
 		return nil, err
 	}
 	top := instructions.Repository(folder)
-	root, err := os.OpenRoot(top) // it opens no link that leads out
+	root, err := os.OpenRoot(top)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = root.Close() }()
+	f := &projectFile{root: root}
 	for dir := folder; !holds(dir, home); dir = filepath.Dir(dir) {
-		path := filepath.Join(dir, projectName)
-		servers, err := s.projectFile(root, path)
+		f.path = filepath.Join(dir, projectName)
+		_, err := os.Lstat(f.path)
 		if err == nil {
-			return servers, nil
+			f.there = true
+			return f, nil
 		}
 		// One that can't be used hides those above it, as it would if it could.
 		if !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("%s can't be read: %w", path, err)
+			f.close()
+			return nil, fmt.Errorf("%s can't be read: %w", f.path, err)
 		}
 		if dir == top || dir == filepath.Dir(dir) {
-			break
+			return f, nil
 		}
 	}
-	return nil, nil
+	// The top is the home folder or above it, where a file counts for nobody.
+	f.path = ""
+	if !holds(folder, home) {
+		f.path = filepath.Join(folder, projectName)
+	}
+	return f, nil
 }
 
 // holds says whether dir is the home folder or one above it.
@@ -81,30 +123,31 @@ func holds(dir, home string) bool {
 	}
 }
 
-func (s *Store) projectFile(root *os.Root, path string) ([]Server, error) {
-	name, err := filepath.Rel(root.Name(), path)
+// read gives the object in the file, the servers in that, and the text.
+func (f *projectFile) read() (whole, entries api.Object, text []byte, err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("%s can't be read: %w", f.path, err)
+		}
+	}()
+	name, err := filepath.Rel(f.root.Name(), f.path)
 	if err != nil {
-		return nil, err
-	}
-	if _, err := root.Lstat(name); err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	// Opening a pipe would else wait for somebody to write to it.
-	f, err := root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	file, err := f.root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, errDeadLink
+		return nil, nil, nil, errDeadLink
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, cmp.Or(err, errors.New("it is not a plain file"))
+		return nil, nil, nil, cmp.Or(err, errors.New("it is not a plain file"))
 	}
-	_, entries, err := parse(f, maxProject)
-	if err != nil {
-		return nil, err
-	}
-	return s.servers(projectFormat, path, entries), nil
+	var read bytes.Buffer
+	whole, entries, err = parse(io.TeeReader(file, &read), maxProject)
+	return whole, entries, read.Bytes(), err
 }
