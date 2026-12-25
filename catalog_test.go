@@ -345,3 +345,36 @@ func TestAPublicListThatNeverComes(t *testing.T) {
 		t.Errorf("after the end it was fetched, %d times in all", n)
 	}
 }
+
+// It comes for a connection that was there before, without a word to its server, and
+// can be turned off and on.
+func TestThePublicListByItself(t *testing.T) {
+	list := newLibrary(t)
+	var off atomic.Bool
+	b := newBakery(t, func(c *Config) {
+		list.use(c)
+		c.UseCatalog = func() bool { return !off.Load() }
+	})
+	b.over("")
+	b.silent(fake.Model{})
+	b.forgets()
+	fetched, seen := list.asked.Load(), len(b.server.Requests())
+	off.Store(true)
+	b.must(b.RefreshCatalog(t.Context()))
+	if n := list.asked.Load() - fetched; n != 0 {
+		t.Errorf("it was fetched %d times while it is off", n)
+	}
+	off.Store(false)
+	b.must(b.RefreshCatalog(t.Context()))
+	b.must(b.RefreshCatalog(t.Context()))
+	if n, m := list.asked.Load()-fetched, len(b.server.Requests())-seen; n != 1 || m != 0 {
+		t.Errorf("it was fetched %d times, with %d requests to the server", n, m)
+	}
+	if m := b.loaf(); m.EffortsFrom != FromCatalog {
+		t.Errorf("it is %+v", m)
+	}
+	off.Store(true)
+	if m := b.loaf(); m.EffortsFrom != FromNobody {
+		t.Errorf("turned off it is %+v", m)
+	}
+}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/afrase/deshi/internal/catalog"
 )
 
 const (
@@ -29,6 +31,17 @@ type fetching struct {
 	closed bool      // there are no more
 }
 
+// publicList is the copy of the public list; nil if there is none or it isn't to be
+// used.
+func (h *Harness) publicList() *catalog.List {
+	if !h.usesCatalog() {
+		return nil
+	}
+	return h.catalog.List()
+}
+
+func (h *Harness) usesCatalog() bool { return h.config.UseCatalog == nil || h.config.UseCatalog() }
+
 // fetchCatalog fetches the public list if it is time to, and gives a function that
 // waits for it, but not if there is an old copy to go on with. The list is for all
 // connections, so the request goes on also if the caller gives up or has waited long
@@ -37,7 +50,7 @@ type fetching struct {
 //nolint:contextcheck // the request has a time limit of its own
 func (h *Harness) fetchCatalog(ctx context.Context) (settle func()) {
 	done, late := h.startFetch()
-	if done == nil || h.catalog.List() != nil {
+	if done == nil || h.publicList() != nil {
 		return func() {}
 	}
 	return func() {
@@ -52,6 +65,9 @@ func (h *Harness) fetchCatalog(ctx context.Context) (settle func()) {
 // startFetch gives what is closed when the request is over, and when it takes long.
 // Both are nil if there is no need for one.
 func (h *Harness) startFetch() (done, late <-chan struct{}) {
+	if !h.usesCatalog() {
+		return nil, nil
+	}
 	f := &h.fetching
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -83,6 +99,16 @@ func (f *fetching) over(err error) {
 	defer f.mu.Unlock()
 	f.cancel()
 	f.done, f.err, f.failed = nil, err, time.Now()
+}
+
+// RefreshCatalog fetches the public list if its copy is over a day old, as a Refresh
+// does, and waits for it. It asks no server for its models, so a program can call it
+// in the background as it starts, for connections that have been there for long.
+func (h *Harness) RefreshCatalog(ctx context.Context) error {
+	if done, _ := h.startFetch(); done == nil && !h.usesCatalog() {
+		return nil
+	}
+	return h.WaitForCatalog(ctx)
 }
 
 // WaitForCatalog waits until the public list has come, if a Refresh has asked for it,

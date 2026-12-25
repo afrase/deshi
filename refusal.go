@@ -63,7 +63,7 @@ func (h *Harness) listing(c Connection) (connect.Listing, error) {
 	if err != nil {
 		return l, err
 	}
-	if list := h.catalog.List(); list != nil {
+	if list := h.publicList(); list != nil {
 		l.Public, l.Usual = list.At(c.Address()), list.Usual
 	}
 	h.refused.mu.Lock()
