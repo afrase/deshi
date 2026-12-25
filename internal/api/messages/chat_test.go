@@ -198,6 +198,9 @@ func TestModelsOfFewWords(t *testing.T) {
 		`{"thinking":{"supported":true,"types":{"adaptive":{"supported":true}}}}`:                      `true|null`,
 		`{"effort":{"supported":true,"low":{"supported":false},"max":{"supported":null}}}`:             `null|[]`,
 		`{"effort":{"supported":true,"ultra":{"supported":true},"low":{"supported":true},"max":null}}`: `null|["low","ultra"]`,
+		`{"thinking":{"supported":"yes"},"effort":{"supported":"yes"}}`:                                `null|null`,
+		`{"thinking":{"supported":0,"types":{"adaptive":{"supported":"true"}}}}`:                       `null|null`,
+		`{"effort":{"supported":1,"low":{"supported":"true"},"max":{"supported":true}}}`:               `null|["max"]`,
 		`{"effort":["low"],"thinking":{"types":{"adaptive":{"supported":true}}}}`:                      `true|null`,
 	} {
 		if capabilities != "" {

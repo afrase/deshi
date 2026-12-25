@@ -10,8 +10,16 @@ import (
 	"github.com/afrase/deshi/internal/api"
 )
 
-// supported is nil inside if the server doesn't say.
-type supported struct{ Supported *bool }
+// supported has whatever the server wrote. In a *bool a "yes" would be a no.
+type supported struct{ Supported any }
+
+// said is nil if the server doesn't say true or false.
+func (s supported) said() *bool {
+	if yes, ok := s.Supported.(bool); ok {
+		return &yes
+	}
+	return nil
+}
 
 type modelInfo struct {
 	ID     string
@@ -63,10 +71,10 @@ func (a *Adapter) Models(ctx context.Context) ([]api.Model, error) {
 // adaptive says whether the model takes adaptive thinking, nil if the server
 // doesn't.
 func (c *capabilities) adaptive() *bool {
-	if said := c.Thinking.Types.Adaptive.Supported; said != nil {
+	if said := c.Thinking.Types.Adaptive.said(); said != nil {
 		return said
 	}
-	if said := c.Thinking.Supported; said != nil && !*said {
+	if said := c.Thinking.said(); said != nil && !*said {
 		return said
 	}
 	return nil
@@ -86,16 +94,17 @@ func (c *capabilities) efforts() []string {
 	}
 	var all supported
 	_ = json.Unmarshal(c.Effort, &all)
-	said := all.Supported != nil && !*all.Supported
+	yes := all.said()
+	said := yes != nil && !*yes
 	levels := []string{}
 	for _, f := range fields {
 		var level supported
 		// The field "supported" itself is no object.
-		if json.Unmarshal(f.Value, &level) != nil || level.Supported == nil {
+		if json.Unmarshal(f.Value, &level) != nil || level.said() == nil {
 			continue
 		}
 		said = true
-		if *level.Supported {
+		if *level.said() {
 			levels = append(levels, f.Name)
 		}
 	}
