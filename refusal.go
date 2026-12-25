@@ -63,6 +63,9 @@ func (h *Harness) listing(c Connection) (connect.Listing, error) {
 	if err != nil {
 		return l, err
 	}
+	if list := h.catalog.List(); list != nil {
+		l.Public, l.Usual = list.At(c.Address()), list.Usual
+	}
 	h.refused.mu.Lock()
 	defer h.refused.mu.Unlock()
 	for by, no := range h.refused.known {

@@ -38,6 +38,8 @@ const (
 	FromUser    = connect.FromUser    // of efforts: and nobody else
 	FromServer  = connect.FromServer  // in what it says of its models
 	FromRefusal = connect.FromRefusal // of something else, as another effort
+	FromCatalog = connect.FromCatalog // the public list of Config.Catalog says so
+	FromOthers  = connect.FromOthers  // of efforts: only what most models of that list take, not confirmed for this one
 )
 
 // The three APIs.
@@ -72,8 +74,9 @@ func (h *Harness) DeleteConnection(name string) error { return h.connections.Del
 
 // Models gives the models of a connection as its server last listed them, and
 // those that only the user has said something of, with what is known of each. It
-// asks no server, and it makes nothing up: of a model of which nobody has named
-// an effort Efforts is nil. Options takes any effort all the same.
+// asks no server, so a host can call it whenever it shows them. Of a model of
+// which nobody has named an effort Efforts is nil, or with Config.Catalog what most
+// models take, from FromOthers. Options takes any effort all the same.
 func (h *Harness) Models(connection string) ([]Model, error) {
 	c, err := h.connections.Get(connection)
 	if err != nil {
@@ -104,6 +107,10 @@ func (h *Harness) models(c Connection) ([]Model, error) {
 // is looked for in /v1/model/info and /model_group/info, where LiteLLM's proxy
 // has it. That takes a few seconds at most, and the longest reply is then no more
 // than a quarter of the window. If nothing comes of it the list stands as it is.
+//
+// With Config.Catalog the public list is fetched beside it, if the copy is over a
+// day old. Refresh waits a few seconds for that at most and never fails for it. If
+// it takes longer it still goes on, and Models has what comes of it.
 func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, error) {
 	c, err := h.connections.Get(connection)
 	if err != nil {
@@ -113,7 +120,11 @@ func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, erro
 	if err != nil {
 		return nil, public(err)
 	}
+	settle := h.fetchCatalog(ctx)
 	listed, err := conn.List(ctx)
+	if e, ok := errors.AsType[*api.Error](err); ok && e.Kind == api.NotFound {
+		settle() // the user types the ids then, and a program may end now
+	}
 	if err != nil {
 		return nil, public(err)
 	}
@@ -125,6 +136,7 @@ func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, erro
 		return nil, err
 	}
 	h.refused.forget(c)
+	settle()
 	return h.models(c)
 }
 

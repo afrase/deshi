@@ -1,0 +1,216 @@
+package deshi
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/afrase/deshi/fake"
+)
+
+const publicList = `{
+	"mill": {"npm": "mill-client", "models": {
+		"loaf": {"reasoning": true, "reasoning_options": [{"type": "effort", "values": ["low", "high"]}], "limit": {"context": 90000, "output": 8000}}
+	}},
+	"meadow": {"models": {"mill/loaf": {"canonical_model_id": "mill/loaf"}}}
+}`
+
+// library serves the public list.
+type library struct {
+	url   string
+	asked atomic.Int64
+	// waits holds up each answer until it is closed; nil: it doesn't.
+	waits atomic.Pointer[chan struct{}]
+}
+
+func newLibrary(t *testing.T) *library {
+	t.Helper()
+	l := &library{}
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		l.asked.Add(1)
+		if waits := l.waits.Load(); waits != nil {
+			select {
+			case <-*waits:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		_, _ = io.WriteString(w, publicList)
+	}))
+	t.Cleanup(web.Close)
+	l.url = web.URL
+	return l
+}
+
+func (l *library) hold() chan struct{} {
+	waits := make(chan struct{})
+	l.waits.Store(&waits)
+	return waits
+}
+
+func (l *library) use(c *Config) { c.Catalog = l.url }
+
+// fetched waits until no request for the public list runs.
+func (b *bakery) fetched() {
+	b.fetching.mu.Lock()
+	done := b.fetching.done
+	b.fetching.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+}
+
+func (b *bakery) forgets() {
+	b.t.Helper()
+	b.fetched()
+	b.must(os.Remove(filepath.Join(b.config.Home, "catalog.json")))
+}
+
+// A server that has only names is asked over the right API with its first message,
+// and a menu has the efforts and the size.
+func TestWhatThePublicListAdds(t *testing.T) {
+	list := newLibrary(t)
+	b := newBakery(t, list.use, fake.Reply{fake.Text("Baked.")}, fake.Reply{fake.Text("Sliced.")})
+	b.over("")
+	b.silent(fake.Model{Efforts: []string{"low", "high"}, Adaptive: true})
+	b.fetched()
+	m := b.loaf()
+	if m.API != APIChat || m.APIFrom != FromCatalog || !slices.Equal(m.Efforts, []string{"low", "high"}) || m.EffortsFrom != FromCatalog ||
+		m.Limits != (Limits{Window: 90_000, Output: 8000}) || m.LimitsFrom != FromCatalog {
+		t.Errorf("it is %+v", m)
+	}
+	before := list.asked.Load()
+	chat := b.createSilent("high")
+	chat.asks("Bake")
+	b.must(chat.SetOptions(t.Context(), Options{Connection: "work", Model: "loaf", Effort: "low"}))
+	chat.asks("Slice")
+	if got := b.asked() + " " + b.efforts(); got != "CC high|low" {
+		t.Errorf("it was asked over %s", got)
+	}
+	if n := list.asked.Load(); before != 1 || n != before {
+		t.Errorf("the list was fetched %d times, and %d with the turns", before, n)
+	}
+}
+
+// The list may be wrong for this server. Then what the server says counts.
+func TestARefusalOfWhatThePublicListSays(t *testing.T) {
+	list := newLibrary(t)
+	b := newBakery(t, list.use, fake.Reply{fake.Text("Baked.")})
+	b.over("")
+	b.silent(fake.Model{Efforts: []string{"low"}, APIs: []string{"responses"}})
+	b.fetched()
+	chat := b.createSilent("high")
+	chat.say("Bake")
+	if end := chat.ends(1); end.How != "done" {
+		t.Fatalf("it ended as %+v, %v", end, end.Error)
+	}
+	if got := b.asked() + " " + b.efforts(); got != "CRR high|high|-" {
+		t.Errorf("it was asked over %s", got)
+	}
+	if m := b.loaf(); m.API != APIResponses || m.APIFrom != FromRefusal || slices.Contains(m.Efforts, "high") {
+		t.Errorf("then it is %+v", m)
+	}
+}
+
+// Without an address nothing is fetched, and a copy that is there isn't used.
+func TestNoPublicList(t *testing.T) {
+	list := newLibrary(t)
+	with := newBakery(t, list.use)
+	with.fetched()
+	var strange atomic.Int64
+	b := newBakery(t, func(c *Config) {
+		c.Home = with.config.Home
+		c.HTTP = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+			if strings.HasPrefix(list.url, "http://"+r.URL.Host) {
+				strange.Add(1)
+			}
+			return http.DefaultTransport.RoundTrip(r)
+		})}
+	})
+	b.over("")
+	b.silent(fake.Model{})
+	if m := b.loaf(); m.API != APIResponses || m.APIFrom != FromNobody || m.Efforts != nil || m.EffortsFrom != FromNobody || m.LimitsFrom != FromNobody {
+		t.Errorf("it is %+v", m)
+	}
+	if n := strange.Load(); n != 0 {
+		t.Errorf("it was fetched %d times", n)
+	}
+}
+
+func TestManyRefreshesFetchOnce(t *testing.T) {
+	list := newLibrary(t)
+	b := newBakery(t, list.use)
+	b.forgets()
+	waits, before := list.hold(), list.asked.Load()
+	b.time.stop()
+	var all sync.WaitGroup
+	for range 8 {
+		all.Go(func() {
+			if _, err := b.Refresh(t.Context(), "work"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	// Each waits for it then, as the first Refresh did.
+	for end := time.Now().Add(20 * time.Second); len(b.time.asked()) < 9; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("not all of them wait")
+		}
+	}
+	if _, err := b.Models("work"); err != nil {
+		t.Error(err)
+	}
+	close(waits)
+	all.Wait()
+	if n := list.asked.Load() - before; n != 1 {
+		t.Errorf("it was fetched %d times", n)
+	}
+	b.time.run()
+}
+
+// The server's list is there and the public one takes its time. Refresh doesn't
+// wait for long, and a later look has all of it.
+func TestAPublicListThatIsLate(t *testing.T) {
+	list := newLibrary(t)
+	b := newBakery(t, list.use)
+	b.forgets()
+	waits := list.hold()
+	b.over("")
+	b.silent(fake.Model{})
+	if m := b.loaf(); m.Efforts != nil {
+		t.Errorf("before it came the model is %+v", m)
+	}
+	close(waits)
+	b.fetched()
+	if m := b.loaf(); m.EffortsFrom != FromCatalog || m.APIFrom != FromCatalog {
+		t.Errorf("then it is %+v", m)
+	}
+}
+
+// Nor does it matter that nobody answers there, or that the program ends meanwhile.
+func TestAPublicListThatNeverComes(t *testing.T) {
+	b := newBakery(t, func(c *Config) { c.Catalog = "http://127.0.0.1:1/api.json" })
+	b.fetched()
+	if m, err := b.Models("work"); err != nil || len(m) != 2 {
+		t.Errorf("got %+v, %v", m, err)
+	}
+
+	list := newLibrary(t)
+	list.hold()
+	b = newBakery(t, list.use)
+	b.must(b.Close(t.Context()))
+	if _, err := b.Refresh(t.Context(), "work"); err != nil {
+		t.Error(err)
+	}
+	if n := list.asked.Load(); n > 1 || b.fetching.done != nil {
+		t.Errorf("after the end it was fetched, %d times in all", n)
+	}
+}
