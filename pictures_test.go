@@ -1,6 +1,10 @@
 package deshi
 
 import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -125,6 +129,44 @@ func TestRefusedPictures(t *testing.T) {
 				strings.Contains(text, `[the server did not take this image. It is in \"$DESHI_CHAT/img/b.png\"]`) {
 				t.Errorf("the model gets %s", text)
 			}
+		})
+	}
+}
+
+// A gateway may take neither pictures nor the thinking that comes back, and say
+// neither. Leaving out only one of them is no help then.
+func TestPicturesAndThinkingRefused(t *testing.T) {
+	for status, want := range map[int]string{500: "0 " + strings.Repeat("1T ", 8) + "0T 1 0 0", 400: "0 1T 0T 1 0 0"} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			var sent []fake.Request
+			b := newBakery(t, func(c *Config) {
+				c.HTTP = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+					if r.Method != http.MethodPost {
+						return http.DefaultTransport.RoundTrip(r)
+					}
+					body, err := io.ReadAll(r.Body)
+					if err != nil {
+						return nil, err
+					}
+					sent = append(sent, fake.Request{Body: body})
+					r.Body = io.NopCloser(bytes.NewReader(body))
+					if strings.ContainsAny(looks(sent[len(sent)-1:]), "1T") {
+						return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("what?")), Request: r}, nil
+					}
+					return http.DefaultTransport.RoundTrip(r)
+				})}
+			}, fake.Reply{fake.Thinking("Hm"), uses(`{"server":"oven","tool":"clean","arguments":{}}`)}, fake.Reply{fake.Text("Clean.")}, fake.Reply{fake.Text("Yes.")})
+			b.silent(all)
+			c := b.createSilent("max")
+			c.Serve(newOven(func(context.Context, string) (ToolResult, error) {
+				return ToolResult{Images: []Image{png("loaf")}}, nil
+			}))
+			c.asks("Look")
+			c.asks("And now?") // it stays so
+			if got := looks(sent); got != want {
+				t.Errorf("the requests had %s, not %s", got, want)
+			}
+			c.closeAndCompare()
 		})
 	}
 }

@@ -33,8 +33,8 @@ func (a *attempt) pictures(records []log.Record, half *log.Shrink) []log.Drop {
 }
 
 // withoutPictures takes them out. If the failure doesn't speak of images that
-// is a guess, and made only once: when the server refuses the request without
-// them too, they come back.
+// is a guess: when the server refuses the request without them too, they come
+// back. It is made only once, and once more when the thinking had to go.
 func (a *attempt) withoutPictures(pictures []log.Drop, p view.Proof, failure *log.Error, bytes int64) bool {
 	image := a.says(failure, "image")
 	thinking, effort := a.named(p, failure)

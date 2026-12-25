@@ -91,6 +91,7 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 		}
 		if p.Carries { // it can't go back to a server that knows no thinking
 			a.forget = &log.Shrink{Why: why(failure), Before: bytes}
+			a.tried = false // the pictures may have been wrong beside it
 		}
 		return true
 	}
