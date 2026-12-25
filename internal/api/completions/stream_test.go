@@ -276,6 +276,13 @@ func TestUnknownFields(t *testing.T) {
 			},
 			"Hm!", `"content":null,"reasoning_content":"Hm!","thinking_blocks":[{"signature":"s1","thinking":"Hm!","type":"thinking"},{"data":"d1","type":"redacted_thinking"},{"data":"d2","type":"redacted_thinking"},{"signature":"s2","thinking":"So","type":"thinking"}]`,
 		},
+		"numbers that are none": {
+			[]string{
+				`{"reasoning_details":[{"text":"Hm","index":{}},{"text":"So","index":[1]},{"text":"Oh","index":"a"}]}`,
+				`{"reasoning_details":[{"text":"!","index":{}},{"text":"?","index":[1]},{"text":".","index":"a"}]}`,
+			},
+			"HmSoOh!?.", `"content":null,"reasoning_details":[{"index":{},"text":"Hm!"},{"index":[1],"text":"So?"},{"index":"a","text":"Oh."}]`,
+		},
 		"in the content": {
 			[]string{`{"content":[{"type":"thinking","thinking":[{"type":"text","text":"Hm"}]}]}`, `{"content":[{"type":"text","text":"Yes"}]}`, `{"content":"!"}`},
 			"Hm", `"content":"Yes!"`,

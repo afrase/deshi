@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -42,9 +43,9 @@ func value(raw json.RawMessage) any {
 	return v
 }
 
-// labels are the strings that name a thing and come again whole with each piece
-// of it. All others go on where the last piece ended.
-var labels = map[string]bool{"type": true, "id": true, "format": true, "role": true, "name": true}
+// labels are the fields that name a thing and come again whole with each piece of
+// it. All other strings go on where the last piece ended.
+var labels = map[string]bool{"type": true, "id": true, "format": true, "role": true, "name": true, "index": true}
 
 // merge puts a piece to what came before it: strings are joined, objects are
 // merged field by field and lists item by item. was is nil at first. A string that
@@ -99,7 +100,7 @@ func place(all []any, piece any) int {
 	if index, ok := p["index"]; ok {
 		return slices.IndexFunc(all, func(item any) bool {
 			o, _ := item.(map[string]any)
-			return o["index"] == index
+			return reflect.DeepEqual(o["index"], index) // it may be anything, and == panics on a list
 		})
 	}
 	last, _ := all[len(all)-1].(map[string]any)
