@@ -48,8 +48,12 @@ func (h *Harness) SignIn(ctx context.Context, folder, name string, open func(add
 	if err != nil {
 		return err
 	}
-	challenge, refused, err := h.challenge(ctx, server)
+	refused, err := h.challenge(ctx, server)
 	if err == nil {
+		var challenge []string
+		if refused != nil {
+			challenge = refused.Challenge
+		}
 		err = account.SignIn(ctx, challenge, func(address string) error {
 			err := errFault
 			h.protect("", func() { err = open(address) })
@@ -63,8 +67,10 @@ func (h *Harness) SignIn(ctx context.Context, folder, name string, open func(add
 		return fmt.Errorf("you are signed in to %s, but %w", name, err)
 	case ctx.Err() != nil:
 		return context.Cause(ctx)
-	case errors.Is(err, signin.ErrNone) && !refused:
+	case errors.Is(err, signin.ErrNone) && refused == nil:
 		return &serverError{name, " lets everybody in, and has no sign-in", err}
+	case errors.Is(err, signin.ErrNone): // it may want a key, and say so
+		return fmt.Errorf("the sign-in to %s failed: %w%s", name, err, itSays(refused.Said))
 	default:
 		return fmt.Errorf("the sign-in to %s failed: %w", name, err)
 	}
@@ -113,17 +119,17 @@ func (h *Harness) toSignIn(folder, name string) (servers.Server, error) {
 }
 
 // challenge asks a server for nothing in particular without a token, to hear how
-// it refuses that. It may not.
-func (h *Harness) challenge(ctx context.Context, server servers.Server) (challenge []string, refused bool, err error) {
+// it refuses that. nil means that it doesn't.
+func (h *Harness) challenge(ctx context.Context, server servers.Server) (refused *client.Error, err error) {
 	conn, err := client.Connect(ctx, configFor(server))
 	if err == nil {
 		conn.Close()
-		return nil, false, nil
+		return nil, nil
 	}
 	if wrong, ok := errors.AsType[*client.Error](err); ok && (wrong.WantsSignIn() || wrong.Status == http.StatusForbidden) {
-		return wrong.Challenge, true, nil
+		return wrong, nil
 	}
-	return nil, false, err
+	return nil, err
 }
 
 // account gives the sign-in to a server, which was filled. All chats share it.

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"slices"
+	"strings"
 
 	client "github.com/afrase/deshi/internal/mcp"
 	"github.com/afrase/deshi/internal/mcp/signin"
@@ -37,11 +38,14 @@ func troubled(server servers.Server, err error, between string) error {
 	case !wrong.WantsSignIn() && more == nil:
 		return &serverError{server.Name, between + err.Error(), err}
 	case server.SignsIn():
-		return &SignInError{Server: server.Name, Scopes: more, cause: err}
+		return &SignInError{
+			Server: server.Name, Scopes: more, Said: wrong.Said, cause: err,
+			Keyed: !signin.Offers(wrong.Challenge) && (len(server.Headers) > 0 || strings.Contains(server.URL, "?")),
+		}
 	case more != nil:
 		return &serverError{server.Name, between + err.Error(), err}
 	default: // no sign-in would change that
-		return &serverError{server.Name, " did not take the key in its headers (HTTP 401)", err}
+		return &serverError{server.Name, " did not take the key in its headers (HTTP 401)" + itSays(wrong.Said), err}
 	}
 }
 

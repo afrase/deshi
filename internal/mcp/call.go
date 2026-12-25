@@ -95,7 +95,7 @@ func (c *Client) Call(ctx context.Context, tool string, arguments json.RawMessag
 	defer cancel()
 	wrong := c.server.wrong(d, err)
 	if ctx.Err() != nil {
-		wrong.Text, wrong.cause = "it was called off", context.Cause(ctx)
+		wrong.Text, wrong.Said, wrong.cause = "it was called off", "", context.Cause(ctx)
 		if !wrong.NotRun {
 			c.check() //nolint:contextcheck // it goes on after the call
 		}

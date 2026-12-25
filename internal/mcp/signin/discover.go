@@ -183,6 +183,10 @@ func bearer(headers []string) map[string]string {
 	return nil
 }
 
+// Offers says whether a server that refused somebody has asked for a token, by the
+// headers of its refusal. One that wants a key of its own kind may say nothing.
+func Offers(challenge []string) bool { return bearer(challenge) != nil }
+
 // WantsMore gives the scopes that a server asks for on top of those that the
 // token has, by the headers of its refusal.
 func WantsMore(challenge []string) []string {

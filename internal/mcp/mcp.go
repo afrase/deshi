@@ -199,7 +199,7 @@ func (c *Client) begin(ctx context.Context) *Error {
 // told completes an error for the user: with the last words of a program, and
 // without secrets.
 func (c *Client) told(e *Error) *Error {
-	e.Text = c.clean.Replace(e.Text)
+	e.Text, e.Said = c.clean.Replace(e.Text), c.clean.Replace(e.Said)
 	if words := c.server.words(); words != "" {
 		e.Text += ". It last wrote: " + words
 	}

@@ -28,7 +28,7 @@ func TestLoginOnTheCommandLine(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.home, "mcp.json"), []byte(entry), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out, _, code := s.run("mcp", "check"); out != "bakery: needs a sign-in: bakery needs a sign-in\n" || code != 1 {
+	if out, _, code := s.run("mcp", "check"); out != "bakery: needs a sign-in: bakery needs a sign-in. It says: nobody knows\n" || code != 1 {
 		t.Errorf("before it: %q, exit %d", out, code)
 	}
 

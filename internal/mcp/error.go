@@ -22,8 +22,10 @@ type Error struct {
 	NotRun bool
 	// Status is that of an answer over HTTP which was an error, 0 if there was none.
 	Status int
-	// Challenge has the WWW-Authenticate headers of such an answer.
+	// Challenge has the WWW-Authenticate headers of such an answer, and Said its own
+	// words, "" if it had none for people. They are in Text too.
 	Challenge []string
+	Said      string
 
 	cause    error
 	answered bool // the server said something, if only no
@@ -108,12 +110,12 @@ func (d *delivery) wrong(err error) *Error {
 		if d.status == http.StatusUnauthorized {
 			e.Text = "it wants a sign-in (HTTP 401)"
 		}
-		words := d.body
+		e.Said = d.body
 		if answer != nil {
-			words = answer.Message
+			e.Said = answer.Message
 		}
-		if words != "" {
-			e.Text += ": " + words
+		if e.Said != "" {
+			e.Text += ": " + e.Said
 		}
 	case answer != nil:
 		e.Text = answer.Message

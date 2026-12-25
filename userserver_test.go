@@ -441,10 +441,10 @@ func TestAServerWantsASignIn(t *testing.T) {
 	b.must(b.SaveMCPServer(MCPServer{Name: "shut", Kind: MCPRemote, URL: serve(t, wants), Headers: map[string]string{"authorization": "Bearer ${SHOP_KEY}"}}))
 	c := b.create()
 	c.asks("Bake")
-	if got := c.result("c1"); got != "[not run: shop needs a sign-in]" {
+	if got := c.result("c1"); got != "[not run: shop needs a sign-in. It says: who is ?]" {
 		t.Errorf("got %q", got)
 	}
-	if got := c.result("c2"); got != "[not run: shut did not take the key in its headers (HTTP 401)]" {
+	if got := c.result("c2"); got != "[not run: shut did not take the key in its headers (HTTP 401). It says: who is ***?]" {
 		t.Errorf("with a key: %q", got)
 	}
 	states, err := b.CheckMCPServers(t.Context(), "")

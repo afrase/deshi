@@ -80,7 +80,7 @@ func TestSignInDuringAChat(t *testing.T) {
 	b.must(b.SaveMCPServer(entry))
 	c := b.create()
 	c.asks("Bake")
-	if got := c.result("c1"); got != "[not run: shop needs a sign-in]" {
+	if got := c.result("c1"); got != "[not run: shop needs a sign-in. It says: nobody knows]" {
 		t.Errorf("before it: %q", got)
 	}
 	if s := b.states()[0]; s.How != MCPNeedsSignIn || s.SignedIn {
@@ -104,7 +104,7 @@ func TestSignInDuringAChat(t *testing.T) {
 	}
 	b.must(b.SignOut(t.Context(), "", "shop"))
 	c.asks("At last?")
-	if got := c.result("c4"); got != "[not run: shop needs a sign-in]" {
+	if got := c.result("c4"); got != "[not run: shop needs a sign-in. It says: nobody knows]" {
 		t.Errorf("after the sign-out: %q", got)
 	}
 	after := b.states()
@@ -324,7 +324,7 @@ func TestNoSignInForThese(t *testing.T) {
 		}
 	}
 	i := slices.IndexFunc(b.states(), func(s MCPState) bool { return s.Server.Name == "keyed" })
-	if s := b.states()[i]; s.How != MCPFailed || s.Err.Error() != "keyed did not take the key in its headers (HTTP 401)" {
+	if s := b.states()[i]; s.How != MCPFailed || s.Err.Error() != "keyed did not take the key in its headers (HTTP 401). It says: nobody knows ***" {
 		t.Errorf("got %+v", s)
 	}
 	for _, h := range gate.Seen() {
@@ -355,6 +355,40 @@ func TestASignInShowsNoKey(t *testing.T) {
 	err := b.SignIn(t.Context(), "", "shop", browser)
 	if err == nil || !strings.HasSuffix(err.Error(), "busy: *** and *** are over their limit") {
 		t.Errorf("got %v", err)
+	}
+}
+
+// A server that wants a key says what is wrong with it, and no sign-in would help.
+func TestAKeyThatIsNoGood(t *testing.T) {
+	b := larder(t, nil, fake.Reply{echoes("shop", "rye")}, yes)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = fmt.Fprintf(w, `{"error": "the key %s%s ran out in May"}`, r.Header.Get("X-Shop-Key"), r.URL.Query().Get("key"))
+	})
+	shop := MCPServer{Name: "shop", Kind: MCPRemote, URL: serve(t, mux)}
+	for _, keyed := range []func(*MCPServer){
+		func(s *MCPServer) { s.URL += "?key=barley" },
+		func(s *MCPServer) { s.Headers = map[string]string{"X-Shop-Key": "barley"} },
+	} {
+		entry := shop
+		keyed(&entry)
+		b.must(b.SaveMCPServer(entry))
+		s := b.states()[0]
+		wrong, ok := errors.AsType[*SignInError](s.Err)
+		if !ok || s.How != MCPNeedsSignIn || !wrong.Keyed || wrong.Said != "the key *** ran out in May" {
+			t.Errorf("got %+v", s)
+		}
+		err := b.SignIn(t.Context(), "", "shop", browser)
+		if err == nil || err.Error() != "the sign-in to shop failed: it offers no sign-in. It says: the key *** ran out in May" {
+			t.Errorf("the sign-in: %v", err)
+		}
+	}
+	c := b.create()
+	c.asks("Bake")
+	if got := c.result("c1"); got != "[not run: shop did not take the key in its entry, or needs a sign-in. It says: the key *** ran out in May]" {
+		t.Errorf("got %q", got)
 	}
 }
 
