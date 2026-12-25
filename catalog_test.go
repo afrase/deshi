@@ -224,6 +224,41 @@ func TestAPublicListThatIsLate(t *testing.T) {
 	}
 }
 
+// A chat may have been made before it came. If nothing was answered yet it goes to the
+// API that the list has. If something was it stays, but the size of the window is news
+// for it too.
+func TestAChatIsOlderThanThePublicList(t *testing.T) {
+	list := newLibrary(t)
+	b := newBakery(t, list.use, slices.Repeat([]fake.Step{fake.Reply{fake.Text("Yes.")}}, 5)...)
+	b.forgets()
+	waits := list.hold()
+	b.over("")
+	b.silent(fake.Model{})
+	begun, fresh, picked := b.createSilent(""), b.createSilent(""), b.createSilent("")
+	begun.asks("Bake")
+	close(waits)
+	b.fetched()
+	begun.asks("Slice")
+	fresh.asks("Bake")
+	b.must(picked.SetOptions(t.Context(), picked.Options()))
+	picked.asks("Bake")
+	begun.asks("Eat")
+	if got := b.asked(); got != "RRCCR" {
+		t.Errorf("they were asked over %s", got)
+	}
+	for name, c := range map[string]*chat{"begun": begun, "fresh": fresh, "picked": picked} {
+		var told []OptionsChanged
+		for _, e := range c.closeAndCompare() {
+			if o, ok := e.Body.(OptionsChanged); ok {
+				told = append(told, o)
+			}
+		}
+		if len(told) != 2 || told[1].Limits != (Limits{Window: 90_000, Output: 8000}) || told[1].Moved != "" {
+			t.Errorf("%s: it says %+v", name, told)
+		}
+	}
+}
+
 // Nor does it matter that nobody answers there, or that the program ends meanwhile.
 func TestAPublicListThatNeverComes(t *testing.T) {
 	b := newBakery(t, func(c *Config) { c.Catalog = "http://127.0.0.1:1/api.json" })

@@ -216,11 +216,12 @@ func (h *Harness) key(ctx context.Context, c Connection, env []string) (string, 
 }
 
 // resolve gives the picked connection, and the pick with what is known of the
-// model, as a chat keeps it. A chat whose last options were for the same model
-// stays with its API unless the user has picked another or the server has refused
-// the model over it since: a move costs it the model's reasoning, and so it is told
-// also if it was another chat that found it out.
-func (h *Harness) resolve(o Options, last log.Options) (Connection, log.Options, error) {
+// model, as a chat with these records keeps it. A chat that the same model has
+// answered stays with its API unless the user has picked another or the server has
+// refused the model over it since: a move costs it the model's reasoning, and so it is
+// told also if it was another chat that found it out. One without a reply goes where
+// the server or the public list says by now.
+func (h *Harness) resolve(o Options, records []log.Record) (Connection, log.Options, error) {
 	if o.Model == "" {
 		return Connection{}, log.Options{}, errors.New("no model is picked")
 	}
@@ -232,19 +233,30 @@ func (h *Harness) resolve(o Options, last log.Options) (Connection, log.Options,
 	if err != nil {
 		return Connection{}, log.Options{}, err
 	}
+	last, _ := lastOptions(records)
 	was := API(last.API)
 	same := last.Connection == o.Connection && last.URL == c.Address() && last.Model == o.Model && slices.Contains(connect.Order, was)
-	if _, from := l.APIsFor(c, o.Model); !same || from == FromUser {
+	_, from := l.APIsFor(c, o.Model)
+	if !same || from == FromUser {
 		return c, h.optionsFor(c, l, o, ""), nil
 	}
-	if !l.Found[o.Model][was].No {
+	refused := l.Found[o.Model][was].No
+	if !refused && (from == FromNobody || answered(records, log.By{last.API, last.URL, last.Model})) {
 		return c, h.optionsFor(c, l, o, was), nil
 	}
 	now := h.optionsFor(c, l, o, "")
-	if now.API != last.API {
+	if refused && now.API != last.API {
 		now.Moved = last.API + ": the server has refused the model there before"
 	}
 	return c, now, nil
+}
+
+// answered says whether there is a reply of that model in a chat.
+func answered(records []log.Record, by log.By) bool {
+	return slices.ContainsFunc(records, func(r log.Record) bool {
+		reply, ok := r.Body.(log.Reply)
+		return ok && reply.By == by
+	})
 }
 
 // optionsFor gives a pick with what is known of the model over that API, or for

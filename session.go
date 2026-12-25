@@ -107,7 +107,7 @@ func (s *Session) SetOptions(ctx context.Context, o Options) error {
 		}
 		defer s.unload()
 		last, ok := lastOptions(s.records)
-		_, picked, err := s.h.resolve(o, last)
+		_, picked, err := s.h.resolve(o, s.records)
 		if err != nil {
 			return err
 		}
