@@ -79,7 +79,7 @@ chat.Serve(shelf{}) // it has the methods Name, Tools and Call
 
 A note with the next message names the servers and their tools, and later ones tell only what has changed, so servers may come, change and go in the middle of a chat. The model calls them all with the one tool `mcp`, which also lists a server's tools and explains one. A call has a `deshi.CommandStarted` with the server and the tool, and a `deshi.CommandResult`. A mere look at what there is has only the result. All of a result is in the chat's folder, and `Config.Fit` makes its pictures small enough for a server. A call is never made twice, and it ends at once with `chat.Stop`. A tool with `Asks` puts a question to the user, and a `chat.Steer` takes that back. Servers of the Model Context Protocol are not there yet.
 
-`Config.System` adds what the program has to say to the system prompt of each new chat.
+`Config.System` adds what the program has to say to the system prompt of each new chat. `Config.Prompt` replaces the prompt itself: `deshi.DefaultPrompt()` gives the text to show and to change, with `{folder}`, `{system}` and `{date}` where a chat's own facts go. A chat keeps the text it began with.
 
 A chat that gets too full is made shorter by itself: the model writes a summary and goes on from that. Of a request that the server refuses, half of the old images and outputs are taken out before it is tried again, or all old images if the server says that it takes none. `chat.Compact` asks for a summary at any time, with a hint of what to keep. Called with `plain` it asks nobody and sends nothing, so it gets a chat going again whatever the server refuses. The log keeps everything.
 

@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"time"
 
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
@@ -25,9 +23,8 @@ type Prompt struct {
 	Cause  string // "" is the user; any other word comes back in TurnStarted
 }
 
-// Image is a picture: PNG, JPEG, GIF or WebP. One with a long edge over
-// 2,000 pixels or with more than 5 MB in base64 may be refused by the server,
-// and then with every later message too.
+// Image is a picture: PNG, JPEG, GIF or WebP. How large one may be is the
+// server's to say. One that it refuses it refuses with every later message too.
 type Image struct {
 	Type string // its media type, as "image/png"
 	Data []byte
@@ -39,31 +36,6 @@ type Note struct {
 	Kind  string
 	Attrs [][2]string // names and values
 	Text  string
-}
-
-// systemText is what a new chat tells the model first. Each chat keeps the
-// text it began with.
-func systemText(folder string, now time.Time) string {
-	system := runtime.GOOS
-	switch system {
-	case "darwin":
-		system = "macOS"
-	case "linux":
-		system = "Linux"
-	}
-	return fmt.Sprintf(`You are a coding agent working with a user in %s, on %s (%s). This chat began on %s.
-
-You work in a simple loop: the tools you call run, their results come back, and you go on. How you get there is yours to choose. Be thorough and efficient, and give the task your best. Do all that was asked and nothing beyond it. Find out what the files or a command can tell you, and ask only what the user alone can decide.
-
-# While you work
-The user is watching. Before your first tool call, say in one sentence what you are about to do. After that, write a sentence when you find something, change direction, get stuck or start something slow. Put it in the same reply as your next tool call, since a reply without one ends your turn. One update can cover several steps. Leave out what the user can already see, and never report progress you haven't made.
-
-# When you finish
-Go on until the work is done. Before you say that a change works, run something that shows it. If you couldn't, say so. End with the result, not with a plan to go on: what you did, where it is, and what you found. The user may not have seen what your tools printed. Your replies are shown as Markdown. Write in the user's language.
-
-# Notes
-Text in <note> tags was added by the program that runs you, not typed by the user.`,
-		folder, system, runtime.GOARCH, now.Format(time.DateOnly))
 }
 
 // tools are those of a new chat. Each chat keeps the ones it began with.
