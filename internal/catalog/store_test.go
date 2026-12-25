@@ -110,9 +110,14 @@ func TestFetchAndKeep(t *testing.T) {
 	if other := s.open(s.url); other.Old() || other.window() != 101000 {
 		t.Error("another program doesn't find it")
 	}
-	if other := s.open(s.url + "2"); !other.Old() || other.List() != nil {
+	other := s.open(s.url + "2")
+	if !other.Old() || other.List() != nil {
 		t.Error("it is taken for a copy of another list")
 	}
+	if err := other.Fetch(t.Context()); err != nil || s.Old() || s.window() != 101000 || other.window() != 101000 {
+		t.Errorf("a program with another list takes it away, %v", err)
+	}
+	s.requests = s.requests[:1]
 	if off := s.open(""); off.Old() || off.List() != nil {
 		t.Error("it is used although it is turned off")
 	}

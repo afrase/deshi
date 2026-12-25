@@ -71,7 +71,11 @@ func (b *bakery) fetched() {
 func (b *bakery) forgets() {
 	b.t.Helper()
 	b.fetched()
-	b.must(os.Remove(filepath.Join(b.config.Home, "catalog.json")))
+	files, err := filepath.Glob(filepath.Join(b.config.Home, "catalog-*.json"))
+	b.must(err)
+	for _, file := range files {
+		b.must(os.Remove(file))
+	}
 }
 
 // A server that has only names is asked over the right API with its first message,

@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +18,6 @@ import (
 )
 
 const (
-	fileName = "catalog.json"
 	// form is raised when other things are kept of the list, or in another way.
 	form    = 1
 	maxAge  = 24 * time.Hour
@@ -26,7 +26,7 @@ const (
 )
 
 // Store is the copy in one folder. Any number of programs may use the same
-// folder, and each may replace the copy.
+// folder, and each may replace the copy of the list that it uses.
 type Store struct {
 	path, address string // no address: there is no list, not even a kept one
 	client        http.Client
@@ -53,7 +53,7 @@ type saved struct {
 
 // New gives the copy in home of the list at address. "" is for none.
 func New(home, address string, client *http.Client) (*Store, error) {
-	s := &Store{path: filepath.Join(home, fileName), address: address, client: *client}
+	s := &Store{path: filepath.Join(home, fileName(address)), address: address, client: *client}
 	s.client.Jar = nil // the client is the host's, and nothing of it is for that server
 	s.client.CheckRedirect = checkRedirect
 	if address == "" {
@@ -67,6 +67,13 @@ func New(home, address string, client *http.Client) (*Store, error) {
 		return nil, fmt.Errorf("the public list of models: %w", err)
 	}
 	return s, nil
+}
+
+// fileName gives each list a file of its own, so that two programs with different ones
+// don't take each other's away.
+func fileName(address string) string {
+	sum := sha256.Sum256([]byte(address))
+	return fmt.Sprintf("catalog-%x.json", sum[:4])
 }
 
 func check(u *url.URL) error {
