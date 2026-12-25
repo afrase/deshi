@@ -380,3 +380,21 @@ func TestHistory(t *testing.T) {
 		t.Errorf("a fork shows %v", got)
 	}
 }
+
+// An API that takes images in a result has to know whose they are.
+func TestImagesSayWhichResultTheyBelongTo(t *testing.T) {
+	images := []log.Image{{File: "img/a.png"}, {File: "img/b.png"}}
+	first := 0
+	req, err := Build(chat(
+		say("Bake"), log.Reply{By: by(baker), Calls: []log.Call{{Call: "c1"}, {Call: "c2"}}},
+		log.Result{Call: "c1", Text: "one"}, log.Result{Call: "c2", Text: "two", Images: images}, say("Go on"),
+		log.Shrink{New: true, Drop: []log.Drop{{N: 6, Image: &first, Text: "[gone]"}}},
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Part{{Text: "[gone]", Result: "c2"}, {Image: &images[1], Result: "c2"}, {Text: "Go on"}}
+	if got := req.Messages[len(req.Messages)-1].Parts; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v", got)
+	}
+}

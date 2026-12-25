@@ -27,8 +27,8 @@ type Request struct {
 
 // Message is the model's if Reply is set. If not, it is the user's:
 // Results, one for each call of the reply before it, and then Parts. The
-// images of the results are among those, since not every API takes them in a
-// result.
+// images of the results are among those and say so, since not every API takes
+// them in a result.
 type Message struct {
 	Reply   *Reply
 	Results []Result
@@ -66,8 +66,9 @@ type Result struct {
 
 // Part is a text or an image.
 type Part struct {
-	Text  string
-	Image *log.Image
+	Text   string
+	Image  *log.Image
+	Result string // the ID of the result that it belongs to; "" for none
 }
 
 // Build makes the next request. An error means the log breaks a rule that
@@ -332,7 +333,11 @@ func (b *builder) result(n int64, r log.Result) error {
 	m := b.user()
 	m.Results = append(m.Results, Result{ID: id, Text: text})
 	b.size.bytes += int64(len(text))
-	b.say(b.pictures(n, r.Images)...)
+	parts := b.pictures(n, r.Images)
+	for i := range parts {
+		parts[i].Result = id
+	}
+	b.say(parts...)
 	return nil
 }
 

@@ -76,6 +76,6 @@ func hasThinking(raw json.RawMessage) bool {
 	var blocks []struct{ Type string }
 	_ = json.Unmarshal(raw, &blocks) // a cut reply has none
 	return slices.ContainsFunc(blocks, func(b struct{ Type string }) bool {
-		return b.Type == "thinking" || b.Type == "redacted_thinking"
+		return b.Type == "thinking" || b.Type == "redacted_thinking" || b.Type == "reasoning"
 	})
 }

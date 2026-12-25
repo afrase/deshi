@@ -10,7 +10,8 @@ import (
 func TestProven(t *testing.T) {
 	thinks := answer("Yes")
 	thinks.Raw = json.RawMessage(`[{"type":"thinking","signature":"s"},{"type":"text","text":"Yes"}]`)
-	hidden, silent, refused, elsewhere := thinks, thinks, thinks, thinks
+	hidden, silent, refused, elsewhere, item := thinks, thinks, thinks, thinks, thinks
+	item.Raw = json.RawMessage(`[{"type":"reasoning","encrypted_content":"e"},{"type":"message"}]`)
 	hidden.Raw = json.RawMessage(`[{"type":"redacted_thinking","data":"d"},{"type":"text","text":"Yes"}]`)
 	silent.Text, refused.Stop, elsewhere.By = "", log.StopRefusal, by(gardener)
 	cut := log.Reply{By: by(baker), Cut: true}
@@ -31,6 +32,7 @@ func TestProven(t *testing.T) {
 		"a first reply":                {[]log.Body{say("Bake"), thinks}, thought},
 		"without thinking":             {[]log.Body{say("Bake"), answer("Yes"), say("Thanks"), answer("Bye")}, effort},
 		"hidden thinking":              {[]log.Body{say("Bake"), hidden}, thought},
+		"an item of reasoning":         {[]log.Body{say("Bake"), item}, thought},
 		"a round trip":                 {[]log.Body{say("Bake"), thinks, say("Thanks"), answer("Bye")}, all},
 		"a cut one, with text":         {[]log.Body{say("Bake"), thinks, say("Thanks"), cutText}, all},
 		"a cut one, without":           {[]log.Body{say("Bake"), thinks, say("Thanks"), cut}, thought},
