@@ -30,10 +30,18 @@ var samples = []struct {
 	{
 		Options{
 			Connection: "work", API: "messages", URL: "https://api.example", Model: "baker-1", Effort: "high",
-			Window: 200000, Output: 64000, Adaptive: true, Efforts: []string{"low", "high"},
+			Window: 200000, Output: 64000, Adaptive: true, Unsure: true, Efforts: []string{"low", "high"}, Refused: "max",
 		},
 		`"k":"options","connection":"work","api":"messages","url":"https://api.example","model":"baker-1",` +
-			`"effort":"high","window":200000,"output":64000,"adaptive":true,"efforts":["low","high"]}`,
+			`"effort":"high","window":200000,"output":64000,"adaptive":true,"unsure":true,"efforts":["low","high"],"refused":"max"}`,
+	},
+	{ // that there are no efforts is an answer too
+		Options{Connection: "work", API: "messages", URL: "https://api.example", Model: "baker-0", Efforts: []string{}},
+		`"k":"options","connection":"work","api":"messages","url":"https://api.example","model":"baker-0","efforts":[]}`,
+	},
+	{ // and so is silence; older versions wrote this line for both
+		Options{Connection: "work", API: "messages", URL: "https://api.example", Model: "loaf"},
+		`"k":"options","connection":"work","api":"messages","url":"https://api.example","model":"loaf"}`,
 	},
 	{Turn{Turn: 2, Cause: "command ended", Program: "shop"}, `"k":"turn","turn":2,"cause":"command ended","program":"shop"}`},
 	{

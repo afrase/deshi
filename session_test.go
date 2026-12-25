@@ -326,3 +326,16 @@ func TestSendRefuses(t *testing.T) {
 		t.Errorf("the chat has\n%s", got)
 	}
 }
+
+// What is picked already is not written again, also if the model takes no
+// effort.
+func TestTheSameModelIsPickedAgain(t *testing.T) {
+	b := newBakery(t, nil)
+	c := b.create()
+	for range 2 {
+		b.must(c.SetOptions(t.Context(), Options{Connection: "work", Model: "gardener-1"}))
+	}
+	if got := script(c.closeAndCompare()); got != "started\noptions\noptions" {
+		t.Errorf("got\n%s", got)
+	}
+}

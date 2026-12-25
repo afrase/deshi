@@ -65,8 +65,10 @@ type Options struct {
 	Effort     string   `json:"effort,omitempty"`
 	Window     int64    `json:"window,omitempty"` // tokens; 0: unknown
 	Output     int64    `json:"output,omitempty"` // tokens; 0: unknown
-	Adaptive   bool     `json:"adaptive,omitempty"`
-	Efforts    []string `json:"efforts,omitempty"`
+	Adaptive   bool     `json:"adaptive,omitempty"` // adaptive thinking is asked for
+	Unsure     bool     `json:"unsure,omitempty"`   // the server doesn't say whether the model takes Adaptive
+	Efforts    []string `json:"efforts,omitzero"`   // as the server lists them; nil: it doesn't
+	Refused    string   `json:"refused,omitempty"`  // the effort that the server didn't take, so that Effort is "" now
 }
 
 // Turn begins a turn.
