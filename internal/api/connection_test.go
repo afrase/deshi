@@ -72,6 +72,18 @@ func TestTheSessionIsNoSecret(t *testing.T) {
 	if got := c.clean("no " + c.Session + " for warm-key and gate-key-34"); got != "no "+c.Session+" for [key] and [key]" {
 		t.Errorf("got %q", got)
 	}
+	// Nor is it one beside other text, which may be a key.
+	c.Headers = map[string]string{"X-Cache-Key": "chat-${DESHI_SESSION}", "Authorization": "Bearer oven-56:${DESHI_SESSION}:${GATE}"}
+	for said, want := range map[string]string{
+		"no budget left for chat-" + c.Session:               "no budget left for [key]" + c.Session,
+		"not oven-56:" + c.Session + ":gate-key-34":          "not [key]" + c.Session + "[key]",
+		"not Bearer oven-56:" + c.Session + ", nor " + c.Key: "not [key]" + c.Session + ", nor [key]",
+		"no " + c.Session + " with oven-56: in front":        "no " + c.Session + " with [key] in front",
+	} {
+		if got := c.clean(said); got != want {
+			t.Errorf("%q became %q", said, got)
+		}
+	}
 }
 
 func TestNothingIsSentWithoutWhatItNeeds(t *testing.T) {

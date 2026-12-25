@@ -153,7 +153,13 @@ func (c *Connection) clean(s string) string {
 		if credential.MatchString(name) {
 			full, _ := c.expand(value)
 			_, bare, _ := strings.Cut(full, " ") // without its "Bearer"
-			secrets = append(secrets, full, bare)
+			for _, secret := range []string{full, bare} {
+				if c.Session == "" {
+					secrets = append(secrets, secret)
+				} else { // what is written around the chat's id may be a key
+					secrets = append(secrets, strings.Split(secret, c.Session)...)
+				}
+			}
 		}
 	}
 	// Anything shorter is no secret, and a text without it makes no sense. The
