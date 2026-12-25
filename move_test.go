@@ -74,6 +74,13 @@ func TestWhatRefusesAnAPI(t *testing.T) {
 		"the images":         {log.Error{Kind: "refused", Status: 400, Message: "This model does not support image input"}, false},
 		"a page to read":     {log.Error{Kind: "refused", Status: 400, Message: "Bad. See https://oven.example/docs/api/messages"}, false},
 		"the chat":           {log.Error{Kind: "refused", Status: 400, Message: "messages.1: the user speaks twice"}, false},
+		"too long, upstream": {log.Error{Kind: "refused", Status: 400, Message: "Error in chat completions: this model's maximum context length is 8192 tokens, use fewer"}, false},
+		"too many tokens":    {log.Error{Kind: "refused", Status: 400, Message: "Invalid chat completion request: too many tokens in the prompt"}, false},
+		"upstream lacks it":  {log.Error{Kind: "refused", Status: 400, Message: "tool_stream is not supported in /v1/chat/completions"}, false},
+		"a place in it":      {log.Error{Kind: "refused", Status: 400, Param: "input[3].type", Message: "Not supported in the Responses API"}, false},
+		"it lists them":      {log.Error{Kind: "refused", Status: 400, Message: "Supported endpoints: /v1/chat/completions"}, true},
+		"it asks back":       {log.Error{Kind: "refused", Status: 400, Message: "Did you mean /v1/messages?"}, true},
+		"where it asked":     {log.Error{Kind: "refused", Status: 400, Message: "POST /v1/chat/completions: input.3 has no output"}, false},
 		"what we don't know": {log.Error{Kind: "refused", Status: 400, Message: "Bad request"}, false},
 	} {
 		if got := a.refusesAPI(&c.failure); got != c.want {
@@ -101,6 +108,12 @@ func TestWhatRefusesChatCompletions(t *testing.T) {
 		"The model loaf does not support image input":                    false,
 		"The last message of a chat completion must be from the user.":   false,
 		"This model's maximum context length is 8000 tokens, you see it": false,
+		"body/messages/0/content must be string":                         false,
+		"/messages/3/tool_call_id: no call has this id":                  false,
+		"/messages must only have known roles":                           false,
+		"Use the Messages API.":                                          true,
+		"Only served at /v1/messages.":                                   true,
+		"This is only for /v1/responses, not for /v1/chat/completions":   true,
 	} {
 		if got := a.refusesAPI(&log.Error{Kind: "refused", Status: 400, Message: message}); got != want {
 			t.Errorf("%q: got %v", message, got)

@@ -70,7 +70,7 @@ func (h *Harness) unanswered(c Connection, a *attempt, failure *log.Error) *log.
 	said, note := *failure, fmt.Sprintf("the API %s is chosen for it", a.options.API)
 	if a.nowhere {
 		said = *a.first
-		note = fmt.Sprintf("it was asked over %s, and the API can be chosen for the model or the connection", joined(", ", names(a.refusedBy)...))
+		note = fmt.Sprintf("it was asked over %s, and the API can be chosen for the model or the connection", joined(", ", texts(a.refusedBy)...))
 	} else if chosen := cmp.Or(c.Models[a.options.Model].API, c.API); chosen == "" {
 		return failure
 	}
@@ -78,7 +78,7 @@ func (h *Harness) unanswered(c Connection, a *attempt, failure *log.Error) *log.
 	return &said
 }
 
-func names(apis []API) []string {
+func texts(apis []API) []string {
 	all := make([]string, len(apis))
 	for i, a := range apis {
 		all[i] = string(a)
@@ -86,20 +86,42 @@ func names(apis []API) []string {
 	return all
 }
 
+// names is how a server names an API: by its path or its name. "messages" is a field
+// of two of them too, and /messages/0 a place in it. One "chat completion" is only
+// what was asked for.
+var names = map[API]string{
+	APIResponses: `((/?v\d+)?/responses\b|\bresponses (api|endpoint))`,
+	APIMessages:  `(/?v\d+/messages($|[^/\w])|\bmessages (api|endpoint))`,
+	APIChat:      `((/?v\d+)?/chat/completions\b|\bchat[ _-]?completions\b)`,
+}
+
 var (
-	link = regexp.MustCompile(`https?://\S+`)
-	// named is how a server names an API: by its path or its name.
-	named = map[API]*regexp.Regexp{
-		APIResponses: regexp.MustCompile(`/responses\b|\bresponses (api|endpoint)`),
-		APIMessages:  regexp.MustCompile(`/messages\b|\bmessages (api|endpoint)`),
-		APIChat:      regexp.MustCompile(`/chat/completions\b|\bchat[ _-]?completions?\b`),
-	}
+	link  = regexp.MustCompile(`https?://\S+`)
+	named = each(func(name string) string { return name })
+	// sends is how a server sends us to an API. A gateway may also just tell where it
+	// has asked itself.
+	sends = each(func(name string) string {
+		return `\b(use|using|try|only|needs?|requires?|served|switch|call|called|mean|support\w*|available|allowed|enabled)` +
+			`[^\w.;]+(\w+[^\w.;]+){0,5}` + name + `|` + name + `\W+instead\b`
+	})
+	denied      = regexp.MustCompile(`(\bnot|n't)( \w+)? (supported|support|available|allowed|enabled)`)
 	unsupported = regexp.MustCompile(`support|available|allowed|enabled`)
+	// tooLong is about the size, which would be the same over another API.
+	tooLong = regexp.MustCompile(`too (long|large|big|many)|context.?(length|window|size|limit)|maximum (prompt|input|number|length)|exceed`)
 	// noModel is how servers that answer 400 say that they don't have a model. What
 	// isn't supported "on this model" is something else.
 	noModel = regexp.MustCompile(`(unknown|invalid|no such|unsupported|unrecognized|not a valid) model\b|` +
 		`\bmodel\W+(\w+\W+)?((is|was) )?(not found|not supported|not available|unavailable|unsupported|does not exist|doesn't exist|unknown|not a valid|not enabled)`)
 )
+
+// each makes a pattern for each API of what it is named by.
+func each(pattern func(name string) string) map[API]*regexp.Regexp {
+	all := map[API]*regexp.Regexp{}
+	for api, name := range names {
+		all[api] = regexp.MustCompile(pattern(name))
+	}
+	return all
+}
 
 // refusesAPI says whether a failure means that the server hasn't this API, or not
 // for this model. A field that it doesn't take is no such reason, unless it sends
@@ -115,15 +137,20 @@ func (a *attempt) refusesAPI(failure *log.Error) bool {
 		return false
 	}
 	words := a.words(failure.Message)
-	for api, name := range named {
-		if string(api) != a.options.API && name.MatchString(words) {
+	if failure.Status != http.StatusNotFound && tooLong.MatchString(words) {
+		return false
+	}
+	hints := denied.ReplaceAllString(words, " ")
+	for api, to := range sends {
+		if string(api) != a.options.API && to.MatchString(hints) {
 			return true
 		}
 	}
-	if a.namesAField(failure) {
+	missing = missing || failure.Status == http.StatusMethodNotAllowed || failure.Param == "model"
+	if a.namesAField(failure) || !missing && failure.Param != "" {
 		return false
 	}
-	return missing || failure.Status == http.StatusMethodNotAllowed || failure.Param == "model" || noModel.MatchString(words) ||
+	return missing || noModel.MatchString(words) ||
 		named[API(a.options.API)].MatchString(words) && unsupported.MatchString(words)
 }
 
