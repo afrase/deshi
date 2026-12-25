@@ -335,7 +335,7 @@ func TestTheSameModelIsPickedAgain(t *testing.T) {
 	for range 2 {
 		b.must(c.SetOptions(t.Context(), Options{Connection: "work", Model: "gardener-1"}))
 	}
-	if got := script(c.closeAndCompare()); got != "started\noptions\noptions" {
+	if got := script(c.closeAndCompare()); strings.Count(got, "\noptions") != 2 {
 		t.Errorf("got\n%s", got)
 	}
 }

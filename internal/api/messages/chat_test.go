@@ -185,20 +185,20 @@ func connectTo(t *testing.T, answer string) *Adapter {
 // another answer than no.
 func TestModelsOfFewWords(t *testing.T) {
 	for capabilities, want := range map[string]string{
-		``:                             `null null`,
-		`null`:                         `null null`,
-		`{}`:                           `null null`,
-		`["thinking","effort"]`:        `null null`,
-		`{"thinking":true,"effort":1}`: `null null`,
-		`{"thinking":{"types":["adaptive"]},"effort":null}`:                                            `null null`,
-		`{"thinking":{"supported":true},"effort":{"supported":true}}`:                                  `null null`,
-		`{"thinking":{"supported":false},"effort":{"supported":false}}`:                                `false []`,
-		`{"thinking":{"types":{"adaptive":{}}},"effort":{"low":{}}}`:                                   `null null`,
-		`{"thinking":{"types":{"adaptive":{"supported":false}}},"effort":{}}`:                          `false null`,
-		`{"thinking":{"supported":true,"types":{"adaptive":{"supported":true}}}}`:                      `true null`,
-		`{"effort":{"supported":true,"low":{"supported":false},"max":{"supported":null}}}`:             `null []`,
-		`{"effort":{"supported":true,"ultra":{"supported":true},"low":{"supported":true},"max":null}}`: `null ["low","ultra"]`,
-		`{"effort":["low"],"thinking":{"types":{"adaptive":{"supported":true}}}}`:                      `true null`,
+		``:                             `null|null`,
+		`null`:                         `null|null`,
+		`{}`:                           `null|null`,
+		`["thinking","effort"]`:        `null|null`,
+		`{"thinking":true,"effort":1}`: `null|null`,
+		`{"thinking":{"types":["adaptive"]},"effort":null}`:                                            `null|null`,
+		`{"thinking":{"supported":true},"effort":{"supported":true}}`:                                  `null|null`,
+		`{"thinking":{"supported":false},"effort":{"supported":false}}`:                                `false|[]`,
+		`{"thinking":{"types":{"adaptive":{}}},"effort":{"low":{}}}`:                                   `null|null`,
+		`{"thinking":{"types":{"adaptive":{"supported":false}}},"effort":{}}`:                          `false|null`,
+		`{"thinking":{"supported":true,"types":{"adaptive":{"supported":true}}}}`:                      `true|null`,
+		`{"effort":{"supported":true,"low":{"supported":false},"max":{"supported":null}}}`:             `null|[]`,
+		`{"effort":{"supported":true,"ultra":{"supported":true},"low":{"supported":true},"max":null}}`: `null|["low","ultra"]`,
+		`{"effort":["low"],"thinking":{"types":{"adaptive":{"supported":true}}}}`:                      `true|null`,
 	} {
 		if capabilities != "" {
 			capabilities = `,"capabilities":` + capabilities
@@ -209,7 +209,7 @@ func TestModelsOfFewWords(t *testing.T) {
 		}
 		adaptive, _ := json.Marshal(models[0].Adaptive)
 		efforts, _ := json.Marshal(models[0].Efforts)
-		if got := string(adaptive) + " " + string(efforts); got != want {
+		if got := string(adaptive) + "|" + string(efforts); got != want {
 			t.Errorf("%s\ngot  %s\nwant %s", capabilities, got, want)
 		}
 	}
