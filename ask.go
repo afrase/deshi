@@ -131,10 +131,10 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 		}
 		wait, again := tries.Next(err, q.s.h.clock.slept(began))
 		if !again {
-			if mayBeAField(failure) && q.simpler(q.records, q.half, failure, 0) {
+			if !q.nowhere && mayBeAField(failure) && q.simpler(q.records, q.half, failure, 0) {
 				continue
 			}
-			return log.Reply{}, errorOf(failure)
+			return log.Reply{}, errorOf(q.s.h.unanswered(q.conn, &q.attempt, failure))
 		}
 		if err := q.s.h.clock.wait(ctx, wait); err != nil {
 			return log.Reply{}, err
@@ -145,7 +145,8 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 // remedy is that of a turn, but it halves the chat only once and never makes
 // it anew.
 func (q *inquiry) remedy(failure *log.Error, tokens int64) bool {
-	if q.leaveOut(q.records, q.half, failure, 0, tokens) {
+	if q.s.h.move(q.conn, &q.attempt, failure) ||
+		q.leaveOut(q.records, q.half, failure, 0, tokens) {
 		return true
 	}
 	if !refused(failure) || q.half != nil {

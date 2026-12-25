@@ -1,0 +1,338 @@
+package deshi
+
+import (
+	"errors"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/afrase/deshi/fake"
+	"github.com/afrase/deshi/internal/log"
+)
+
+// asked says over which API each request for a reply came: R for Responses, M for
+// Messages.
+func (b *bakery) asked() string {
+	var all []string
+	for _, r := range b.posts() {
+		all = append(all, map[string]string{"messages": "M", "responses": "R"}[path.Base(r.Path)])
+	}
+	return strings.Join(all, "")
+}
+
+// elsewhere is a server's silent model that takes only one of the APIs, on a
+// connection for which the user has chosen none.
+func (b *bakery) elsewhere(only string, refuses fake.Step) {
+	b.t.Helper()
+	b.over("")
+	b.silent(fake.Model{Adaptive: true, Efforts: []string{"high"}, APIs: []string{only}, Elsewhere: refuses})
+}
+
+// movesOf gives what the events say of moves to another API.
+func movesOf(events []Event) (all []OptionsChanged) {
+	for _, e := range events {
+		if o, ok := e.Body.(OptionsChanged); ok && o.Moved != "" {
+			all = append(all, o)
+		}
+	}
+	return all
+}
+
+// What a server says that doesn't have an API or a model over it, and what is
+// about something else.
+func TestWhatRefusesAnAPI(t *testing.T) {
+	a := attempt{options: log.Options{API: "responses", Model: "mill/unknown model-image", Effort: "high"}}
+	for name, c := range map[string]struct {
+		failure log.Error
+		want    bool
+	}{
+		"404":                    {log.Error{Kind: "not found", Status: 404, Message: "https://oven.example/v1/responses: Not Found"}, true},
+		"405":                    {log.Error{Kind: "refused", Status: 405, Message: "Method Not Allowed"}, true},
+		"400 of the model":       {log.Error{Kind: "refused", Status: 400, Param: "model", Message: "no"}, true},
+		"a code":                 {log.Error{Kind: "not found", Status: 400, Code: "model_not_found", Message: "no"}, true},
+		"in the words of a list": {log.Error{Kind: "refused", Status: 400, Message: "Unknown model: mill/unknown model-image"}, true},
+		"not supported":          {log.Error{Kind: "refused", Status: 400, Message: "The model mill/unknown model-image is not supported"}, true},
+		"it does not exist":      {log.Error{Kind: "refused", Status: 400, Message: "The model `mill/unknown model-image` does not exist"}, true},
+		"it names another":       {log.Error{Kind: "refused", Status: 400, Message: "Reasoning effort needs /v1/chat/completions here"}, true},
+		"it names this one":      {log.Error{Kind: "refused", Status: 400, Message: "This model isn't available in the Responses API"}, true},
+		"an error in a 200":      {log.Error{Kind: "not found", Status: 200, Code: "model_not_found", Message: "no"}, true},
+
+		"no server":          {log.Error{Kind: "not found", Message: "is not the address of a server"}, false},
+		"another place":      {log.Error{Kind: "not found", Status: 307, Message: "It is at https://mill.example/v1/messages"}, false},
+		"the key":            {log.Error{Kind: "key refused", Status: 401, Message: "Unknown model"}, false},
+		"not allowed":        {log.Error{Kind: "refused", Status: 403, Message: "The model is not available"}, false},
+		"overloaded":         {log.Error{Kind: "overloaded", Status: 503, Message: "The model is not available"}, false},
+		"broken":             {log.Error{Kind: "server error", Status: 500, Message: "/v1/messages"}, false},
+		"too long":           {log.Error{Kind: "too big", Status: 400, Message: "too long for this model"}, false},
+		"a field":            {log.Error{Kind: "refused", Status: 400, Param: "include", Message: "Unknown parameter: 'include'."}, false},
+		"the effort":         {log.Error{Kind: "refused", Status: 400, Message: "reasoning.effort is not supported on this model"}, false},
+		"the images":         {log.Error{Kind: "refused", Status: 400, Message: "This model does not support image input"}, false},
+		"a page to read":     {log.Error{Kind: "refused", Status: 400, Message: "Bad. See https://oven.example/docs/api/messages"}, false},
+		"the chat":           {log.Error{Kind: "refused", Status: 400, Message: "messages.1: the user speaks twice"}, false},
+		"what we don't know": {log.Error{Kind: "refused", Status: 400, Message: "Bad request"}, false},
+	} {
+		if got := a.refusesAPI(&c.failure); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+		begun := a
+		begun.begun = true
+		if begun.refusesAPI(&c.failure) {
+			t.Errorf("%s: also after the reply had begun", name)
+		}
+	}
+}
+
+// Nothing is sent to find out over which API a model is served but the user's
+// own message. It goes out once more over the next, and that is remembered.
+func TestAModelOverAnotherAPI(t *testing.T) {
+	odd := fake.HTTPError{Status: 400, Body: `{"error":{"message":"This model is only served over /v1/messages"}}`}
+	for name, c := range map[string]struct {
+		only    string
+		refuses fake.Step
+		want    string
+		said    string
+	}{
+		"the first one":    {"responses", nil, "RR", ""},
+		"a 404":            {"messages", nil, "RMM", "does not exist"},
+		"no such address":  {"messages", fake.HTTPError{Status: 404, Body: "404 page not found"}, "RMM", "404 page not found"},
+		"in its own words": {"messages", odd, "RMM", "only served over"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, fake.Reply{fake.Thinking("Hm"), fake.Command{Command: "echo rye"}}, fake.Reply{fake.Text("Rye.")}, fake.Reply{fake.Text("Yes.")}, fake.Reply{fake.Text("Yes.")})
+			b.elsewhere(c.only, c.refuses)
+			if m := b.loaf(); m.API != APIResponses || m.APIFrom != FromNobody {
+				t.Errorf("before all it is %+v", m)
+			}
+			chat := b.createSilent("high")
+			chat.say("Bake")
+			if end := chat.ends(1); end.How != "done" {
+				t.Fatalf("it ended as %+v, %v", end, end.Error)
+			}
+			if got := b.asked(); got != c.want {
+				t.Errorf("it was asked over %s", got)
+			}
+			// The chat and any other one know it from now on.
+			chat.asks("Again")
+			b.createSilent("high").asks("Bake")
+			if got := b.asked(); got != c.want+strings.Repeat(c.want[len(c.want)-1:], 2) {
+				t.Errorf("then it was asked over %s", got)
+			}
+			if m := b.loaf(); m.API != API(c.only) || c.said != "" && m.APIFrom != FromRefusal {
+				t.Errorf("then it is %+v", m)
+			}
+			moves := movesOf(chat.closeAndCompare())
+			switch {
+			case c.said == "":
+				if len(moves) != 0 {
+					t.Errorf("it moved: %+v", moves)
+				}
+			case len(moves) != 1 || moves[0].API != APIMessages || !strings.HasPrefix(moves[0].Moved, "responses: ") || !strings.Contains(moves[0].Moved, c.said):
+				t.Errorf("the chat says of it %+v", moves)
+			}
+		})
+	}
+}
+
+// If the server's list says over which API it is, nothing is refused at all.
+func TestAListNamesTheAPI(t *testing.T) {
+	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")})
+	b.over("")
+	b.server.SetModels(fake.Model{ID: "baker-1", APIs: []string{"messages"}, Efforts: []string{"high"}})
+	_, err := b.Refresh(t.Context(), "work")
+	b.must(err)
+	b.create().asks("Bake")
+	if got := b.asked(); got != "M" {
+		t.Errorf("it was asked over %s", got)
+	}
+}
+
+// If no API is left the first refusal says the most, and nothing is learned.
+func TestNoAPITakesTheModel(t *testing.T) {
+	no := func(words string) fake.Step { return fake.HTTPError{Status: 404, Body: words} }
+	b := newBakery(t, nil, no("rye is out"), no("nothing here"), no("rye is out"), no("nothing here"))
+	b.over("")
+	b.silent(all)
+	c := b.createSilent("max")
+	want := func(err *Error) {
+		t.Helper()
+		if err == nil || err.Kind != KindNotFound || !strings.Contains(err.Message, "rye is out") || strings.Contains(err.Message, "nothing here") ||
+			!strings.Contains(err.Message, "asked over responses, messages, and the API can be chosen") {
+			t.Errorf("it ended with %v", err)
+		}
+	}
+	c.say("Bake")
+	want(c.ends(1).Error)
+	_, err := c.Ask(t.Context(), question)
+	failed, _ := errors.AsType[*Error](err)
+	want(failed)
+	if got := b.asked(); got != "RMRM" {
+		t.Errorf("it was asked over %s", got)
+	}
+	if m := b.loaf(); m.API != APIResponses || m.APIFrom != FromNobody {
+		t.Errorf("then it is %+v", m)
+	}
+	if o := c.Options(); o.Effort != "max" {
+		t.Errorf("picked is %+v", o)
+	}
+	if moves := movesOf(c.closeAndCompare()); moves != nil {
+		t.Errorf("it moved: %+v", moves)
+	}
+}
+
+// What the user has chosen stays, also if the server doesn't take it.
+func TestTheUsersAPIStays(t *testing.T) {
+	for name, choose := range map[string]func(*Connection){
+		"for the connection": func(c *Connection) { c.API = APIResponses },
+		"for the model":      func(c *Connection) { c.API, c.Models = APIMessages, map[string]Said{"loaf": {API: APIResponses}} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil)
+			b.elsewhere("messages", nil)
+			b.edit(choose)
+			c := b.createSilent("")
+			c.say("Bake")
+			if end := c.ends(1); end.Error == nil || !strings.Contains(end.Error.Message, "the API responses is chosen for it") {
+				t.Errorf("it ended as %+v, %v", end, end.Error)
+			}
+			if got := b.asked(); strings.Contains(got, "M") {
+				t.Errorf("it was asked over %s", got)
+			}
+		})
+	}
+}
+
+// Other failures are no reason to move, nor is any that comes when the model has
+// begun to answer.
+func TestWhatKeepsTheAPI(t *testing.T) {
+	status := func(code int, body string) fake.Step { return fake.HTTPError{Status: code, Body: body} }
+	for name, steps := range map[string][]fake.Step{
+		"the key":     slices.Repeat([]fake.Step{status(401, "no")}, 2), // in both headers
+		"money":       {status(402, "pay")},
+		"not allowed": {status(403, "This model is not available")},
+		"too long":    slices.Repeat([]fake.Step{status(413, "too long")}, 4),
+		"overloaded":  slices.Repeat([]fake.Step{overloaded}, 8),
+		"it has begun": slices.Repeat([]fake.Step{fake.Reply{
+			fake.Text("Half"), fake.StreamError{Type: "model_not_found", Message: "The model does not exist"},
+		}}, 3),
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, steps...)
+			b.over("")
+			b.silent(all)
+			c := b.createSilent("")
+			c.say("Bake")
+			if end := c.ends(1); end.How != "failed" {
+				t.Errorf("it ended as %+v", end)
+			}
+			if got := b.asked(); strings.Contains(got, "M") {
+				t.Errorf("it was asked over %s", got)
+			}
+		})
+	}
+}
+
+// A chat whose model isn't served over its API any more goes on over another,
+// also with a summary or a question. The reasoning stays behind, all else comes.
+func TestAChatMoves(t *testing.T) {
+	yes := fake.Reply{fake.Thinking("So"), fake.Text("Yes.")}
+	for name, c := range map[string]struct {
+		do   func(*chat)
+		want string // the APIs after the move
+		kept bool
+	}{
+		"in a turn":        {func(c *chat) { c.asks("And now?") }, "RM", true},
+		"in a summary":     {func(c *chat) { c.compact("", false); c.ends(2) }, "RM", true},
+		"with a question":  {func(c *chat) { _, err := c.Ask(c.b.t.Context(), question); c.b.must(err) }, "RM", false},
+		"and a fork of it": {func(c *chat) { c.fork(0, "").asks("And now?") }, "RM", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, fake.Reply{fake.Thinking("Hm"), fake.Text("Look"), fake.Command{Command: "echo rye"}}, yes, yes)
+			b.elsewhere("responses", nil)
+			chat := b.createSilent("high")
+			chat.asks("Bake")
+			b.server.SetModels(fake.Model{ID: "loaf", Silent: true, Adaptive: true, Efforts: []string{"high"}, APIs: []string{"messages"}})
+			c.do(chat)
+			if got := b.asked(); got != "RR"+c.want {
+				t.Fatalf("it was asked over %s", got)
+			}
+			body := string(b.last().Body)
+			if strings.Contains(body, "encrypted_content") || !strings.Contains(body, `"text":"Look"`) || !strings.Contains(body, `echo rye`) {
+				t.Errorf("over the other API it got %s", body)
+			}
+			if m := b.loaf(); (m.API == APIMessages) != c.kept {
+				t.Errorf("then it is %+v", m)
+			}
+			chat.closeAndCompare()
+		})
+	}
+}
+
+// What a model has taken over one API proves nothing of the next.
+func TestAMoveProvesNothing(t *testing.T) {
+	b := newBakery(t, nil, fake.Reply{fake.Thinking("Hm"), fake.Command{Command: "echo rye"}}, fake.Reply{fake.Text("Yes.")}, fake.Reply{fake.Text("Yes.")})
+	b.elsewhere("responses", nil)
+	c := b.createSilent("high")
+	c.asks("Bake")
+	b.server.SetModels(fake.Model{ID: "loaf", Silent: true, APIs: []string{"messages"}})
+	c.say("And now?")
+	if end := c.ends(2); end.How != "done" {
+		t.Errorf("it ended as %+v, %v", end, end.Error)
+	}
+	if got := b.asked() + " " + b.fields(); got != "RRRMMM E|E|E|TE|E|-" {
+		t.Errorf("the requests were %s", got)
+	}
+	c.closeAndCompare()
+}
+
+// A move is in the log only once the model has answered. Until then Stop and a
+// crash leave the chat as it was.
+func TestStopAndACrashInAMove(t *testing.T) {
+	b := newBakery(t, nil, fake.Reply{fake.Thinking("Hm"), fake.Silence(nil)}, fake.Reply{fake.Text("Yes.")}, fake.Reply{fake.Text("Yes.")})
+	b.elsewhere("messages", nil)
+	c := b.createSilent("high")
+	c.say("Bake")
+	c.wait("thinking", func(events []Event) bool { return count[Thinking](events, nil) > 0 })
+	c.stops()
+	if m := b.loaf(); m.API != APIResponses {
+		t.Errorf("after Stop it is %+v", m)
+	}
+	c.asks("Bake")
+	if got := b.asked(); got != "RMRM" {
+		t.Errorf("it was asked over %s", got)
+	}
+	records := readLog(t, c.dir)
+	at := slices.IndexFunc(records, func(r log.Record) bool { o, ok := r.Body.(log.Options); return ok && o.Moved != "" })
+	if at < 0 {
+		t.Fatal("the move is not in the log")
+	}
+	// The crash came before the record of the move, but the list had it already.
+	c = c.cutAt(at)
+	c.asks("Go on")
+	if got := b.asked(); got != "RMRMM" {
+		t.Errorf("after the crash it was asked over %s", got)
+	}
+	c.closeAndCompare()
+}
+
+// A server without a list has another root than most: the way to it is found
+// first, and the API then.
+func TestAServerWithAnotherRootAndOneAPI(t *testing.T) {
+	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")}, fake.Reply{fake.Text("Yes.")})
+	b.over("")
+	b.server.SetModels()
+	b.server.SetRoot("")
+	b.server.SetAPIs("messages")
+	b.edit(func(c *Connection) { c.BaseURL += "/bread" })
+	b.must(b.SetKey("work", []byte(secret)))
+	c := b.create()
+	c.asks("Bake")
+	n := len(b.posts())
+	c.asks("Again")
+	if got := len(b.posts()); got != n+1 || b.last().Path != "/bread/messages" {
+		t.Errorf("then %d requests were sent, the last to %s", got-n, b.last().Path)
+	}
+	if n > 4 {
+		t.Errorf("%d requests were sent for the first message", n)
+	}
+}

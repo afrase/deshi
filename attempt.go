@@ -32,6 +32,10 @@ type attempt struct {
 	tried  bool        // the guess was wrong
 
 	found connect.Found // what the server has named so far
+
+	refusedBy []API      // the APIs over which the server doesn't take the model
+	first     *log.Error // what it said over the first of them
+	nowhere   bool       // there is no other left
 }
 
 func newAttempt(o log.Options) attempt {
@@ -41,7 +45,7 @@ func newAttempt(o log.Options) attempt {
 
 // untold is without what was news when the options were written.
 func untold(o log.Options) log.Options {
-	o.Refused, o.Named = "", nil
+	o.Refused, o.Named, o.Moved = "", nil, ""
 	return o
 }
 
@@ -117,7 +121,7 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 	}
 	// A server that speaks of thinking when none is asked for may have meant
 	// the effort all along.
-	a.doubt = !a.options.Adaptive && (a.before != nil && a.before.Adaptive || a.says(failure, "thinking", "adaptive"))
+	a.doubt = !a.options.Adaptive && (a.before != nil && a.before.Adaptive || a.says(failure, thinkingWords...))
 	if namesEffort {
 		a.noted(failure)
 	}
@@ -140,16 +144,23 @@ func (a *attempt) unproven(p view.Proof) (thinking, effort bool) {
 	return thinking, a.options.Effort != "" && a.options.Efforts == nil && !p.Effort
 }
 
+// The words by which a failure speaks of the model's thinking or of the effort.
+var (
+	thinkingWords = []string{"thinking", "adaptive", "'reasoning' item", "reasoning item", "type 'reasoning'"}
+	effortWords   = []string{"effort", "output_config", "'reasoning'"}
+)
+
 // named says which of those a failure speaks of.
 func (a *attempt) named(p view.Proof, failure *log.Error) (thinking, effort bool) {
 	thinking, _ = a.unproven(p)
 	effort = !a.begun && a.options.Effort != "" && !p.Effort
-	return thinking && a.says(failure, "thinking", "adaptive"), effort && a.says(failure, "effort", "output_config", "'reasoning'")
+	return thinking && a.says(failure, thinkingWords...), effort && a.says(failure, effortWords...)
 }
 
 // proven is view.Proven for the chat as it was sent. half is what was taken out
 // of it, or nil. A halved chat has no thinking left in it.
 func (a *attempt) proven(records []log.Record, half *log.Shrink) view.Proof {
+	records = with(records, a.moved()...)
 	if half != nil {
 		records = with(records, *half)
 	}
@@ -177,7 +188,7 @@ func (a *attempt) changed() bool { return !reflect.DeepEqual(a.options, a.logged
 func (a *attempt) shown() log.Options {
 	o := a.options
 	if a.doubt {
-		o.Adaptive = a.logged.Adaptive
+		o.Adaptive = a.start.Adaptive
 	}
 	return o
 }
@@ -188,12 +199,16 @@ var thinkingLevel = regexp.MustCompile(`thinking[ _-]?level`)
 // says is whether a failure speaks of one of these. The model's name may have
 // such a word in it, with or without what stands before its last slash.
 func (a *attempt) says(failure *log.Error, words ...string) bool {
-	model := strings.ToLower(a.options.Model)
-	said := strings.NewReplacer(model, " ", path.Base(model), " ").Replace(strings.ToLower(failure.Param + " " + failure.Message))
+	said := a.withoutModel(strings.ToLower(failure.Param + " " + failure.Message))
 	if a.options.Effort != "" { // else a level can only come from the field for thinking
 		said = thinkingLevel.ReplaceAllString(said, "effort")
 	}
 	return slices.ContainsFunc(words, func(word string) bool { return strings.Contains(said, word) })
+}
+
+func (a *attempt) withoutModel(words string) string {
+	model := strings.ToLower(a.options.Model)
+	return strings.NewReplacer(model, " ", path.Base(model), " ").Replace(words)
 }
 
 // halve is view.Halve for the chat as it was refused. The size and something

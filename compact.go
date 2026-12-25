@@ -130,12 +130,13 @@ func lastCompact(records []log.Record) (log.Compact, bool) {
 }
 
 // remedy gives what may help after the server refused a request for what is in
-// it, or nil. First it leaves out new pictures, and fields that nobody said the
-// model takes, also from a request that is a trial already. Before anything is
-// lost it then tries half of the images and outputs, or none of the old images
-// if the server names those. If it is clear that the size was the reason, the
-// chat is then made shorter without the model. If not, as with a 400 that may be
-// about money, the chat stays as it is and the user decides.
+// it, or nil. If it doesn't take the model over this API, the next one is tried.
+// Then new pictures are left out, and fields that nobody said the model takes,
+// also from a request that is a trial already. Before anything is lost it then
+// tries half of the images and outputs, or none of the old images if the server
+// names those. If it is clear that the size was the reason, the chat is then made
+// shorter without the model. If not, as with a 400 that may be about money, the
+// chat stays as it is and the user decides.
 //
 // It sets the kind of the failure if more is known than the server said.
 func (s *Session) remedy(failure *log.Error) func() {
@@ -144,7 +145,8 @@ func (s *Session) remedy(failure *log.Error) func() {
 	if t.unsure { // the pictures may come back
 		size = t.unseen.Before
 	}
-	if t.leaveOut(s.records, t.trial, failure, size, t.tokens) {
+	if s.h.move(t.conn, &t.attempt, failure) ||
+		t.leaveOut(s.records, t.trial, failure, size, t.tokens) {
 		return s.send
 	}
 	if !refused(failure) {
@@ -220,6 +222,9 @@ func (s *Session) keepTrial() error {
 	if changed {
 		// Before the record, as who reads that may ask at once what the model
 		// takes now.
+		if len(was.refusedBy) > 0 {
+			s.h.keepMove(t.conn, was)
+		}
 		if !halved { // else that may be why the server took it
 			s.h.learn(t.conn, was)
 		}

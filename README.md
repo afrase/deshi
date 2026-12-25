@@ -2,7 +2,7 @@
 
 A small coding agent, as a Go library and a command. 弟子 (deshi) is Japanese for apprentice.
 
-**Early work.** It can run a prompt from the terminal and as a library, with Anthropic's Messages API. What isn't there yet: a chat in the terminal, with going back and forking there, and the other two APIs. The file format and the Go API may still change.
+**Early work.** It can run a prompt from the terminal and as a library, with OpenAI's Responses API and Anthropic's Messages API. What isn't there yet: a chat in the terminal, with going back and forking there, and OpenAI's Chat Completions. The file format and the Go API may still change.
 
 What it is meant to be:
 
@@ -48,6 +48,8 @@ Requests for a chat carry its id as `X-Session-Id`, by which gateways group what
 A header with `${DESHI_SESSION}` is left out where no chat is involved, as when the server is asked for its models.
 
 A server is asked for its models as clients of OpenAI's APIs do it, and as those of Anthropic's do if the first answer has gaps. If the size of a window or the levels of effort are still missing, it is also asked for `/v1/model/info` and `/model_group/info`, with the same key. LiteLLM's proxy has them there. A server that has none of these does no harm. Without a window a chat is only made shorter once the server has refused it. The connection's `limits` in `connections.json` come before all that a server says: `"limits": {"MODEL": {"window": 200000, "output": 32000}}`.
+
+**Which API a model is asked over** is found without a request of its own. If you or the server's list say nothing of it, your message goes out over Responses. If the server refuses the API at once, the same message goes out over Messages, and what answered is remembered for the model. No other failure changes the API. A server may answer over an API and lose something on the way, such as the model's reasoning, and deshi gets no sign of that. Choose the API yourself then, for one model in `connections.json`, `"models": {"MODEL": {"api": "messages"}}`, or for all of a connection with `deshi connect add ... --api messages`.
 
 **Which efforts a model takes** is known from three places only: the server's list, a refusal that names them, and what you wrote under `models` in `connections.json`: `"models": {"MODEL": {"efforts": ["low", "high"]}}`. deshi has no list of its own. `--effort` takes any word all the same. If the server refuses it the chat goes on without it and says so, and the levels that the server named are remembered. `"no_effort": true` says that a model takes none.
 

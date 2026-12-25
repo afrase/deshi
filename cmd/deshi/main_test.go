@@ -195,6 +195,21 @@ func TestAnEffortIsNotTaken(t *testing.T) {
 	}
 }
 
+func TestTheAPIIsRefused(t *testing.T) {
+	const said = "The model is asked over messages now. The server refused responses: not found (404): "
+	s := newShop(t, fake.Reply{fake.Text("Baked.")}, fake.Reply{fake.Text("Sliced.")})
+	s.server.SetModels(fake.Model{ID: "baker-1"}, fake.Model{ID: "loaf", Silent: true, Adaptive: true, APIs: []string{"messages"}})
+	s.connect()
+	out, errs, code := s.run("-p", "Bake", "--model", "work/loaf")
+	if out != "Baked.\n" || code != 0 || !strings.Contains(errs, "\n"+said) {
+		t.Errorf("got %q, %q, exit %d", out, errs, code)
+	}
+	out, errs, code = s.run("-p", "Slice", "--model", "work/loaf") // another chat knows it
+	if out != "Sliced.\n" || code != 0 || strings.Contains(errs, "refused") {
+		t.Errorf("then got %q, %q, exit %d", out, errs, code)
+	}
+}
+
 func TestWhatStillRunsIsStopped(t *testing.T) {
 	s := newShop(
 		t,

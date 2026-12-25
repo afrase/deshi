@@ -391,7 +391,7 @@ func (s *Session) lost(reply log.Reply, err error) {
 	} else {
 		wait, again = t.tries.Next(err, s.h.clock.slept(t.began))
 		// The tries are used up, so a smaller request gets only one.
-		if !again && mayBeAField(failure) && t.simpler(s.records, t.trial, failure, t.bytes) {
+		if !again && !t.nowhere && mayBeAField(failure) && t.simpler(s.records, t.trial, failure, t.bytes) {
 			easier, again = s.send, true
 		}
 	}
@@ -404,7 +404,7 @@ func (s *Session) lost(reply log.Reply, err error) {
 	}
 	switch {
 	case !again:
-		s.halt(log.EndFailed, failure)
+		s.halt(log.EndFailed, s.h.unanswered(t.conn, &t.attempt, failure))
 	case easier != nil:
 		easier()
 	default:

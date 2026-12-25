@@ -84,6 +84,7 @@ type Options struct {
 	Refused    string   `json:"refused,omitempty"`  // the effort that the server didn't take, so that Effort is "" now
 	Named      []string `json:"named,omitempty"`    // those it named then
 	Without    []string `json:"without,omitempty"`  // fields that it doesn't take
+	Moved      string   `json:"moved,omitempty"`    // over which API before, and how the server refused the model there
 }
 
 // Turn begins a turn.

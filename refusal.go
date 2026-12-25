@@ -98,6 +98,13 @@ func (h *Harness) learn(c Connection, a attempt) {
 	}
 }
 
+// keepMove keeps over which API a server took a model at last.
+func (h *Harness) keepMove(c Connection, a attempt) {
+	if err := h.connections.Moved(c, a.options.Model, a.refusedBy, API(a.options.API)); err != nil {
+		h.config.Log.Warn("the API of a model could not be kept", "connection", c.Name, "error", err)
+	}
+}
+
 func (h *Harness) keep(c Connection, model string, over API, f connect.Found) {
 	if err := h.connections.Learn(c, model, over, f); err != nil {
 		h.config.Log.Warn("what a server said of a model could not be kept", "connection", c.Name, "error", err)

@@ -58,6 +58,9 @@ type OptionsChanged struct {
 	// API and not all fit the model.
 	Named []string `json:"named,omitempty"`
 	API   API      `json:"api,omitempty"` // over which the model is asked
+	// Moved is set if deshi has changed the API by itself, since the server didn't
+	// take the model over the one before: that API, and the server's words.
+	Moved string `json:"moved,omitempty"`
 }
 
 // TurnStarted begins a turn. All up to its TurnEnded belongs to it.
