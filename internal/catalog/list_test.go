@@ -1,8 +1,10 @@
 package catalog
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/afrase/deshi/internal/connect"
@@ -169,6 +171,23 @@ func TestWhatMostModelsTake(t *testing.T) {
 	}
 	if got := usual(models()); len(got) != 0 {
 		t.Errorf("of none it is %q", got)
+	}
+}
+
+// A list without an end would take up far more memory than its size.
+func TestAListOfTooManyModels(t *testing.T) {
+	two := func(n int) string { // providers with n models each
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, `,"%d":{}`, i)
+		}
+		return `{"mill": {"models": {` + b.String()[1:] + `}}, "shed": {"models": {` + b.String()[1:] + `}}}`
+	}
+	if got, err := reduce([]byte(two(maxModels / 2))); err != nil || len(got) != 2 {
+		t.Errorf("got %d providers, %v", len(got), err)
+	}
+	if _, err := reduce([]byte(two(maxModels/2 + 1))); err == nil {
+		t.Error("it was taken")
 	}
 }
 

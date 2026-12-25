@@ -1,8 +1,10 @@
 package catalog
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -33,6 +35,7 @@ func (e entry) public() connect.Public {
 // The list comes from outside, so what is taken from it has bounds. Smaller sizes
 // are taken for a mistake, as those that a server says.
 const (
+	maxModels   = 50_000 // of all providers; there were 11,000 in 2026
 	maxID       = 200
 	maxEfforts  = 16
 	leastWindow = 8_000
@@ -59,36 +62,69 @@ type listed struct {
 // reduce takes from the list what is used of it. What has another form is passed
 // over.
 func reduce(data []byte) (map[string]savedProvider, error) {
-	var raws map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raws); err != nil {
-		return nil, err
-	}
-	providers := map[string]savedProvider{}
-	for id, raw := range raws {
+	providers, count := map[string]savedProvider{}, 0
+	err := members(data, func(id string, raw json.RawMessage) error {
 		var p struct {
 			API, NPM string
-			Models   map[string]json.RawMessage
+			Models   json.RawMessage
 		}
 		_ = json.Unmarshal(raw, &p) // what doesn't fit is not said
-		if len(id) > maxID || len(p.API) > maxID {
-			continue
+		if id == "" || len(id) > maxID || len(p.API) > maxID {
+			return nil
 		}
 		saved := savedProvider{URL: p.API, Models: map[string]entry{}}
-		for id, raw := range p.Models {
-			var m listed
-			if err := json.Unmarshal(raw, &m); id == "" || len(id) > maxID || isNoObject(err) {
-				continue
+		_ = members(p.Models, func(id string, raw json.RawMessage) error {
+			if count++; count > maxModels {
+				return errTooMany
 			}
-			saved.Models[id] = m.entry(id, p.NPM)
+			var m listed
+			if err := json.Unmarshal(raw, &m); id != "" && len(id) <= maxID && !isNoObject(err) {
+				saved.Models[id] = m.entry(id, p.NPM)
+			}
+			return nil
+		})
+		if count > maxModels {
+			return errTooMany
 		}
-		if id != "" && len(saved.Models) > 0 {
+		if len(saved.Models) > 0 {
 			providers[id] = saved
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	if len(providers) == 0 {
 		return nil, errors.New("it has no models in it")
 	}
 	return providers, nil
+}
+
+var errTooMany = fmt.Errorf("it has more than %d models in it", maxModels)
+
+// members gives the members of an object one by one, so that a list that is far too
+// long is given up before it takes up memory many times its size.
+func members(data []byte, do func(name string, value json.RawMessage) error) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return errors.New("it is no JSON object")
+	}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		name, _ := t.(string)
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return err
+		}
+		if err := do(name, value); err != nil {
+			return err
+		}
+	}
+	_, err := dec.Token() // else it was cut off
+	return err
 }
 
 // isNoObject says whether the value as a whole had another type, and not a field of it.
