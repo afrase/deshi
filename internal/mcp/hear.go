@@ -119,6 +119,9 @@ type hearer struct {
 	pause time.Duration // that the server has asked for
 }
 
+// lineCost is about what is kept for a line beside its text.
+const lineCost = 64
+
 var errUnheard = errors.New("there is nothing more to hear")
 
 // pass returns nil when the stream breaks, and an error when it is over for good.
@@ -143,7 +146,8 @@ func (h *hearer) pass(body io.Reader) error {
 		value = bytes.TrimPrefix(value, []byte(" "))
 		switch string(field) {
 		case "data":
-			if size += len(value); size > maxMessage {
+			// An empty line takes memory too, and there may be no end of them.
+			if size += len(line) + lineCost; size > maxMessage {
 				return nil
 			}
 			data = append(data, value)

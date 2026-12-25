@@ -86,7 +86,11 @@ func (c *Client) Call(ctx context.Context, tool string, arguments json.RawMessag
 	defer c.afterCall()
 	if err == nil {
 		soon(cancel)
-		return resultOf(result), nil
+		r := resultOf(result)
+		if r.Failed { // the text of a tool that worked is its own, and stays as it is
+			r.Text = c.clean.Replace(r.Text)
+		}
+		return r, nil
 	}
 	defer cancel()
 	wrong := c.server.wrong(d, err)

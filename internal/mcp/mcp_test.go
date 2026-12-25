@@ -251,6 +251,20 @@ func TestResults(t *testing.T) {
 	}
 }
 
+// A tool that fails may name the key it was refused with. What a tool gives that
+// worked is never changed.
+func TestSecretsInAnswers(t *testing.T) {
+	config, v := configOf(t, program, mcptest.Script{})
+	config.Secrets = []string{"oven is"}
+	open(t, config, v)
+	if r := v.call(t, "fail", "{}"); !r.Failed || !strings.HasPrefix(r.Text, "the ") || strings.Contains(r.Text, "oven") {
+		t.Errorf("a failure: %+v", r)
+	}
+	if r := v.call(t, "echo", `{"text": "the oven is hot"}`); r.Text != "the oven is hot" {
+		t.Errorf("a result: %+v", r)
+	}
+}
+
 func TestSignsOfLife(t *testing.T) {
 	for _, w := range []way{program, events} {
 		v := connect(t, w, mcptest.Script{})

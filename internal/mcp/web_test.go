@@ -119,6 +119,26 @@ func TestNewsAfterABreak(t *testing.T) {
 	}
 }
 
+// endless gives empty lines of an event, and counts what is read of them.
+type endless struct{ read int }
+
+func (e *endless) Read(p []byte) (int, error) {
+	if e.read > maxMessage {
+		return 0, io.EOF
+	}
+	n := copy(p, strings.Repeat("data:\n", len(p)/6+1))
+	n -= n % 6
+	e.read += n
+	return n, nil
+}
+
+func TestEventWithoutEnd(t *testing.T) {
+	var body endless
+	if err := (&hearer{out: io.Discard}).pass(&body); err != nil || body.read > maxMessage/2 {
+		t.Errorf("%d bytes of empty lines were kept: %v", body.read, err)
+	}
+}
+
 func isCall(body string) bool { return strings.Contains(body, `"tools/call"`) }
 
 func TestAnswersThatAreErrors(t *testing.T) {
