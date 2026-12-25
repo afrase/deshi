@@ -213,6 +213,9 @@ func parse(r io.Reader, most int64) (whole, entries api.Object, err error) {
 		return nil, nil, err
 	}
 	raw := whole.Get(fieldAll)
+	if raw == nil && misplaced(whole) {
+		return nil, nil, fmt.Errorf("the servers in it have to be in an object %q", fieldAll)
+	}
 	if raw == nil || string(raw) == "null" {
 		return whole, api.Object{}, nil
 	}
@@ -220,4 +223,14 @@ func parse(r io.Reader, most int64) (whole, entries api.Object, err error) {
 		return nil, nil, fmt.Errorf("%q in it is not a JSON object", fieldAll)
 	}
 	return whole, entries, nil
+}
+
+// misplaced says whether a file has servers where nobody looks for them: at its
+// top, or in "servers", as some editors have it.
+func misplaced(whole api.Object) bool {
+	others, _ := api.ParseObject(whole.Get("servers")) // most have none
+	return slices.ContainsFunc(slices.Concat(whole, others), func(f api.Field) bool {
+		entry, err := api.ParseObject(f.Value)
+		return err == nil && (entry.Get(fieldCommand) != nil || entry.Get(fieldURL) != nil)
+	})
 }

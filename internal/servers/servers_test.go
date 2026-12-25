@@ -184,6 +184,8 @@ func TestBrokenFile(t *testing.T) {
 		"null":                               "not a JSON object",
 		`{"mcpServers": ["` + madeUp + `"]}`: `"mcpServers" in it is not`,
 		`{"a": "` + strings.Repeat("x", maxOwn) + `"}`: "larger than",
+		`{"garden": {"command": "garden"}}`:            `have to be in an object "mcpServers"`,
+		`{"servers": {"garden": {"url": "x"}}}`:        `have to be in an object "mcpServers"`,
 	} {
 		s := newStore(t)
 		write(t, s.Path(), text)
@@ -200,7 +202,7 @@ func TestBrokenFile(t *testing.T) {
 			t.Errorf("%.40q is now %.40q", text, got)
 		}
 	}
-	for _, text := range []string{"{}", `{"mcpServers": null}`, "\xef\xbb\xbf{}"} {
+	for _, text := range []string{"{}", `{"mcpServers": null}`, `{"hooks": {"a": {}}, "servers": 2}`, `{"mcpServers": {}, "garden": {"command": "garden"}}`, "\xef\xbb\xbf{}"} {
 		s := newStore(t)
 		write(t, s.Path(), text)
 		if all := listed(t, s); all != nil {
