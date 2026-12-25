@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/log"
@@ -346,6 +347,32 @@ func TestASlowHost(t *testing.T) {
 	want := noted("panics: not connected yet: call mcp with this server to see its tools\nshed: not connected yet: call mcp with this server to see its tools")
 	if got := c.serverNotes(); got[len(got)-1] != want {
 		t.Errorf("got %q", got)
+	}
+}
+
+// Nor does it hold up who speaks to a chat that is closed meanwhile.
+func TestASlowHostOfAClosedChat(t *testing.T) {
+	for name, speak := range map[string]func(*chat) error{
+		"Send":     func(c *chat) error { return c.Send(t.Context(), Prompt{Text: "Bake"}) },
+		"Steer":    func(c *chat) error { _, err := c.Steer(t.Context(), Prompt{Text: "Bake"}); return err },
+		"Continue": func(c *chat) error { return c.Continue(t.Context()) },
+		"Compact":  func(c *chat) error { return c.Compact(t.Context(), "", true) },
+	} {
+		c := newBakery(t, nil).create()
+		mute := &muteServer{asked: make(chan struct{}, 1)}
+		c.Serve(mute)
+		answer := make(chan error, 1)
+		go func() { answer <- speak(c) }()
+		<-mute.asked
+		c.b.must(c.Close(t.Context()))
+		select {
+		case err := <-answer:
+			if !errors.Is(err, ErrClosed) {
+				t.Errorf("%s: got %v", name, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s hangs", name)
+		}
 	}
 }
 

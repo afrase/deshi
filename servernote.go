@@ -30,10 +30,12 @@ func (s *Session) speak(ctx context.Context, f func() error) error {
 	var offers []offer
 	if has(s.first.Offered(), mcp) {
 		offers = []offer{}
+		open, cancel := s.whileOpen(ctx)
+		defer cancel()
 		for _, server := range s.serving() {
-			o, err := s.offerOf(ctx, server)
-			if ctx.Err() != nil {
-				return ctx.Err()
+			o, err := s.offerOf(open, server)
+			if open.Err() != nil {
+				return cmp.Or(ctx.Err(), ErrClosed)
 			}
 			if err != nil {
 				s.h.config.Log.Warn("a tool server gave no list of its tools", "chat", s.id, "server", server.name, "error", err)

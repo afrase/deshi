@@ -29,15 +29,8 @@ func (s *Session) Ask(ctx context.Context, text string) (Answer, error) {
 	if strings.TrimSpace(text) == "" {
 		return Answer{}, errors.New("the question is empty")
 	}
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	go func() {
-		select {
-		case <-s.over:
-			cancel(ErrClosed)
-		case <-ctx.Done():
-		}
-	}()
+	ctx, cancel := s.whileOpen(ctx)
+	defer cancel()
 	var a Answer
 	err := errFault // if it panics: this is the caller's goroutine
 	s.protect(func() { a, err = s.question(ctx, text) })
@@ -45,6 +38,20 @@ func (s *Session) Ask(ctx context.Context, text string) (Answer, error) {
 		err = context.Cause(ctx)
 	}
 	return a, public(err)
+}
+
+// whileOpen gives a context that is done, with ErrClosed as its cause, when the
+// chat is closed. cancel has to be called.
+func (s *Session) whileOpen(ctx context.Context) (open context.Context, cancel func()) {
+	open, end := context.WithCancelCause(ctx)
+	go func() {
+		select {
+		case <-s.over:
+			end(ErrClosed)
+		case <-open.Done():
+		}
+	}()
+	return open, func() { end(nil) }
 }
 
 // inquiry is what is asked, and of whom.
