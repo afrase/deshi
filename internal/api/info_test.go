@@ -57,6 +57,7 @@ func TestComplete(t *testing.T) {
 		"one of them tiny":         {deployments, nested(`"max_input_tokens":1`) + "," + nested(`"max_input_tokens":200000`), "200000/0 null|null"},
 		"small":                    {deployments, nested(`"max_input_tokens":8192,"max_output_tokens":1024`), "8192/1024 null|null"},
 		"a reply fills the window": {deployments, nested(`"max_input_tokens":32768,"max_output_tokens":32768`), "32768/8192 null|null"},
+		"a reply fills most of it": {deployments, nested(`"max_input_tokens":65536,"max_output_tokens":60000`), "65536/16384 null|null"},
 		"it doesn't reason":        {deployments, nested(`"supports_reasoning":false`), "0/0 false|[]"},
 		"it reasons":               {deployments, nested(`"supports_reasoning":true`), "0/0 null|null"},
 		"only one of them does":    {deployments, nested(`"supports_reasoning":false`) + "," + nested(`"supports_reasoning":true`), "0/0 null|null"},
@@ -73,16 +74,19 @@ func TestComplete(t *testing.T) {
 	}
 }
 
-// What the list says stands, and the second address is only asked for a window
-// that the first doesn't have.
+// If the list has both limits they stand, and the second address is only asked
+// for a window that the first doesn't have. Whichever of the three a limit comes
+// from, a reply leaves room for the chat.
 func TestCompleteOnlyAdds(t *testing.T) {
 	answers := map[string]string{
 		"/v1/model/info": `{"data":[
 			{"model_name":"loaf","model_info":{"max_input_tokens":100000,"max_output_tokens":4000,"supports_reasoning":false}},
-			{"model_name":"bun","model_info":{"max_input_tokens":100000,"supports_reasoning":null}}]}`,
+			{"model_name":"bun","model_info":{"max_input_tokens":100000,"supports_reasoning":null}},
+			{"model_name":"oat","model_info":{"max_output_tokens":65536}}]}`,
 		"/model_group/info": `{"data":[
 			{"model_group":"bun","max_input_tokens":300000,"max_output_tokens":9000,"supports_reasoning":false},
-			{"model_group":"rye","max_input_tokens":300000}]}`,
+			{"model_group":"rye","max_input_tokens":300000},
+			{"model_group":"oat","max_input_tokens":65536,"max_output_tokens":60000}]}`,
 	}
 	said := Model{ID: "loaf", Window: 200_000, Output: 8000, Adaptive: new(true), Efforts: []string{"low"}}
 	for _, c := range []struct {
@@ -95,6 +99,10 @@ func TestCompleteOnlyAdds(t *testing.T) {
 		{
 			[]Model{{ID: "loaf", Window: 200_000}, {ID: "bun"}, {ID: "rye"}},
 			"loaf 200000/4000 false|[]\nbun 100000/0 null|null\nrye 300000/0 null|null", "/v1/model/info /model_group/info",
+		},
+		{
+			[]Model{{ID: "loaf", Window: 100_000, Output: 90_000}, {ID: "oat"}, {ID: "rye", Output: 90_000}},
+			"loaf 100000/90000 false|[]\noat 65536/16384 null|null\nrye 300000/75000 null|null", "/v1/model/info /model_group/info",
 		},
 	} {
 		var asked []string

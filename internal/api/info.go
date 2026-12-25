@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -134,16 +135,14 @@ func least(known, more, bound int64) int64 {
 
 // fill puts in what the model lacks.
 func (i *info) fill(m *Model) {
-	if m.Window == 0 {
-		m.Window = i.window
-	}
-	if m.Output == 0 {
-		m.Output = i.output
+	if m.Window == 0 || m.Output == 0 {
+		m.Window = cmp.Or(m.Window, i.window)
+		m.Output = cmp.Or(m.Output, i.output)
 		// Some servers refuse a request if the chat and the longest reply don't
-		// fit together. A reply as long as the window never would, so it gets
-		// the quarter that a chat leaves free.
-		if m.Window > 0 && m.Output >= m.Window {
-			m.Output = m.Window / 4
+		// fit together. With a reply of more than a quarter of the window that
+		// would be long before the chat counts as full.
+		if m.Window > 0 {
+			m.Output = min(m.Output, m.Window/4)
 		}
 	}
 	if !i.plain || i.thinks {

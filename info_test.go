@@ -28,7 +28,7 @@ func TestAGatewayHasTheLimitsElsewhere(t *testing.T) {
 			models, err := b.Refresh(t.Context(), "work")
 			b.must(err)
 			want := []Model{
-				{ID: "loaf", Name: "loaf", Limits: Limits{Window: 10_000, Output: 4000}, Adaptive: new(false), Efforts: []string{}, Listed: true},
+				{ID: "loaf", Name: "loaf", Limits: Limits{Window: 10_000, Output: 2500}, Adaptive: new(false), Efforts: []string{}, Listed: true},
 				{ID: "bun", Name: "bun", Limits: Limits{Window: 50_000, Output: 9000}, Efforts: all.Efforts},
 			}
 			if !reflect.DeepEqual(models, want) {
@@ -39,7 +39,7 @@ func TestAGatewayHasTheLimitsElsewhere(t *testing.T) {
 			c := b.watch(s)
 			c.say(strings.Repeat("Bake rye. ", 2500))
 			c.ends(1)
-			if n := len(compactions(c.events())); n != 1 || strings.Contains(string(b.last().Body), `"thinking"`) || !strings.Contains(string(b.last().Body), `"max_tokens":4000,`) {
+			if n := len(compactions(c.events())); n != 1 || strings.Contains(string(b.last().Body), `"thinking"`) || !strings.Contains(string(b.last().Body), `"max_tokens":2500,`) {
 				t.Errorf("it was made shorter %d times, and %.200s was sent", n, b.last().Body)
 			}
 		})

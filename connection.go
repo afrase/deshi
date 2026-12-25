@@ -88,7 +88,8 @@ func (h *Harness) models(c Connection) ([]Model, error) {
 // If the list has a model without its window, and is not the API vendor's own,
 // the server is also asked for /v1/model/info and /model_group/info, where
 // LiteLLM's proxy has the limits. That takes a few seconds at most and only adds
-// what the list left out. If nothing comes of it the list stands as it is.
+// what the list left out, but the longest reply is then no more than a quarter of
+// the window. If nothing comes of it the list stands as it is.
 func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, error) {
 	c, err := h.connections.Get(connection)
 	if err != nil {
