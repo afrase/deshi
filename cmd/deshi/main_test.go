@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -87,8 +88,8 @@ func (s *shop) run(args ...string) (stdout, stderr string, code int) {
 
 func (s *shop) connect() {
 	s.t.Helper()
-	out, errs, code := s.run("connect", "add", "work", "--api", "messages", "--url", s.url, "--key-env", "OVEN_KEY")
-	if want := "Added work, " + s.url + ": works, 2 models.\n"; out != want || code != 0 {
+	out, errs, code := s.run("connect", "add", "work", "--url", s.url, "--key-env", "OVEN_KEY")
+	if want := "Added work, " + s.url + ": 2 models listed.\n"; out != want || code != 0 {
 		s.t.Fatalf("got %q, %q, exit %d", out, errs, code)
 	}
 }
@@ -195,6 +196,120 @@ func TestAnEffortIsNotTaken(t *testing.T) {
 	}
 }
 
+// What nobody has said is said to be unknown, and what is known has its source.
+func TestWhatIsKnownOfTheModels(t *testing.T) {
+	s := newShop(t, fake.Reply{fake.Text("Baked.")})
+	if out, errs, code := s.run("models"); out != "" || !strings.Contains(errs, "there is no connection yet") || code != exitFailed {
+		t.Errorf("without a connection: got %q, %q, exit %d", out, errs, code)
+	}
+	s.server.SetModels(
+		fake.Model{ID: "baker-1", Adaptive: true, Efforts: []string{"low", "high"}},
+		fake.Model{ID: "loaf", Silent: true, Adaptive: true, Efforts: []string{"low", "high"}, APIs: []string{"chat/completions"}},
+		fake.Model{ID: "rye", Silent: true},
+	)
+	if out, errs, code := s.run("connect", "add", "work", "--url", s.url, "--key-env", "OVEN_KEY"); code != 0 {
+		t.Fatalf("got %q, %q, exit %d", out, errs, code)
+	}
+	if _, errs, code := s.run("-p", "Bake", "--model", "work/loaf", "--effort", "max"); code != 0 {
+		t.Fatalf("it ended with %q, exit %d", errs, code)
+	}
+	if out, errs, code := s.run("connect", "model", "work/rye", "--api", "chat"); code != 0 {
+		t.Fatalf("got %q, %q, exit %d", out, errs, code)
+	}
+	want := `work/baker-1
+  API: messages, from the server's list
+  efforts: low, high (from the server's list)
+work/loaf
+  API: chat, since the server refused another one
+  efforts: low, high (the server named them when it refused another)
+work/rye
+  API: chat, as you chose
+  efforts: unknown, nobody has named any; --effort takes any word
+`
+	n := len(s.server.Requests())
+	for _, args := range [][]string{{"models"}, {"models", "work"}} {
+		if out, errs, code := s.run(args...); out != want || errs != "" || code != 0 {
+			t.Errorf("%q: got %s, %q, exit %d", args, out, errs, code)
+		}
+	}
+	if len(s.server.Requests()) != n {
+		t.Error("the server was asked")
+	}
+}
+
+func TestTheAPIIsRefused(t *testing.T) {
+	const said = "The model is asked over messages now. The server refused responses: not found (404): "
+	s := newShop(t, fake.Reply{fake.Text("Baked.")}, fake.Reply{fake.Text("Sliced.")})
+	s.server.SetModels(fake.Model{ID: "baker-1"}, fake.Model{ID: "loaf", Silent: true, Adaptive: true, APIs: []string{"messages"}})
+	s.connect()
+	out, errs, code := s.run("-p", "Bake", "--model", "work/loaf")
+	if out != "Baked.\n" || code != 0 || !strings.Contains(errs, "\n"+said) {
+		t.Errorf("got %q, %q, exit %d", out, errs, code)
+	}
+	out, errs, code = s.run("-p", "Slice", "--model", "work/loaf") // another chat knows it
+	if out != "Sliced.\n" || code != 0 || strings.Contains(errs, "refused") {
+		t.Errorf("then got %q, %q, exit %d", out, errs, code)
+	}
+}
+
+// The user names the API, for all models or for one, and takes that back.
+func TestTheUserNamesTheAPI(t *testing.T) {
+	s := newShop(t, slices.Repeat([]fake.Step{fake.Reply{fake.Text("Baked.")}}, 5)...)
+	s.server.SetModels(fake.Model{ID: "loaf", Silent: true, Adaptive: true}, fake.Model{ID: "bakers/2", Silent: true, Adaptive: true})
+	s.connect()
+	for _, step := range []struct{ args, said, path string }{
+		{"connect model work/bakers/2 --api chat", "work/bakers/2 is asked over chat from now on.\n", "/v1/chat/completions"},
+		{"connect add work --api messages --key-env OVEN_KEY --url " + s.url, "Changed work, " + s.url + ": 2 models listed.\n", "/v1/chat/completions"},
+		{"connect model work/bakers/2 --api auto", "The API of work/bakers/2 is found out by itself from now on.\n", "/v1/messages"},
+		{"connect add work --key-env OVEN_KEY --url " + s.url, "Changed work, " + s.url + ": 2 models listed.\n", "/v1/messages"},
+		{"connect add work --api auto --key-env OVEN_KEY --url " + s.url, "Changed work, " + s.url + ": 2 models listed.\n", "/v1/responses"},
+	} {
+		if out, errs, code := s.run(strings.Fields(step.args)...); out != step.said || code != 0 {
+			t.Errorf("%s: got %q, %q, exit %d", step.args, out, errs, code)
+		}
+		if out, errs, code := s.run("-p", "Bake", "--model", "work/bakers/2"); out != "Baked.\n" || code != 0 {
+			t.Errorf("after %s: got %q, %q, exit %d", step.args, out, errs, code)
+		}
+		if all := s.server.Requests(); all[len(all)-1].Path != step.path {
+			t.Errorf("after %s it was asked at %s", step.args, all[len(all)-1].Path)
+		}
+	}
+}
+
+func TestAnotherFirstText(t *testing.T) {
+	s := newShop(t, fake.Reply{fake.Text("Baked.")}, fake.Reply{fake.Text("Baked.")})
+	s.connect()
+	folder, err := filepath.EvalSymlinks(s.folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _, code := s.run("prompt")
+	if first != deshi.DefaultPrompt()+"\n" || code != 0 {
+		t.Errorf("got %q, exit %d", first, code)
+	}
+	for _, test := range []struct {
+		text, sent string
+		warns      bool
+	}{
+		{"You bake in {folder}. A <note> is from the oven.\n", `"You bake in ` + folder, false},
+		{"You bake.", `"You bake."`, true},
+	} {
+		s.write("first.md", test.text)
+		out, errs, code := s.run("-p", "Bake", "--model", "work/baker-1", "--prompt", "first.md")
+		if out != "Baked.\n" || code != 0 || strings.Contains(errs, "doesn't say what <note> tags are") != test.warns {
+			t.Errorf("got %q, %q, exit %d", out, errs, code)
+		}
+		requests := s.server.Requests()
+		if body := string(requests[len(requests)-1].Body); !strings.Contains(body, test.sent) || strings.Contains(body, "You are a coding agent") {
+			t.Errorf("the model got %s", body)
+		}
+	}
+	s.write("first.md", " \n")
+	if _, errs, code := s.run("-p", "Bake", "--model", "work/baker-1", "--prompt", "first.md"); errs != "deshi: first.md is empty\n" || code != exitFailed {
+		t.Errorf("got %q, exit %d", errs, code)
+	}
+}
+
 func TestWhatStillRunsIsStopped(t *testing.T) {
 	s := newShop(
 		t,
@@ -267,10 +382,19 @@ func TestWrongCalls(t *testing.T) {
 		{"-p Bake --resume x --folder y", exitUsage, "deshi: a chat stays in its folder, so --resume and --folder don't go together: see deshi --help\n"},
 		{"-p Bake bread", exitUsage, "deshi: \"bread\" is one argument too many: see deshi --help\n"},
 		{"--oven", exitUsage, "deshi: flag provided but not defined: -oven: see deshi --help\n"},
-		{"connect", exitUsage, "deshi: after connect comes add: see deshi --help\n"},
+		{"connect", exitUsage, "deshi: after connect comes add or model: see deshi --help\n"},
 		{"connect add --api messages", exitUsage, "deshi: the connection needs a name, right after add: see deshi --help\n"},
-		{"connect add home", exitUsage, "deshi: --api says how the server is spoken to: --api messages: see deshi --help\n"},
-		{"connect add home --api chat", exitFailed, "deshi: this version can't speak the API \"chat\" yet, only \"messages\"\n"},
+		{"connect add home", exitUsage, "deshi: --url says where the server is: see deshi --help\n"},
+		{"connect add home --api telex --url http://oven.example", exitFailed, "deshi: the API \"telex\" is not known: it is messages, responses or chat\n"},
+		{"connect model --api chat", exitUsage, "deshi: it needs a model, right after model: see deshi --help\n"},
+		{"connect model work/baker-1", exitUsage, "deshi: --api says which API the model is asked over: see deshi --help\n"},
+		{"connect model baker-1 --api chat", exitUsage, "deshi: the model is given as CONNECTION/MODEL, not as \"baker-1\": see deshi --help\n"},
+		{"connect model home/baker-1 --api chat", exitFailed, "deshi: there is no connection \"home\"\n"},
+		{"connect model work/baker-1 --api telex", exitFailed, "deshi: the model \"baker-1\": the API \"telex\" is not known: it is messages, responses or chat\n"},
+		{"models home", exitFailed, "deshi: there is no connection \"home\"\n"},
+		{"models work home", exitUsage, "deshi: \"home\" is one argument too many: see deshi --help\n"},
+		{"prompt Bake", exitUsage, "deshi: prompt takes nothing after it: a prompt to work on comes after -p: see deshi --help\n"},
+		{"-p Bake --resume x --prompt y", exitUsage, "deshi: a chat keeps the text it began with, so --resume and --prompt don't go together: see deshi --help\n"},
 		{"-p Bake --model home/baker-1", exitFailed, "deshi: there is no connection \"home\"\n"},
 		{"-p Bake --resume 20261224-000000-abcd", exitFailed, "deshi: there is no chat \"20261224-000000-abcd\"\n"},
 	} {
@@ -279,7 +403,7 @@ func TestWrongCalls(t *testing.T) {
 			t.Errorf("%s\ngot  %q, %q, exit %d\nwant %q, exit %d", c.args, out, errs, code, c.want, c.code)
 		}
 	}
-	for _, args := range []string{"--help", "connect add --help"} {
+	for _, args := range []string{"--help", "connect add --help", "models --help"} {
 		if out, errs, code := s.run(strings.Fields(args)...); out != usage || errs != "" || code != 0 {
 			t.Errorf("%s: got %q, %q, exit %d", args, out, errs, code)
 		}
@@ -312,8 +436,8 @@ func TestAKeyIsTyped(t *testing.T) {
 	std := streams{in: terminal, out: &out, err: &errs}
 	for _, word := range []string{"Added", "Changed"} {
 		out.Reset()
-		code := run(t.Context(), []string{"connect", "add", "work", "--api", "messages", "--url", s.url}, std)
-		if want := word + " work, " + s.url + ": works, 2 models.\n"; code != 0 || out.String() != want {
+		code := run(t.Context(), []string{"connect", "add", "work", "--url", s.url}, std)
+		if want := word + " work, " + s.url + ": 2 models listed.\n"; code != 0 || out.String() != want {
 			t.Fatalf("got %q, %q, exit %d", &out, &errs.said, code)
 		}
 		errs.answer = "\n" // the stored one stays
@@ -323,7 +447,7 @@ func TestAKeyIsTyped(t *testing.T) {
 		t.Errorf("got %q, %q, exit %d", &out, &errs.said, code)
 	}
 	for _, r := range s.server.Requests() {
-		if r.Header.Get("X-Api-Key") != secret {
+		if !strings.HasSuffix(r.Header.Get("X-Api-Key")+r.Header.Get("Authorization"), secret) {
 			t.Errorf("%s came without the key", r.Path)
 		}
 	}
@@ -374,7 +498,7 @@ func TestHeadersStayWithTheirServer(t *testing.T) {
 		url  string
 		left int
 	}{{s.url + "/", 1}, {newShop(t).url, 0}} {
-		_, errs, code := s.run("connect", "add", "work", "--api", "messages", "--url", test.url, "--key-env", "OVEN_KEY")
+		_, errs, code := s.run("connect", "add", "work", "--url", test.url, "--key-env", "OVEN_KEY")
 		if n := headers(); n != test.left || code != 0 || strings.Contains(errs, "are removed") != (test.left == 0) {
 			t.Errorf("%s: %d headers, %q, exit %d", test.url, n, errs, code)
 		}
@@ -424,7 +548,7 @@ func TestAnInterruptEndsTheWaitForAKey(t *testing.T) {
 	defer cancel()
 	t.Setenv("DESHI_HOME", s.home)
 	var said bytes.Buffer
-	code := run(ctx, []string{"connect", "add", "work", "--api", "messages", "--url", s.url}, streams{in: in, out: &said, err: &said})
+	code := run(ctx, []string{"connect", "add", "work", "--url", s.url}, streams{in: in, out: &said, err: &said})
 	if code != exitInterrupted {
 		t.Errorf("exit %d, %q", code, &said)
 	}

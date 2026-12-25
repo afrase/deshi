@@ -148,9 +148,9 @@ func TestRewindToEveryPoint(t *testing.T) {
 		if _, given := givenFiles(to); !given {
 			in.Files = []log.File{{Path: filepath.Join(linkless(t, b.folder), "AGENTS.md"), Text: "Use rye."}}
 		}
-		request, _, err := c.request(to, records[1].Body.(log.Options), false, in)
+		request, _, err := c.request(to, Connection{}, records[1].Body.(log.Options), false, in)
 		b.must(err)
-		body, err := adapterTo(b.server).Build(request)
+		body, err := adapterTo(b.server, "messages").Build(request)
 		b.must(err)
 		b.server.Add(fake.Reply{fake.Thinking("Yes"), fake.Text("Gone.")}, fake.Reply{fake.Thinking("Yes"), fake.Text("Here.")})
 		c.say("Go")

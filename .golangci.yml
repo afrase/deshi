@@ -167,6 +167,10 @@ linters:
       # Tests are long scripts, one scenario each.
       - path: _test\.go$
         linters: [gocognit, gocyclo, maintidx, dupl]
+      # What both plays is a test, once over each API, and no helper of one.
+      - path: _test\.go$
+        linters: [thelper]
+        source: "^func (both|test[A-Z])"
       # A test or a fake that meets the wrong type panics, which fails the
       # test as a check would; so does a value it can't encode.
       - path: _test\.go$

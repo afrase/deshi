@@ -3,6 +3,7 @@ package view
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/afrase/deshi/internal/log"
 )
@@ -72,10 +73,33 @@ func leftOut(r log.Reply) bool {
 	return r.Stop == log.StopRefusal || blank(r.Text) && len(r.Calls) == 0
 }
 
+// hasThinking says whether a reply has something of the model's thinking to go
+// back. In the lists of two APIs that is an item of its own, and in the one message
+// of the third a field.
 func hasThinking(raw json.RawMessage) bool {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) == nil {
+		for name := range fields {
+			if IsThought(name) {
+				return true
+			}
+		}
+		return false
+	}
 	var blocks []struct{ Type string }
 	_ = json.Unmarshal(raw, &blocks) // a cut reply has none
 	return slices.ContainsFunc(blocks, func(b struct{ Type string }) bool {
-		return b.Type == "thinking" || b.Type == "redacted_thinking"
+		return b.Type == "thinking" || b.Type == "redacted_thinking" || b.Type == "reasoning"
 	})
 }
+
+// IsThought says whether a field of a message in Chat Completions has the model's
+// thinking. The API has none for it, and every server has its own.
+func IsThought(field string) bool {
+	return strings.HasPrefix(field, "reasoning") || strings.HasPrefix(field, "thinking")
+}
+
+// IsBound says whether such a field is tied to what stands before it, by a
+// signature. The others are only words, and some servers miss them if they don't
+// come back.
+func IsBound(field string) bool { return field == "reasoning_details" || field == "thinking_blocks" }

@@ -39,9 +39,13 @@ type Config struct {
 	HTTP *http.Client
 	// Program is the program's name, as others that use the same chats see it.
 	Program string
+	// Prompt gives the text that a new chat tells the model first, in place of
+	// DefaultPrompt, which has the same three places to fill in. nil is
+	// DefaultPrompt, and "" is no text. The chat and its forks keep what it
+	// began with for good.
+	Prompt func() string
 	// System gives what a new chat tells the model of the program around it,
-	// after the harness's own lines. The chat and its forks keep it for good.
-	// nil or "" adds nothing.
+	// after the prompt. It is kept in the same way. nil or "" adds nothing.
 	System func() string
 	// Fit makes a picture that a tool gave small enough for a server, or fails if
 	// it can't be read. The model gets the name of the file then. nil sends every
@@ -110,15 +114,12 @@ func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Sessio
 	}
 	var picked log.Options
 	if o != (Options{}) {
-		if _, picked, err = h.resolve(o); err != nil {
+		if _, picked, err = h.resolve(o, log.Options{}); err != nil {
 			return nil, err
 		}
 	}
 
-	system := systemText(folder, time.Now())
-	if h.config.System != nil {
-		system = joined("\n\n", system, h.config.System())
-	}
+	system := h.config.systemText(folder, time.Now())
 
 	h.mu.Lock()
 	defer h.mu.Unlock()

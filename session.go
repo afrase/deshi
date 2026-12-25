@@ -95,24 +95,23 @@ func (s *Session) Options() Options {
 // turn runs it is ErrRunning, and a *BusyError while another program works in
 // the chat.
 //
-// If the server refuses an effort that it never listed for the model, the turn
-// goes on without one, and an OptionsChanged says so.
+// If the server refuses the effort, the turn goes on without one, and an
+// OptionsChanged says so.
 func (s *Session) SetOptions(ctx context.Context, o Options) error {
 	return s.ask(ctx, func() error {
 		if s.turn != nil {
 			return ErrRunning
-		}
-		_, picked, err := s.h.resolve(o)
-		if err != nil {
-			return err
 		}
 		if err := s.load(); err != nil {
 			return err
 		}
 		defer s.unload()
 		last, ok := lastOptions(s.records)
-		last.Refused = "" // told already
-		if ok && reflect.DeepEqual(last, picked) {
+		_, picked, err := s.h.resolve(o, last)
+		if err != nil {
+			return err
+		}
+		if ok && reflect.DeepEqual(untold(last), picked) {
 			return nil
 		}
 		return s.add(picked)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -18,7 +19,8 @@ import (
 // the model takes it.
 type attempt struct {
 	options log.Options
-	logged  log.Options  // as the log has them, without Refused
+	logged  log.Options  // as the log has them, without what was told already
+	start   log.Options  // those that were tried first
 	before  *log.Options // to go back to if a guess was wrong; nil: none was made
 	guessed bool         // a guess was wrong, so there are no more of them for this chat
 	forget  *log.Shrink  // the model's own thinking is left out too; nil: it isn't
@@ -28,11 +30,30 @@ type attempt struct {
 	unseen *log.Shrink // pictures that no reply has seen are left out; nil: they aren't
 	unsure bool        // that is a guess
 	tried  bool        // the guess was wrong
+
+	found connect.Found // what the server has named so far
+
+	refusedBy []API      // the APIs over which the server doesn't take the model
+	first     *log.Error // what it said over the first of them
+	nowhere   bool       // there is no other left
+	mendable  *refused   // the first that named a field too; nil: none did
+}
+
+// refused is a request that the server refused, and its words.
+type refused struct {
+	attempt attempt
+	failure log.Error
 }
 
 func newAttempt(o log.Options) attempt {
-	o.Refused = ""
-	return attempt{options: o, logged: o}
+	o = untold(o)
+	return attempt{options: o, logged: o, start: o}
+}
+
+// untold is without what was news when the options were written.
+func untold(o log.Options) log.Options {
+	o.Refused, o.Named, o.Moved = "", nil, ""
+	return o
 }
 
 // leaveOut is simpler for a refusal, of a request with so many tokens. If that
@@ -43,8 +64,11 @@ func (a *attempt) leaveOut(records []log.Record, half *log.Shrink, failure *log.
 	if ErrorKind(failure.Kind) != KindRefused {
 		return false
 	}
+	if a.withoutNamed(failure) {
+		return true
+	}
 	if a.options.Window > 0 && tokens > a.options.Window {
-		thinking, effort := a.named(proven(records, half), failure)
+		thinking, effort := a.named(a.proven(records, half), failure)
 		image := a.says(failure, "image") && len(a.pictures(records, half)) > 0
 		if !thinking && !effort && !image {
 			failure.Kind = string(KindTooBig)
@@ -55,9 +79,10 @@ func (a *attempt) leaveOut(records []log.Record, half *log.Shrink, failure *log.
 }
 
 // less leaves one more field out after a failure, or says no if there is none
-// that the failure can be about. Only a field that the server never listed and
-// has not been proven to take is ever left out. That goes for the model's own
-// thinking in the chat too, which may be there when the field for it is gone.
+// that the failure can be about. Only a field that the server has not been proven
+// to take is ever left out, and one that it has listed only if it names it: the
+// effort, since a list may be right for another API. That goes for the model's
+// own thinking in the chat too, which may be there when the field for it is gone.
 //
 // A field that the failure names stays out. Any other is a guess: if the
 // server refuses the request without it too, it comes back. bytes is the size
@@ -66,10 +91,12 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 	thinking, effort := a.unproven(p)
 	namesThinking, namesEffort := a.named(p, failure)
 	named := namesThinking || namesEffort
+	effort = effort || namesEffort
+	ours := a.guessable(p)
 	switch {
 	case a.begun:
 		return false
-	case !thinking && !effort:
+	case !thinking && !effort && ours == nil:
 		a.goBack()
 		return false
 	case !named && a.guessed:
@@ -82,6 +109,10 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 	from := []*log.Options{&a.options}
 	if named && a.before != nil {
 		from = append(from, a.before)
+	}
+	if !named && ours != nil {
+		a.options.Without = slices.Concat(a.options.Without, ours)
+		return true
 	}
 	// If both are named, or none is, the effort is the last to go: the user
 	// picked it.
@@ -97,7 +128,10 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 	}
 	// A server that speaks of thinking when none is asked for may have meant
 	// the effort all along.
-	a.doubt = !a.options.Adaptive && (a.before != nil && a.before.Adaptive || a.says(failure, "thinking", "adaptive"))
+	a.doubt = !a.options.Adaptive && (a.before != nil && a.before.Adaptive || a.says(failure, thinkingWords...))
+	if namesEffort {
+		a.noted(failure)
+	}
 	for _, o := range from {
 		o.Refused, o.Effort = o.Effort, ""
 	}
@@ -117,15 +151,33 @@ func (a *attempt) unproven(p view.Proof) (thinking, effort bool) {
 	return thinking, a.options.Effort != "" && a.options.Efforts == nil && !p.Effort
 }
 
+// The words by which a failure speaks of the model's thinking or of the effort.
+var (
+	thinkingWords = []string{"thinking", "adaptive", "'reasoning' item", "reasoning item", "type 'reasoning'"}
+	effortWords   = []string{"effort", "output_config", "'reasoning'"}
+)
+
 // named says which of those a failure speaks of.
 func (a *attempt) named(p view.Proof, failure *log.Error) (thinking, effort bool) {
-	thinking, effort = a.unproven(p)
-	return thinking && a.says(failure, "thinking", "adaptive"), effort && a.says(failure, "effort", "output_config")
+	thinking, _ = a.unproven(p)
+	effort = !a.begun && a.options.Effort != "" && !p.Effort
+	return thinking && a.says(failure, thinkingWords...), effort && a.saysEffort(failure)
+}
+
+// saysEffort is whether a failure speaks of the effort. Some servers call it the
+// value for reasoning or thinking, and quote it.
+func (a *attempt) saysEffort(failure *log.Error) bool {
+	said := strings.ToLower(failure.Message)
+	quotes := slices.ContainsFunc([]string{"'", `"`, "`"}, func(q string) bool {
+		return strings.Contains(said, q+strings.ToLower(a.options.Effort)+q)
+	})
+	return a.options.Effort != "" && (a.says(failure, effortWords...) || quotes && a.says(failure, "reason", "think"))
 }
 
 // proven is view.Proven for the chat as it was sent. half is what was taken out
 // of it, or nil. A halved chat has no thinking left in it.
-func proven(records []log.Record, half *log.Shrink) view.Proof {
+func (a *attempt) proven(records []log.Record, half *log.Shrink) view.Proof {
+	records = with(records, a.moved()...)
 	if half != nil {
 		records = with(records, *half)
 	}
@@ -153,7 +205,7 @@ func (a *attempt) changed() bool { return !reflect.DeepEqual(a.options, a.logged
 func (a *attempt) shown() log.Options {
 	o := a.options
 	if a.doubt {
-		o.Adaptive = a.logged.Adaptive
+		o.Adaptive = a.start.Adaptive
 	}
 	return o
 }
@@ -164,12 +216,33 @@ var thinkingLevel = regexp.MustCompile(`thinking[ _-]?level`)
 // says is whether a failure speaks of one of these. The model's name may have
 // such a word in it, with or without what stands before its last slash.
 func (a *attempt) says(failure *log.Error, words ...string) bool {
-	model := strings.ToLower(a.options.Model)
-	said := strings.NewReplacer(model, " ", path.Base(model), " ").Replace(strings.ToLower(failure.Message))
+	said := a.withoutModel(strings.ToLower(failure.Param + " " + failure.Message))
 	if a.options.Effort != "" { // else a level can only come from the field for thinking
 		said = thinkingLevel.ReplaceAllString(said, "effort")
 	}
 	return slices.ContainsFunc(words, func(word string) bool { return strings.Contains(said, word) })
+}
+
+func (a *attempt) withoutModel(words string) string {
+	model := strings.ToLower(a.options.Model)
+	return strings.NewReplacer(model, " ", path.Base(model), " ").Replace(words)
+}
+
+// lostReasoning is how a server says that it can't use reasoning which it has
+// given: it was made with another key, or it was to be looked up by its id.
+var lostReasoning = regexp.MustCompile(`item with id .* not found|encrypted[ _]content.*(decrypt|verif|pars)`)
+
+// withoutReasoning leaves out the model's own reasoning so far if the server says
+// that it can't use it, and nothing else.
+func (a *attempt) withoutReasoning(records []log.Record, half *log.Shrink, failure *log.Error, bytes int64) bool {
+	switch {
+	case a.begun || a.forget != nil || !a.proven(records, half).Carries:
+		return false
+	case failure.Code != "invalid_encrypted_content" && !lostReasoning.MatchString(strings.ToLower(failure.Message)):
+		return false
+	}
+	a.forget = &log.Shrink{Why: why(failure), Before: bytes}
+	return true
 }
 
 // halve is view.Halve for the chat as it was refused. The size and something

@@ -1,0 +1,257 @@
+{
+  "model": "baker-1",
+  "stream": true,
+  "store": false,
+  "max_output_tokens": 64000,
+  "reasoning": {
+    "effort": "high",
+    "summary": "auto"
+  },
+  "include": [
+    "reasoning.encrypted_content"
+  ],
+  "prompt_cache_key": "chat-1",
+  "cache_control": {
+    "type": "ephemeral"
+  },
+  "tools": [
+    {
+      "type": "function",
+      "name": "bash",
+      "description": "Runs a <command>.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "wait": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "strict": false
+    }
+  ],
+  "input": [
+    {
+      "type": "message",
+      "role": "developer",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "You bake."
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "<note kind=\"instructions\" file=\"/bakery/AGENTS.md\">Use rye.</note>"
+        },
+        {
+          "type": "input_image",
+          "image_url": "data:image/png;base64,dGhlIGJ5dGVzIG9mIGltZy9hYjEyLnBuZw=="
+        },
+        {
+          "type": "input_text",
+          "text": "Fix the oven, \"please\"\u2028"
+        }
+      ]
+    },
+    {
+      "type": "reasoning",
+      "id": "rs_1",
+      "summary": [],
+      "encrypted_content": "e1=="
+    },
+    {
+      "type": "message",
+      "id": "msg_1",
+      "role": "assistant",
+      "status": "completed",
+      "phase": "commentary",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "I'll look & see.",
+          "annotations": []
+        }
+      ]
+    },
+    {
+      "type": "later",
+      "id": "x_1",
+      "new": {
+        "z": 1,
+        "a": [
+          1.0
+        ]
+      }
+    },
+    {
+      "type": "function_call",
+      "id": "fc_1",
+      "call_id": "call_1",
+      "name": "bash",
+      "arguments": "{\"wait\": 5, \"command\":\"ls <a>\"}",
+      "status": "completed"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_1",
+      "output": "oven.go\n[exit 0, 0.1 s]"
+    },
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "Use port 4000 instead."
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "role": "assistant",
+      "status": "completed",
+      "phase": "commentary",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "I'll look & see.",
+          "annotations": []
+        }
+      ]
+    },
+    {
+      "type": "later",
+      "new": {
+        "z": 1,
+        "a": [
+          1.0
+        ]
+      }
+    },
+    {
+      "type": "function_call",
+      "call_id": "call_1",
+      "name": "bash",
+      "arguments": "{\"wait\": 5, \"command\":\"ls <a>\"}",
+      "status": "completed"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_1",
+      "output": "left out"
+    },
+    {
+      "type": "message",
+      "role": "assistant",
+      "status": "completed",
+      "phase": "commentary",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "I'll look & see.",
+          "annotations": []
+        }
+      ]
+    },
+    {
+      "type": "later",
+      "new": {
+        "z": 1,
+        "a": [
+          1.0
+        ]
+      }
+    },
+    {
+      "type": "function_call",
+      "call_id": "call_1",
+      "name": "bash",
+      "arguments": "{\"wait\": 5, \"command\":\"ls <a>\"}",
+      "status": "completed"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_1",
+      "output": ""
+    },
+    {
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Two at once."
+        }
+      ]
+    },
+    {
+      "type": "function_call",
+      "call_id": "c3",
+      "name": "bash",
+      "arguments": "{\"command\":\"make > log\",\"wait\":60}"
+    },
+    {
+      "type": "function_call",
+      "call_id": "c4",
+      "name": "bash",
+      "arguments": "{}"
+    },
+    {
+      "type": "function_call",
+      "call_id": "c5",
+      "name": "mcp",
+      "arguments": "{\"server\":\"oven\",\"arguments\":{\"z\":1.0,\"a\":\"<b>\"}}"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "c3",
+      "output": "[exit 0, 1.0 s]"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "c4",
+      "output": "[not run]"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "c5",
+      "output": [
+        {
+          "type": "input_text",
+          "text": "Baked"
+        },
+        {
+          "type": "input_image",
+          "image_url": "data:image/png;base64,dGhlIGJ5dGVzIG9mIGltZy9vdmVuLnBuZw=="
+        },
+        {
+          "type": "input_text",
+          "text": "[an image was taken out]"
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "And now?"
+        }
+      ]
+    }
+  ]
+}

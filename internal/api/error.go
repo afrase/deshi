@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -39,6 +40,7 @@ type Error struct {
 	Kind       Kind
 	Status     int           // 0 if none came, or if the error came inside a reply
 	Code       string        // the server's code or, if it gave none, its type of error
+	Param      string        // the field of the request that the server names; "" for none
 	Message    string        // the server's words, at most 2 KB
 	RequestID  string        // the server's id of the request
 	RetryAfter time.Duration // how long the server says to wait; 0 if it doesn't
@@ -56,7 +58,8 @@ func (e *Error) Error() string {
 	return s
 }
 
-// codes says more than a status does, so they are looked at first.
+// codes says more than a status does, so they are looked at first. They are
+// those of all APIs, since a gateway may answer in the form of another one.
 var codes = map[string]Kind{
 	"context_length_exceeded":           TooBig,
 	"enforced_spend_limit_reached":      NoMoney,
@@ -67,11 +70,16 @@ var codes = map[string]Kind{
 	"api_key_spend_limit_exceeded":      NoMoney,
 	"organization_usage_limit_exceeded": NoMoney,
 	"slow_down":                         RateLimit,
+	"rate_limit_exceeded":               RateLimit,
 	"server_is_overloaded":              Overloaded,
+	"model_not_found":                   NotFound,
+	"bio_policy":                        NotAllowed,
+	"misalignment_policy_violation":     NotAllowed,
 }
 
 // types stand for the status of an error that came inside a reply. Beside a
-// status they are no help: one type is used for several.
+// status they are no help: one type is used for several. The code of an error
+// may be one of these words too.
 var types = map[string]Kind{
 	"invalid_request_error": Refused,
 	"authentication_error":  KeyRefused,
@@ -84,17 +92,33 @@ var types = map[string]Kind{
 	"api_error":             ServerError,
 	"timeout_error":         ServerError,
 	"conflict_error":        ServerError,
+
+	"insufficient_quota":        NoMoney,
+	"service_unavailable_error": Overloaded,
+	"server_error":              ServerError,
+	"invalid_prompt":            Refused,
+	"invalid_encrypted_content": Refused,
+	"unsupported_value":         Refused,
+	"unsupported_parameter":     Refused,
+	"unknown_parameter":         Refused,
 }
 
-func kindOf(status int, code, typ string) Kind {
-	if kind, ok := codes[code]; ok {
+func kindOf(status int, f failure) Kind {
+	if kind, ok := codes[f.code]; ok {
 		return kind
 	}
 	if status < 300 {
-		if kind, ok := types[typ]; ok {
-			return kind
+		for _, word := range []string{f.code, f.typ} {
+			if kind, ok := types[word]; ok {
+				return kind
+			}
 		}
-		return Broken
+		if strings.Contains(f.code, "image") { // a dozen codes for one that can't be used
+			return Refused
+		}
+		if status = f.status; status == 0 {
+			return Broken
+		}
 	}
 	switch status {
 	case http.StatusUnauthorized:
@@ -126,40 +150,82 @@ func kindOf(status int, code, typ string) Kind {
 
 // failure is the body of an error, in the forms that are known.
 type failure struct {
-	code, typ, message, requestID string
+	code, typ, param, message, requestID string
+
+	status int // that the body names; 0 for none
+}
+
+// said is an error in a body.
+type said struct {
+	Type, Message, Param string
+
+	Code    json.RawMessage // words, or a status as a number or in quotes
+	Details struct {
+		ErrorCode string `json:"error_code"`
+	}
 }
 
 // readFailure takes what it can. The body may be another server's, a web
 // page, or cut off.
 func readFailure(body []byte) failure {
 	var outer struct {
+		said
+
 		Error     json.RawMessage
-		Message   string
 		RequestID string `json:"request_id"`
-	}
-	var inner struct {
-		Type, Code, Message string
-		Details             struct {
-			ErrorCode string `json:"error_code"`
-		}
+		Response  *struct{ Error said }
 	}
 	// A field of another type than expected is left empty, no more.
 	_ = json.Unmarshal(body, &outer)
-	_ = json.Unmarshal(outer.Error, &inner)
-	f := failure{code: inner.Code, typ: inner.Type, message: inner.Message, requestID: outer.RequestID}
-	if inner.Details.ErrorCode != "" {
-		f.code = inner.Details.ErrorCode
+	inner := outer.said // {"type": "error", "code": ...}, as an event of a reply
+	if len(outer.Error) > 0 && string(outer.Error) != "null" {
+		inner = said{}
+		_ = json.Unmarshal(outer.Error, &inner)
+	} else if outer.Response != nil {
+		inner = outer.Response.Error
 	}
-	if f.message == "" {
-		f.message = outer.Message
+	f := failure{
+		code: cmp.Or(inner.Details.ErrorCode, words(inner.Code)), typ: named(inner.Type), param: named(inner.Param),
+		message: cmp.Or(inner.Message, outer.Message), requestID: outer.RequestID,
+	}
+	if n, err := strconv.Atoi(f.code); err == nil {
+		f.code = ""
+		if n >= 400 && n < 600 {
+			f.status = n
+		}
+	}
+	if f.typ == "error" { // any event of an error has this type
+		f.typ = ""
 	}
 	if f.message == "" {
 		_ = json.Unmarshal(outer.Error, &f.message) // {"error": "words"}
+	}
+	if f.message == "" && outer.Response != nil { // which is the whole reply
+		f.message = "the reply failed, and the server didn't say why"
 	}
 	if f.message == "" {
 		f.message = plain(body)
 	}
 	return f
+}
+
+// words gives a JSON text or number as it reads, "" for all else.
+func words(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return named(s)
+	}
+	var n json.Number
+	_ = json.Unmarshal(raw, &n) // else it is no code
+	return n.String()
+}
+
+// named leaves out what a program in Python writes for nothing.
+func named(s string) string {
+	if s == "None" {
+		return ""
+	}
+	return s
 }
 
 var pageTitle = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)

@@ -32,10 +32,10 @@ func TestEachRecordHasItsEvent(t *testing.T) {
 		{log.Request{Bytes: 7, For: log.ForCompact}, RequestStarted{Bytes: 7, For: "compact"}},
 		{
 			log.Void{Request: 5, Usage: &logged, Again: noon, Error: log.Error{
-				Kind: "overloaded", Status: 529, Code: "busy", Message: "Busy", RequestID: "r1", RetryAfter: 1500,
+				Kind: "overloaded", Status: 529, Code: "busy", Param: "input", Message: "Busy", RequestID: "r1", RetryAfter: 1500,
 			}},
 			RequestVoid{Request: 5, Usage: &usage, Again: noon, Error: Error{
-				Kind: "overloaded", Status: 529, Code: "busy", Message: "Busy", RequestID: "r1", RetryAfter: 1500 * time.Millisecond,
+				Kind: "overloaded", Status: 529, Code: "busy", Param: "input", Message: "Busy", RequestID: "r1", RetryAfter: 1500 * time.Millisecond,
 			}},
 		},
 		{

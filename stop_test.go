@@ -24,13 +24,16 @@ func (c *chat) stops() {
 	}
 }
 
-func TestStopInAReply(t *testing.T) {
+func TestStopInAReply(t *testing.T) { both(t, testStopInAReply) }
+
+func testStopInAReply(t *testing.T, over API) {
 	b := newBakery(
 		t, nil,
 		fake.Reply{fake.Thinking("Hm"), fake.Text("Welcome"), fake.Text(" back."), fake.Silence(nil)},
 		fake.Reply{fake.Text("Slicing"), fake.Command{Command: "touch ran"}, fake.Silence(nil)},
 		fake.Reply{fake.Text("On it.")},
 	)
+	b.over(over)
 	c := b.create()
 	b.must(c.Stop(t.Context())) // nothing runs
 	for turn, text := range []string{"back.", "Slicing"} {
@@ -133,8 +136,11 @@ func TestStopGivesUpWithItsContext(t *testing.T) {
 }
 
 // However Stop falls, the turn ends once and the chat goes on.
-func TestStopAtAnyMoment(t *testing.T) {
+func TestStopAtAnyMoment(t *testing.T) { both(t, testStopAtAnyMoment) }
+
+func testStopAtAnyMoment(t *testing.T, over API) {
 	b := newBakery(t, nil)
+	b.over(over)
 	c := b.create()
 	const rounds = 30
 	for i := range rounds {

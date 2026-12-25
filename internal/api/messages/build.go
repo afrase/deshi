@@ -7,52 +7,31 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
-	"strings"
+	"slices"
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
 )
 
-const (
-	// DefaultURL is the vendor's own address.
-	DefaultURL = "https://api.anthropic.com"
+// Optional has the fields that Build adds by itself, beside thinking.
+var Optional = []api.Optional{{Name: "cache_control", Words: []string{"cache_control"}}}
 
-	version = "2026-10-21"
-	// The API needs a limit. This one is for a model nothing is known of.
-	defaultOutput = 32_000
-)
+// firstOutput is what is asked for if nobody has said how long a reply may be:
+// the API needs a number. It says nothing of any model.
+const firstOutput = 32_000
+
+// MaxTokens is how long a reply may be at most, for a model with that window and
+// longest reply. 0 is unknown.
+func MaxTokens(window, output int64) int64 {
+	return cmp.Or(output, min(window/4, firstOutput), firstOutput)
+}
 
 // Adapter is the api.Adapter for this API.
 type Adapter struct{ conn api.Connection }
 
-// New makes an adapter. A connection without an address gets the vendor's.
-func New(conn api.Connection) *Adapter {
-	conn.URL = cmp.Or(conn.URL, DefaultURL)
-	return &Adapter{conn}
-}
-
-// Vendors says whether an address is on the vendor's own host.
-func Vendors(address string) bool {
-	own, _ := url.Parse(DefaultURL)
-	u, err := url.Parse(address)
-	return err == nil && strings.EqualFold(u.Hostname(), own.Hostname())
-}
-
-func (a *Adapter) header() http.Header {
-	h := http.Header{}
-	h.Set("Anthropic-Version", version)
-	if a.conn.Key != "" {
-		h.Set("X-Api-Key", a.conn.Key)
-	}
-	// Gateways that keep records group requests by it. The vendor doesn't.
-	if a.conn.Session != "" && !Vendors(a.conn.URL) {
-		h.Set("X-Session-Id", a.conn.Session)
-	}
-	return h
-}
+// New makes an adapter.
+func New(conn api.Connection) *Adapter { return &Adapter{conn} }
 
 // The order of the fields is the order they are sent in.
 
@@ -60,7 +39,7 @@ type body struct {
 	Model        string        `json:"model"`
 	MaxTokens    int64         `json:"max_tokens"`
 	Stream       bool          `json:"stream"`
-	CacheControl option        `json:"cache_control"`
+	CacheControl *option       `json:"cache_control,omitempty"`
 	Thinking     *option       `json:"thinking,omitempty"`
 	OutputConfig *outputConfig `json:"output_config,omitempty"`
 	System       string        `json:"system,omitempty"`
@@ -120,9 +99,11 @@ type resultBlock struct {
 // Build makes the body of a request.
 func (a *Adapter) Build(r api.Request) ([]byte, error) {
 	b := body{
-		Model: r.Model, MaxTokens: cmp.Or(r.Output, defaultOutput), Stream: true,
-		CacheControl: option{Type: "ephemeral"}, // marks the last block, whichever that is
-		System:       r.Chat.System, Tools: r.Chat.Tools,
+		Model: r.Model, MaxTokens: MaxTokens(r.Window, r.Output), Stream: true,
+		System: r.Chat.System, Tools: r.Chat.Tools,
+	}
+	if !slices.Contains(r.Without, "cache_control") {
+		b.CacheControl = &option{Type: "ephemeral"} // marks the last block, whichever that is
 	}
 	// Not always: some models refuse it, and the newest ones think without
 	// being asked.

@@ -1,0 +1,61 @@
+{
+  "model": "baker-0",
+  "stream": true,
+  "store": false,
+  "reasoning": {
+    "summary": "auto"
+  },
+  "include": [
+    "reasoning.encrypted_content"
+  ],
+  "prompt_cache_key": "chat-0",
+  "cache_control": {
+    "type": "ephemeral"
+  },
+  "tools": [
+    {
+      "type": "function",
+      "name": "bash",
+      "description": "Runs a <command>.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "wait": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "strict": false
+    }
+  ],
+  "tool_choice": "none",
+  "input": [
+    {
+      "type": "message",
+      "role": "developer",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "You bake."
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "Hello"
+        }
+      ]
+    }
+  ]
+}

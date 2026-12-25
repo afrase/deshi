@@ -186,7 +186,7 @@ func TestATurnEndsWithTheReplyThatEndsIt(t *testing.T) {
 		"length":   {fake.Reply{fake.Text("One"), fake.Length}, "length", ""},
 		"window":   {fake.Reply{fake.Text("One"), fake.Window}, "failed", KindTooBig},
 		"refusal":  {fake.Reply{fake.Text("No"), fake.Command{Command: "touch ran"}, fake.Refusal}, "refused", ""},
-		"an error": {fake.HTTPError{Status: 401, Body: "who?"}, "failed", KindKeyRefused},
+		"an error": {fake.HTTPError{Status: 402, Body: "pay"}, "failed", KindNoMoney},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil, c.step, fake.Reply{fake.Text("Here I am.")})
@@ -272,7 +272,7 @@ data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}
 func TestContinue(t *testing.T) {
 	b := newBakery(
 		t, nil,
-		fake.HTTPError{Status: 401, Body: "who?"},
+		fake.HTTPError{Status: 401, Body: "who?"}, fake.HTTPError{Status: 401, Body: "who?"}, // the key goes in one header and then in the other
 		fake.Reply{fake.Command{Command: "echo rye"}}, fake.HTTPError{Status: 402, Body: "pay"},
 		fake.Reply{fake.Text("One"), fake.Length}, fake.Reply{fake.Text("Two.")},
 		fake.Reply{fake.Text("No."), fake.Refusal}, fake.Reply{fake.Text("Well, yes.")},
@@ -327,7 +327,7 @@ end done`
 		t.Errorf("got\n%s", got)
 	}
 	b.checkPrefixes()
-	for _, turns := range [][2]int{{0, 1}, {2, 3}, {5, 6}} { // the same request, not one more message
+	for _, turns := range [][2]int{{0, 2}, {3, 4}, {6, 7}} { // the same request, not one more message
 		posts := b.posts()
 		if first, again := string(posts[turns[0]].Body), string(posts[turns[1]].Body); first != again {
 			t.Errorf("Continue sent\n%s\nafter\n%s", again, first)

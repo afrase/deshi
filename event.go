@@ -54,6 +54,14 @@ type OptionsChanged struct {
 	Effort     string `json:"effort,omitempty"` // "" is the server's default
 	Limits     Limits `json:"limits,omitzero"`
 	Refused    string `json:"refused,omitempty"` // an effort that was picked and that the server didn't take
+	// Named are the efforts that it named when it did so. They may be those of its
+	// API and not all fit the model.
+	Named []string `json:"named,omitempty"`
+	API   API      `json:"api,omitempty"` // over which the model is asked
+	// Moved is set if deshi has changed the API by itself, since the server didn't
+	// take the model over the one before: that API, and the server's words. If it was
+	// another chat that got them, it only says so.
+	Moved string `json:"moved,omitempty"`
 }
 
 // TurnStarted begins a turn. All up to its TurnEnded belongs to it.

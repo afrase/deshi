@@ -27,8 +27,8 @@ type Request struct {
 
 // Message is the model's if Reply is set. If not, it is the user's:
 // Results, one for each call of the reply before it, and then Parts. The
-// images of the results are among those, since not every API takes them in a
-// result.
+// images of the results are among those and say so, since not every API takes
+// them in a result.
 type Message struct {
 	Reply   *Reply
 	Results []Result
@@ -43,8 +43,11 @@ type Reply struct {
 	// NoReasoning says that reasoning in Raw no longer fits what stands
 	// before it and has to be left out, where the API ties the two.
 	NoReasoning bool
-	Text        string // "" if there is none, or only space
-	Calls       []Call
+	// Forget says that all reasoning in Raw has to be left out, tied or not: the
+	// server didn't take it back. NoReasoning is set then too.
+	Forget bool
+	Text   string // "" if there is none, or only space
+	Calls  []Call
 }
 
 // Call is a use of a tool that the model asked for. Input has the arguments, as
@@ -66,8 +69,9 @@ type Result struct {
 
 // Part is a text or an image.
 type Part struct {
-	Text  string
-	Image *log.Image
+	Text   string
+	Image  *log.Image
+	Result string // the ID of the result that it belongs to; "" for none
 }
 
 // Build makes the next request. An error means the log breaks a rule that
@@ -114,7 +118,7 @@ func messages(records []log.Record) ([]Message, error) {
 func build(records []log.Record) (*builder, error) {
 	path := sent(records)
 	b := &builder{by: pickedBy(records), open: map[string]string{}, skipped: map[string]bool{}}
-	b.dropped, b.shrunk = drops(path)
+	b.dropped, b.shrunk, b.forgot = drops(path)
 	for _, r := range path {
 		if err := b.add(r); err != nil {
 			return b, fmt.Errorf("record %d: %w", r.N, err)
@@ -136,21 +140,25 @@ func sent(records []log.Record) []log.Record {
 	return path
 }
 
-// drops gives what was taken out, with what stands there instead, and the
-// place of the last shrink that made earlier reasoning useless, 0 for none.
-func drops(path []log.Record) (dropped map[place]string, last int64) {
+// drops gives what was taken out, with what stands there instead, and the place
+// of the last shrink that made earlier reasoning useless, 0 for none. forgot is
+// that of the last one that took out nothing else, so that was what it was for.
+func drops(path []log.Record) (dropped map[place]string, last, forgot int64) {
 	dropped = map[place]string{}
 	for _, r := range path {
 		if s, ok := r.Body.(log.Shrink); ok {
 			if !s.New {
 				last = r.N
+				if len(s.Drop) == 0 {
+					forgot = r.N
+				}
 			}
 			for _, d := range s.Drop {
 				dropped[placeOf(d)] = d.Text
 			}
 		}
 	}
-	return dropped, last
+	return dropped, last, forgot
 }
 
 // Path gives the records that count now, oldest first: from the last one
@@ -212,6 +220,7 @@ func placeOf(d log.Drop) place {
 type builder struct {
 	by       log.By
 	shrunk   int64            // reasoning before this shrink doesn't fit
+	forgot   int64            // and none before this one is taken back
 	dropped  map[place]string // what stands there instead
 	messages []Message
 	open     map[string]string // our id of each call without a result: the id it is sent with
@@ -297,7 +306,7 @@ func (b *builder) reply(n int64, r log.Reply) error {
 		out.Text = r.Text
 	}
 	if r.By == b.by && len(r.Raw) > 0 {
-		out.Raw, out.NoReasoning = r.Raw, n < b.shrunk
+		out.Raw, out.NoReasoning, out.Forget = r.Raw, n < b.shrunk, n < b.forgot
 	}
 	for _, c := range r.Calls {
 		id := c.Call
@@ -332,7 +341,11 @@ func (b *builder) result(n int64, r log.Result) error {
 	m := b.user()
 	m.Results = append(m.Results, Result{ID: id, Text: text})
 	b.size.bytes += int64(len(text))
-	b.say(b.pictures(n, r.Images)...)
+	parts := b.pictures(n, r.Images)
+	for i := range parts {
+		parts[i].Result = id
+	}
+	b.say(parts...)
 	return nil
 }
 

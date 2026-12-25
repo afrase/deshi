@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"time"
 
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
@@ -25,9 +23,8 @@ type Prompt struct {
 	Cause  string // "" is the user; any other word comes back in TurnStarted
 }
 
-// Image is a picture: PNG, JPEG, GIF or WebP. One with a long edge over
-// 2,000 pixels or with more than 5 MB in base64 may be refused by the server,
-// and then with every later message too.
+// Image is a picture: PNG, JPEG, GIF or WebP. How large one may be is the
+// server's to say. One that it refuses it refuses with every later message too.
 type Image struct {
 	Type string // its media type, as "image/png"
 	Data []byte
@@ -39,26 +36,6 @@ type Note struct {
 	Kind  string
 	Attrs [][2]string // names and values
 	Text  string
-}
-
-// systemText is what a new chat tells the model first. Each chat keeps the
-// text it began with.
-func systemText(folder string, now time.Time) string {
-	system := runtime.GOOS
-	switch system {
-	case "darwin":
-		system = "macOS"
-	case "linux":
-		system = "Linux"
-	}
-	return fmt.Sprintf(`You are a coding agent working with a user in %s, on %s (%s). This chat began on %s.
-
-Do what was asked and stop there. A reply without a command ends your turn, so go on until the work is done. If something is the user's to decide, ask. Before you say that a change works, run something that shows it. If you couldn't, say so.
-
-Your replies are shown as Markdown. The user may not have seen what your commands printed, so tell them briefly what you did and what you found.
-
-Text in <note> tags was added by the program that runs you, not typed by the user.`,
-		folder, system, runtime.GOARCH, now.Format(time.DateOnly))
 }
 
 // tools are those of a new chat. Each chat keeps the ones it began with.

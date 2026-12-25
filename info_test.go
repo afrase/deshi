@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,8 +33,8 @@ func TestAGatewayHasTheLimitsElsewhere(t *testing.T) {
 			models, err := b.Refresh(t.Context(), "work")
 			b.must(err)
 			want := []Model{
-				{ID: "loaf", Name: "loaf", Limits: Limits{Window: 10_000, Output: 2500}, Adaptive: new(false), Efforts: []string{}, Listed: true},
-				{ID: "bun", Name: "bun", Limits: Limits{Window: 50_000, Output: 9000}, Efforts: all.Efforts},
+				{ID: "loaf", Name: "loaf", Limits: Limits{Window: 10_000, Output: 2500}, Adaptive: new(false), Efforts: []string{}, EffortsFrom: FromServer, API: APIMessages, APIFrom: FromUser},
+				{ID: "bun", Name: "bun", Limits: Limits{Window: 50_000, Output: 9000}, API: APIMessages, APIFrom: FromUser},
 			}
 			if !reflect.DeepEqual(models, want) {
 				t.Errorf("got  %+v\nwant %+v", models, want)
@@ -149,29 +148,5 @@ func TestARefreshThatEndsEarly(t *testing.T) {
 	defer cancel()
 	if models, err := b.Refresh(ctx, "work"); err != nil || len(models) != 2 {
 		t.Errorf("out of time, it gave %+v, %v", models, err)
-	}
-}
-
-// The vendor's list is complete, whatever is missing in it.
-func TestTheVendorIsOnlyAskedForItsList(t *testing.T) {
-	var asked []string
-	var kitchen string // the host that stands for the vendor's
-	b := newBakery(t, func(c *Config) {
-		c.HTTP = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
-			if r.URL.Hostname() == "api.anthropic.com" {
-				asked = append(asked, r.URL.Path)
-				r = r.Clone(r.Context())
-				r.URL.Scheme, r.URL.Host = "http", kitchen
-			}
-			return http.DefaultTransport.RoundTrip(r)
-		})}
-	})
-	conn, err := b.connections.Get("work")
-	b.must(err)
-	kitchen = strings.TrimPrefix(conn.BaseURL, "http://")
-	b.must(b.SaveConnection(Connection{Name: "vendor", API: APIMessages}))
-	b.must(b.SetKey("vendor", []byte(secret)))
-	if models, err := b.Refresh(t.Context(), "vendor"); err != nil || len(models) != 2 || !slices.Equal(asked, []string{"/v1/models"}) {
-		t.Errorf("got %+v, %v after %q", models, err, asked)
 	}
 }

@@ -138,6 +138,27 @@ func newBakery(t *testing.T, change func(*Config), script ...fake.Step) *bakery 
 	return b
 }
 
+// both plays a test over each of the APIs.
+func both(t *testing.T, play func(t *testing.T, over API)) {
+	for _, over := range []API{APIMessages, APIResponses, APIChat} {
+		t.Run(string(over), func(t *testing.T) { play(t, over) })
+	}
+}
+
+// over is the user's choice of the API of the connection. "" is none.
+func (b *bakery) over(api API) {
+	b.t.Helper()
+	b.edit(func(c *Connection) { c.API = api })
+}
+
+func (b *bakery) edit(change func(*Connection)) {
+	b.t.Helper()
+	connections, err := b.Connections()
+	b.must(err)
+	change(&connections[0])
+	b.must(b.SaveConnection(connections[0]))
+}
+
 func (b *bakery) must(err error) {
 	b.t.Helper()
 	if err != nil {
@@ -306,11 +327,15 @@ func script(events []Event) string {
 // role.
 func blocks(t *testing.T, r fake.Request) []string {
 	t.Helper()
+	if strings.HasPrefix(string(r.Body), `{"model":`) && bytes.Contains(r.Body, []byte(`"messages":[{"role":"system"`)) {
+		return chatMessages(t, r.Body)
+	}
 	var body struct {
 		Messages []struct {
 			Role    string
 			Content []json.RawMessage
 		}
+		Input []json.RawMessage // of the other API, where not all is a message
 	}
 	if err := json.Unmarshal(r.Body, &body); err != nil {
 		t.Fatal(err)
@@ -321,7 +346,75 @@ func blocks(t *testing.T, r fake.Request) []string {
 			all = append(all, m.Role+" "+string(raw))
 		}
 	}
+	for _, raw := range body.Input {
+		var item struct {
+			Type, Role string
+			Content    []json.RawMessage
+		}
+		if err := json.Unmarshal(raw, &item); err != nil {
+			t.Fatal(err)
+		}
+		if item.Role != "user" {
+			all = append(all, string(raw))
+			continue
+		}
+		for _, part := range item.Content {
+			all = append(all, item.Role+" "+string(part))
+		}
+	}
 	return all
+}
+
+// chatMessages is blocks for Chat Completions. A message of the user is one text
+// there, with the addresses of its images in it, so that more words at its end are
+// just that.
+func chatMessages(t *testing.T, request []byte) []string {
+	t.Helper()
+	var body struct{ Messages []json.RawMessage }
+	if err := json.Unmarshal(request, &body); err != nil {
+		t.Fatal(err)
+	}
+	var all []string
+	for _, raw := range body.Messages {
+		var m struct {
+			Role    string
+			Content json.RawMessage
+		}
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		if m.Role != "user" {
+			all = append(all, string(raw))
+			continue
+		}
+		var text string
+		if json.Unmarshal(m.Content, &text) != nil {
+			var parts []struct {
+				Text  string
+				Image struct{ URL string } `json:"image_url"`
+			}
+			if err := json.Unmarshal(m.Content, &parts); err != nil {
+				t.Fatal(err)
+			}
+			var texts []string
+			for _, p := range parts {
+				texts = append(texts, p.Text+p.Image.URL)
+			}
+			text = strings.Join(texts, "\n\n")
+		}
+		all = append(all, "user "+text)
+	}
+	return all
+}
+
+// goesOn says whether a request's blocks begin with those of an earlier one. The
+// last of those may have become longer.
+func goesOn(before, now []string) bool {
+	n := len(before)
+	if n == 0 {
+		return true
+	}
+	return n <= len(now) && slices.Equal(before[:n-1], now[:n-1]) && strings.HasPrefix(now[n-1], before[n-1])
 }
 
 // posts gives the requests for a reply.

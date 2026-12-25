@@ -39,7 +39,7 @@ func TestLess(t *testing.T) {
 		"named after a guess":      {unsure, view.Proof{}, []string{"what?", "effort", "what?", "what?"}, "E, -, T no, T no"},
 		"named after a wrong one":  {unsure, view.Proof{}, []string{"what?", "what?", "what?", "effort", "what?", "thinking"}, "E, -, TE no, T, T no, -"},
 		"a guess after a name":     {unsure, view.Proof{}, []string{"thinking", "what?", "what?"}, "E, -, E no"},
-		"all is listed":            {listed, view.Proof{}, []string{"thinking", "effort", "what?"}, "TE no, TE no, TE no"},
+		"all is listed":            {listed, view.Proof{}, []string{"thinking", "effort", "what?"}, "TE no, T, T no"},
 		"all is proven":            {unsure, view.Proof{Effort: true, Thinking: true, Carries: true}, []string{"thinking", "effort"}, "TE no, TE no"},
 		"the effort is proven":     {unsure, view.Proof{Effort: true}, []string{"effort", "what?"}, "E, TE no"},
 		"it carries thinking":      {unsure, view.Proof{Effort: true, Carries: true}, []string{"signature in thinking", "what?"}, "EF, EF no"},
@@ -52,7 +52,7 @@ func TestLess(t *testing.T) {
 		"it carries what is taken": {onlyEffort, view.Proof{Effort: true, Thinking: true, Carries: true}, []string{"thinking"}, "E no"},
 		"thinking alone":           {noEffort, view.Proof{}, []string{"effort", "what?"}, "-, T no"},
 		"a model without either":   {log.Options{Model: "bun"}, view.Proof{}, []string{"thinking"}, "- no"},
-		"an effort that is listed": {log.Options{Model: "bun", Effort: "high", Efforts: []string{}}, view.Proof{}, []string{"effort"}, "E no"},
+		"an effort that is listed": {log.Options{Model: "bun", Effort: "high", Efforts: []string{}}, view.Proof{}, []string{"what?", "effort"}, "E no, -"},
 	} {
 		a := newAttempt(c.options)
 		var got []string
@@ -105,7 +105,7 @@ func (b *bakery) createSilent(effort string) *chat {
 	return b.watch(s)
 }
 
-var sentEffort = regexp.MustCompile(`"output_config":\{"effort":"(\w+)"\}`)
+var sentEffort = regexp.MustCompile(`"(?:output_config":\{"effort|reasoning":\{"effort|reasoning_effort)":"(\w+)"`)
 
 // efforts gives the effort that each request had, - for none.
 func (b *bakery) efforts() string {

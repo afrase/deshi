@@ -86,18 +86,19 @@ func TestSaveAndList(t *testing.T) {
 	}
 	bakery := Connection{
 		Name: "bakery", API: Chat, BaseURL: "http://oven.example:8080/v1/", KeyEnv: "OVEN_KEY",
-		Headers: map[string]string{"X-Team": "${TEAM}", "X-Empty": ""}, Extra: json.RawMessage(`{"cache_control":null,"a":"<b>&"}`),
+		Headers: map[string]string{"X-Team": "${TEAM}", "X-Empty": ""}, Extra: map[API]json.RawMessage{Chat: json.RawMessage(`{"cache_control":null,"a":"<b>&"}`)},
 		Reasoning: "reasoning_content", Silence: 90 * time.Second,
 		Limits: map[string]Limits{"rye/large": {Window: 200000, Output: 32000}, "oat": {}},
+		Models: map[string]Said{"rye/large": {API: Responses, Efforts: []string{"low", "very-high"}}, "oat": {NoEffort: true}},
 	}
-	garden := Connection{Name: "garden", API: Messages}
+	garden := Connection{Name: "garden", API: Messages, BaseURL: "https://garden.example"}
 	must(t, s.Save(bakery))
 	must(t, s.Save(garden))
 	all, err := New(s.home, nil).List()
 	must(t, err)
 	for i := range all {
-		if all[i].Extra != nil {
-			all[i].Extra, err = marshal(all[i].Extra)
+		for api, extra := range all[i].Extra {
+			all[i].Extra[api], err = marshal(extra)
 			must(t, err)
 		}
 	}
@@ -135,7 +136,8 @@ func TestRefused(t *testing.T) {
 		"a line break":        func(c *Connection) { c.Name = "a\n" },
 		"a dash first":        func(c *Connection) { c.Name = "-a" },
 		"a long name":         func(c *Connection) { c.Name = strings.Repeat("a", 65) },
-		"no API":              func(c *Connection) { c.API = "" },
+		"an unknown API":      func(c *Connection) { c.API = "telepathy" },
+		"no address":          func(c *Connection) { c.BaseURL = "" },
 		"no scheme":           func(c *Connection) { c.BaseURL = "oven.example" },
 		"another scheme":      func(c *Connection) { c.BaseURL = "ftp://oven.example" },
 		"no host":             func(c *Connection) { c.BaseURL = "https://:443" },
@@ -143,10 +145,14 @@ func TestRefused(t *testing.T) {
 		"a broken password":   func(c *Connection) { c.BaseURL = "https://me:" + madeUp + "%zz@oven.example" },
 		"a query":             func(c *Connection) { c.BaseURL = "https://oven.example?key=" + madeUp },
 		"a key as variable":   func(c *Connection) { c.KeyEnv = madeUp },
-		"extra that is null":  func(c *Connection) { c.Extra = json.RawMessage(`null`) },
-		"extra that is wrong": func(c *Connection) { c.Extra = json.RawMessage(`{"a":`) },
+		"extra that is null":  func(c *Connection) { c.Extra = map[API]json.RawMessage{Chat: json.RawMessage(`null`)} },
+		"extra that is wrong": func(c *Connection) { c.Extra = map[API]json.RawMessage{Chat: json.RawMessage(`{"a":`)} },
+		"extra for no API":    func(c *Connection) { c.Extra = map[API]json.RawMessage{"": json.RawMessage(`{}`)} },
 		"a silence below 0":   func(c *Connection) { c.Silence = -1 },
 		"a window below 0":    func(c *Connection) { c.Limits = map[string]Limits{"rye": {Window: -1}} },
+		"a model's API":       func(c *Connection) { c.Models = map[string]Said{"rye": {API: "telepathy"}} },
+		"an empty effort":     func(c *Connection) { c.Models = map[string]Said{"rye": {Efforts: []string{"low", ""}}} },
+		"an effort and none":  func(c *Connection) { c.Models = map[string]Said{"rye": {Efforts: []string{"low"}, NoEffort: true}} },
 	} {
 		c := good
 		change(&c)
@@ -158,6 +164,27 @@ func TestRefused(t *testing.T) {
 		}
 	}
 	must(t, s.Save(good))
+}
+
+// People write this part of the file by hand, and one mistake in it makes the
+// connection unusable. So each is named.
+func TestWhatIsWrongWithAModel(t *testing.T) {
+	s, _ := newStore(t)
+	for entry, want := range map[string]string{
+		`"models": {"rye": {"efforts": ["low"], "no_effort": true}}`:                   `the model "rye": no_effort says`,
+		`"models": {"rye": {"efforts": ["low", "very high"]}}`:                         `the model "rye": effort 2 of its list has a space`,
+		`"models": {"rye": {"efforts": [""]}}`:                                         `the model "rye": effort 1 of its list is empty`,
+		`"models": {"rye": {"efforts": ["` + strings.Repeat("a", maxEffort+1) + `"]}}`: `the model "rye": effort 1 of its list is longer than 64 bytes`,
+		`"models": {"": {"efforts": ["low"]}}`:                                         "a model without an id",
+		`"models": {"rye": {"api": "telex"}}`:                                          `the model "rye": the API "telex" is not known`,
+		`"limits": {"": {"window": 9}}`:                                                "a model without an id",
+		`"limits": {"rye": {"window": -9}}`:                                            `the model "rye": a limit can't be below zero`,
+	} {
+		write(t, s, `{"connections": [{"name": "bakery", "url": "https://oven.example", `+entry+`}]}`)
+		if _, err := s.Get("bakery"); err == nil || !strings.Contains(err.Error(), "can't be used: ") || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", entry, err)
+		}
+	}
 }
 
 // A key goes to the host it was given for and to no other.
@@ -175,7 +202,6 @@ func TestKeyStaysWithItsHost(t *testing.T) {
 		{Connection{API: Messages, BaseURL: "https://oven.example:8443"}, false},
 		{Connection{API: Messages, BaseURL: "http://oven.example"}, false},
 		{Connection{API: Messages, BaseURL: "http://oven.example:443"}, false},
-		{Connection{API: Messages}, false},
 	} {
 		must(t, s.Save(base))
 		must(t, s.SetKey("bakery", []byte("  "+madeUp+"\n")))
@@ -202,13 +228,25 @@ func TestKeyStaysWithItsHost(t *testing.T) {
 			t.Errorf("after the delete there is %v", keys.keys)
 		}
 	}
+}
 
-	// The two vendors' own addresses are two hosts.
-	must(t, s.Save(Connection{Name: "own", API: Messages}))
-	must(t, s.SetKey("own", []byte(madeUp)))
-	must(t, s.Save(Connection{Name: "own", API: Responses}))
-	if get(t, s, "own").HasKey {
-		t.Error("one vendor's key goes to the other")
+// Older versions took a Messages connection without an address for the vendor's
+// own. It gets the address, and its key is still there.
+func TestAConnectionWithoutAnAddress(t *testing.T) {
+	s, keys := newStore(t)
+	const vendor = "https://api.anthropic.com"
+	keys.keys[keyName("own", vendor+":443")] = madeUp
+	write(t, s, `{"connections": [{"name": "own", "api": "messages", "key_for": "`+vendor+`:443"}, {"name": "pond", "api": "chat"}]}`)
+	if all, err := s.List(); len(all) != 1 || all[0].BaseURL != vendor || err == nil || !strings.Contains(err.Error(), `"pond"`) {
+		t.Errorf("got %+v, %v", all, err)
+	}
+	c := get(t, s, "own")
+	must(t, s.Save(c))
+	if text := read(t, s); !strings.Contains(text, `"url": "`+vendor+`"`) {
+		t.Errorf("after a save the file has %s", text)
+	}
+	if key, err := s.Key(t.Context(), get(t, s, "own")); err != nil || string(key) != madeUp {
+		t.Errorf("the key is %q, %v", key, err)
 	}
 }
 
@@ -232,7 +270,7 @@ func TestAddressEditedByHand(t *testing.T) {
 
 func TestKeyRefused(t *testing.T) {
 	s, keys := newStore(t)
-	must(t, s.Save(Connection{Name: "bakery", API: Messages}))
+	must(t, s.Save(Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example"}))
 	for _, key := range []string{"", " \n", madeUp + "\n" + madeUp, madeUp + " x", madeUp + "ü"} {
 		if err := s.SetKey("bakery", []byte(key)); err == nil || strings.Contains(err.Error(), madeUp) {
 			t.Errorf("%q: %v", key, err)
@@ -278,16 +316,16 @@ func TestUnknownFieldsStay(t *testing.T) {
 	c.BaseURL, c.Silence = "https://garden.example", 0
 	c.Limits = map[string]Limits{"rye": {Output: 3}}
 	must(t, s.Save(c))
-	must(t, s.Save(Connection{Name: "new", API: Chat}))
+	must(t, s.Save(Connection{Name: "new", API: Chat, BaseURL: "https://pond.example"}))
 	var got, want any
 	must(t, json.Unmarshal([]byte(read(t, s)), &got))
 	must(t, json.Unmarshal([]byte(`{
 		"theme": {"dark": true},
 		"connections": [
-			{"name": "bakery", "api": "messages", "url": "https://garden.example", "proxy": "p<1>",
+			{"name": "bakery", "url": "https://garden.example", "proxy": "p<1>",
 			 "limits": {"rye": {"output": 3, "images": 9}}},
 			{"name": "garden", "api": "telepathy", "url": 7},
-			{"name": "new", "api": "chat"}
+			{"name": "new", "speaks": "chat", "url": "https://pond.example"}
 		]
 	}`), &want))
 	if !reflect.DeepEqual(got, want) {
@@ -301,14 +339,14 @@ func TestBrokenByHand(t *testing.T) {
 	s, _ := newStore(t)
 	write(t, s, `{"connections": [
 		{"name": "bakery", "api": "messages", "silence": 300},
-		{"name": "garden", "api": "chat"},
+		{"name": "garden", "api": "chat", "url": "https://garden.example"},
 		{"name": "garden", "api": "messages"},
-		{"name": "pond", "api": "chat", "silence": "long"},
-		{"name": "shed", "api": "chat", "limits": {"rye": 5}},
+		{"name": "pond", "api": "chat", "url": "https://pond.example", "silence": "long"},
+		{"name": "shed", "api": "chat", "url": "https://shed.example", "limits": {"rye": 5}},
 		"what"
 	]}`)
 	all, err := s.List()
-	if len(all) != 1 || all[0].Name != "garden" || all[0].API != Chat || err == nil {
+	if len(all) != 1 || all[0].Name != "garden" || all[0].old || all[0].API != "" || err == nil {
 		t.Errorf("got %+v, %v", all, err)
 	}
 	for _, name := range []string{"bakery", "garden", "pond", "shed"} {
@@ -319,14 +357,14 @@ func TestBrokenByHand(t *testing.T) {
 	if _, err := s.Get("bakery"); err == nil {
 		t.Error("a broken connection was given")
 	}
-	must(t, s.Save(Connection{Name: "bakery", API: Messages}))
+	must(t, s.Save(Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example"}))
 	if c := get(t, s, "bakery"); c.Silence != 0 {
 		t.Errorf("got %+v", c)
 	}
 
 	// A file that is no JSON is never written over.
 	write(t, s, `{"connections": [`)
-	if err := s.Save(Connection{Name: "bakery", API: Messages}); err == nil || !strings.Contains(err.Error(), connectionsName) {
+	if err := s.Save(Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example"}); err == nil || !strings.Contains(err.Error(), connectionsName) {
 		t.Errorf("a broken file: %v", err)
 	}
 	if got := read(t, s); got != `{"connections": [` {
@@ -344,9 +382,9 @@ func TestTwoPrograms(t *testing.T) {
 			own := New(s.home, &memory{keys: map[string]string{}})
 			var err error
 			for i := range each {
-				c := Connection{Name: fmt.Sprintf("c%d-%d", p, i), API: Messages}
+				c := Connection{Name: fmt.Sprintf("c%d-%d", p, i), API: Messages, BaseURL: "https://oven.example"}
 				_, listErr := own.List()
-				err = errors.Join(err, own.Save(c), own.SaveModels(c, []Model{{ID: "rye"}}), listErr)
+				err = errors.Join(err, own.Save(c), own.SaveListing(c, Listing{Models: []Model{{ID: "rye"}}}), listErr)
 			}
 			errs <- err
 		}()
@@ -362,52 +400,97 @@ func TestTwoPrograms(t *testing.T) {
 		t.Errorf("%d connections, want %d", len(all), programs*each)
 	}
 	for _, c := range all {
-		if models, err := s.Models(c); err != nil || len(models) != 1 {
-			t.Errorf("%s: %v, %v", c.Name, models, err)
+		if l, err := s.Listing(c); err != nil || len(l.Models) != 1 {
+			t.Errorf("%s: %v, %v", c.Name, l, err)
 		}
 	}
 }
 
-func TestModels(t *testing.T) {
+func TestListing(t *testing.T) {
 	s, _ := newStore(t)
-	c := Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example", Limits: map[string]Limits{
+	c := Connection{Name: "bakery", BaseURL: "https://oven.example", Limits: map[string]Limits{
 		"rye": {Output: 5}, "spelt": {Window: 7}, "oat": {},
-	}}
+	}, Models: map[string]Said{"rye": {API: Chat}, "millet": {Efforts: []string{"low"}}}}
 	must(t, s.Save(c))
-	typed := []Model{{ID: "oat"}, {ID: "rye", Limits: Limits{Output: 5}}, {ID: "spelt", Limits: Limits{Window: 7}}}
-	want := func(c Connection, want []Model) {
+	typed := []Model{{ID: "millet"}, {ID: "oat"}, {ID: "rye", Limits: Limits{Output: 5}}, {ID: "spelt", Limits: Limits{Window: 7}}}
+	want := func(c Connection, want Listing) {
 		t.Helper()
-		if got, err := s.Models(c); err != nil || !reflect.DeepEqual(got, want) {
+		if got, err := s.Listing(c); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("got  %+v, %v\nwant %+v", got, err, want)
 		}
 	}
-	want(c, typed)
+	want(c, Listing{Key: KeyBearer, Models: typed})
 
-	must(t, s.SaveModels(c, []Model{
-		{ID: "wheat", Name: "Wheat", Limits: Limits{Window: 1, Output: 2}, Adaptive: new(true), Efforts: []string{"low", "high"}},
-		{ID: "rye", Limits: Limits{Window: 3, Output: 4}, Adaptive: new(false), Efforts: []string{}},
-	}))
-	want(c, []Model{
-		{ID: "wheat", Name: "Wheat", Limits: Limits{Window: 1, Output: 2}, Adaptive: new(true), Efforts: []string{"low", "high"}},
-		{ID: "rye", Limits: Limits{Window: 3, Output: 5}, Adaptive: new(false), Efforts: []string{}},
-		{ID: "oat"},
-		{ID: "spelt", Limits: Limits{Window: 7}},
-	})
+	wheat := Model{
+		ID: "wheat", Name: "Wheat", Limits: Limits{Window: 1, Output: 2}, APIs: []API{Responses, Chat},
+		Adaptive: new(true), Efforts: []string{"low", "high"},
+	}
+	rye := Model{ID: "rye", Limits: Limits{Window: 3, Output: 4}, Adaptive: new(false), Efforts: []string{}}
+	must(t, s.SaveListing(c, Listing{Root: new("/v1"), Key: KeyBearer, Models: []Model{wheat, rye}}))
+	rye.Limits.Output = 5
+	listed := Listing{Root: new("/v1"), Key: KeyBearer, Models: []Model{wheat, rye, {ID: "millet"}, {ID: "oat"}, {ID: "spelt", Limits: Limits{Window: 7}}}}
+	want(c, listed)
+
+	// What a server names later stays until it is asked again.
+	must(t, s.Learn(c, "oat", Chat, Found{Refused: []string{"max"}, Efforts: []string{"low", "high"}}))
+	must(t, s.Learn(c, "oat", Chat, Found{Refused: []string{"max", "low"}, Without: []string{"include"}}))
+	listed.Found = map[string]map[API]Found{"oat": {Chat: {
+		Efforts: []string{"low", "high"}, Refused: []string{"max", "low"}, Without: []string{"include"},
+	}}}
+	want(c, listed)
 
 	// Another address has other models.
 	moved := c
 	moved.BaseURL = "https://garden.example"
-	want(moved, typed)
+	want(moved, Listing{Key: KeyBearer, Models: typed})
+	must(t, s.Learn(moved, "oat", Messages, Found{NoEffort: true}))
+	want(c, listed) // it has not moved yet
+	must(t, s.Save(moved))
+	must(t, s.Learn(moved, "oat", Messages, Found{NoEffort: true}))
+	want(moved, Listing{Key: KeyBearer, Models: typed, Found: map[string]map[API]Found{"oat": {Messages: {NoEffort: true}}}})
+	want(c, Listing{Key: KeyBearer, Models: typed})
 
 	must(t, s.Delete("bakery"))
-	want(c, typed)
+	want(moved, Listing{Key: KeyBearer, Models: typed})
+}
+
+// A turn goes on at the address that it began with, also when the user has corrected
+// that. What it learns there changes nothing of what is known of the new one, and it
+// brings no deleted connection back.
+func TestWhatIsLearnedAtAnOldAddress(t *testing.T) {
+	s, _ := newStore(t)
+	old := Connection{Name: "bakery", BaseURL: "https://oven.example"}
+	must(t, s.Save(old))
+	now := old
+	now.BaseURL += "/v1"
+	must(t, s.Save(now))
+	must(t, s.SaveListing(now, Listing{Key: KeyBearer, Models: []Model{{ID: "rye", Limits: Limits{Window: 9}}}}))
+	learn := func() {
+		t.Helper()
+		must(t, s.Moved(old, "rye", []API{Responses}, Chat))
+		must(t, s.Learn(old, "rye", Chat, Found{NoEffort: true}))
+		must(t, s.Reached(old, KeyHeader, ""))
+		if err := s.SaveListing(old, Listing{Models: []Model{{ID: "oat"}}}); err == nil {
+			t.Error("the list of another address was kept")
+		}
+	}
+	learn()
+	if l, err := s.Listing(now); err != nil || len(l.Models) != 1 || l.Models[0].Limits.Window != 9 || l.Found != nil || l.Key != KeyBearer {
+		t.Errorf("then it knows %+v, %v", l, err)
+	}
+	must(t, s.Delete("bakery"))
+	learn()
+	must(t, s.Save(old))
+	if l, err := s.Listing(old); err != nil || l.Models != nil || l.Found != nil {
+		t.Errorf("a new one of the name begins with %+v, %v", l, err)
+	}
 }
 
 // The server's longest reply has to leave room for the chat in a window that the
 // user typed. One that the user typed too is left alone.
 func TestTheReplyInATypedWindow(t *testing.T) {
 	s, _ := newStore(t)
-	c := Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example"}
+	c := Connection{Name: "bakery", BaseURL: "https://oven.example"}
 	must(t, s.Save(c))
 	for _, l := range []struct{ server, typed, want Limits }{
 		{Limits{Window: 200_000, Output: 64_000}, Limits{}, Limits{Window: 200_000, Output: 64_000}},
@@ -418,32 +501,151 @@ func TestTheReplyInATypedWindow(t *testing.T) {
 		{Limits{Window: 200_000}, Limits{Window: 60_000}, Limits{Window: 60_000}},
 	} {
 		c.Limits = map[string]Limits{"rye": l.typed}
-		must(t, s.SaveModels(c, []Model{{ID: "rye", Limits: l.server}}))
-		if got, err := s.Models(c); err != nil || len(got) != 1 || got[0].Limits != l.want {
+		must(t, s.SaveListing(c, Listing{Models: []Model{{ID: "rye", Limits: l.server}}}))
+		if got, err := s.Listing(c); err != nil || len(got.Models) != 1 || got.Models[0].Limits != l.want {
 			t.Errorf("%+v with %+v typed: got %+v, %v", l.server, l.typed, got, err)
 		}
 	}
 }
 
-// What a server didn't say is another answer than no, also in a file of an
-// older version, which left a no out.
-func TestWhatAServerDidNotSay(t *testing.T) {
+// What an older version wrote is still read. What the server didn't say is
+// another answer than no there, although that version left a no out. Its API was
+// nobody's choice, and its extra fields are for that API alone.
+func TestFilesOfAnOlderVersion(t *testing.T) {
 	s, _ := newStore(t)
-	c := Connection{Name: "bakery", API: Messages, BaseURL: "https://oven.example"}
-	must(t, s.Save(c))
+	write(t, s, `{"connections": [{"name": "bakery", "api": "messages", "url": "https://oven.example", "extra": {"a": 1}}]}`)
 	must(t, os.WriteFile(filepath.Join(s.home, modelsName), []byte(`{"bakery":{"from":"messages https://oven.example","models":[
 		{"id":"rye","efforts":["low"]},{"id":"oat","efforts":[]},{"id":"spelt","adaptive":true,"efforts":["low"]},{"id":"wheat"}]}}`), 0o600))
-	want := func(want ...Model) {
+	c := get(t, s, "bakery")
+	if c.API != "" || len(c.Extra) != 1 || string(c.Extra[Messages]) != `{"a": 1}` {
+		t.Errorf("got %+v", c)
+	}
+	low := []string{"low"}
+	only := []API{Messages} // which alone names efforts so
+	want := Listing{Root: new("/v1"), Key: KeyHeader, Models: []Model{
+		{ID: "rye", Adaptive: new(false), Efforts: low, APIs: only},
+		{ID: "oat", Adaptive: new(false), Efforts: []string{}},
+		{ID: "spelt", Adaptive: new(true), Efforts: low, APIs: only}, {ID: "wheat"},
+	}}
+	check := func(when string) {
 		t.Helper()
-		if got, err := s.Models(c); err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("got  %+v, %v\nwant %+v", got, err, want)
+		if got, err := s.Listing(c); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s\ngot  %+v, %v\nwant %+v", when, got, err, want)
 		}
 	}
-	want(
-		Model{ID: "rye", Adaptive: new(false), Efforts: []string{"low"}}, Model{ID: "oat", Adaptive: new(false), Efforts: []string{}},
-		Model{ID: "spelt", Adaptive: new(true), Efforts: []string{"low"}}, Model{ID: "wheat"},
-	)
-	now := []Model{{ID: "rye", Adaptive: new(false)}, {ID: "oat", Adaptive: new(true)}, {ID: "wheat"}}
-	must(t, s.SaveModels(c, now))
-	want(now...)
+	check("as it was")
+	must(t, s.Learn(c, "wheat", Messages, Found{Refused: low}))
+	want.Found = map[string]map[API]Found{"wheat": {Messages: {Refused: low}}}
+	check("written anew")
+
+	// Of a model that says nothing the old API says nothing either.
+	l, err := s.Listing(c)
+	must(t, err)
+	for id, want := range map[string]API{"rye": Messages, "oat": Responses, "wheat": Responses} {
+		if m := l.Model(c, id, ""); m.API != want {
+			t.Errorf("%s is asked over %s", id, m.API)
+		}
+	}
+
+	// How the server is reached stays, whatever the user picks.
+	c.API = Chat
+	must(t, s.Save(c))
+	if now := get(t, s, "bakery"); now.API != Chat || !now.old || len(now.Extra[Messages]) == 0 {
+		t.Errorf("after a save: %+v", now)
+	}
+	c.API, c.BaseURL = "", "https://oven.example/"
+	must(t, s.Save(c))
+	if now := get(t, s, "bakery"); !now.old {
+		t.Errorf("at the same address: %+v", now)
+	}
+	// With the version in the address the paths may begin right behind it.
+	c.BaseURL = "https://oven.example/v1"
+	must(t, s.Save(c))
+	c = get(t, s, "bakery")
+	if l, err := s.Listing(c); err != nil || c.old || l.Root != nil {
+		t.Errorf("at another address: %+v, %+v, %v", c, l, err)
+	}
+}
+
+// What is known of a model comes from the server's list, its refusals and the
+// user, and each is named.
+func TestWhatIsKnownOfAModel(t *testing.T) {
+	low, all, none := []string{"low"}, []string{"low", "high"}, []string{}
+	for name, c := range map[string]struct {
+		listed []string
+		said   Said
+		found  Found
+		want   []string
+		from   Source
+	}{
+		"nobody says":             {nil, Said{}, Found{}, nil, FromNobody},
+		"the server does":         {all, Said{}, Found{}, all, FromServer},
+		"it says none":            {none, Said{}, Found{}, none, FromServer},
+		"a refusal names them":    {nil, Said{}, Found{Efforts: all, Refused: []string{"max"}}, all, FromRefusal},
+		"a listed one is refused": {all, Said{}, Found{Refused: []string{"high"}, Efforts: []string{"low", "mid"}}, low, FromServer},
+		"all are refused":         {all, Said{}, Found{Refused: all}, nil, FromNobody},
+		"it knows no such field":  {all, Said{}, Found{NoEffort: true}, none, FromRefusal},
+		"only the user does":      {nil, Said{Efforts: all}, Found{}, all, FromUser},
+		"the user adds one":       {low, Said{Efforts: []string{"high", "low"}}, Found{}, all, FromServer},
+		"the user mistyped it":    {nil, Said{Efforts: []string{"hihg"}}, Found{Refused: []string{"hihg"}}, nil, FromNobody},
+		"beside a good one":       {nil, Said{Efforts: []string{"hihg"}}, Found{Refused: []string{"hihg"}, Efforts: all}, all, FromRefusal},
+		"the user says none":      {all, Said{NoEffort: true}, Found{}, none, FromUser},
+		"the user knows better":   {none, Said{Efforts: low}, Found{NoEffort: true}, low, FromUser},
+	} {
+		l := Listing{Models: []Model{{ID: "rye", Efforts: c.listed}}, Found: map[string]map[API]Found{"rye": {Messages: c.found, Responses: {NoEffort: true}}}}
+		m := l.Model(Connection{Models: map[string]Said{"rye": c.said}}, "rye", Messages)
+		if !reflect.DeepEqual(m.Efforts, c.want) || m.EffortsFrom != c.from || m.API != Messages {
+			t.Errorf("%s: got %#v", name, m)
+		}
+	}
+}
+
+// The user comes first, then the server's list, then what a turn has shown, and
+// then the order in which all are tried.
+func TestTheAPIOfAModel(t *testing.T) {
+	no := Found{No: true}
+	for name, c := range map[string]struct {
+		conn   Connection
+		listed []API
+		found  map[API]Found
+		want   []API
+		from   Source
+	}{
+		"nobody says":            {Connection{}, nil, nil, []API{Responses, Messages, Chat}, FromNobody},
+		"the server does":        {Connection{}, []API{Messages}, nil, []API{Messages, Responses, Chat}, FromServer},
+		"it lists them all":      {Connection{}, []API{Messages, Chat, Responses}, nil, []API{Responses, Messages, Chat}, FromServer},
+		"a turn has shown it":    {Connection{}, nil, map[API]Found{Responses: no}, []API{Messages, Chat, Responses}, FromRefusal},
+		"two have refused it":    {Connection{}, nil, map[API]Found{Responses: no, Messages: no}, []API{Chat, Responses, Messages}, FromRefusal},
+		"the list was wrong":     {Connection{}, []API{Responses}, map[API]Found{Responses: no}, []API{Messages, Chat, Responses}, FromRefusal},
+		"the user, for all":      {Connection{API: Messages}, []API{Responses}, nil, []API{Messages}, FromUser},
+		"the user, for this one": {Connection{API: Messages, Models: map[string]Said{"rye": {API: Responses}}}, nil, map[API]Found{Responses: no}, []API{Responses}, FromUser},
+		"the user, for another":  {Connection{Models: map[string]Said{"oat": {API: Messages}}}, nil, nil, []API{Responses, Messages, Chat}, FromNobody},
+		"of an older version":    {Connection{old: true}, nil, nil, []API{Responses, Messages, Chat}, FromNobody},
+		"only the last one":      {Connection{}, []API{Chat}, nil, []API{Chat, Responses, Messages}, FromServer},
+	} {
+		l := Listing{Models: []Model{{ID: "rye", APIs: c.listed}}, Found: map[string]map[API]Found{"rye": c.found}}
+		if got, from := l.APIsFor(c.conn, "rye"); !slices.Equal(got, c.want) || from != c.from {
+			t.Errorf("%s: got %q, %q", name, got, from)
+		}
+	}
+}
+
+// What answered last is asked first, also if it was once refused.
+func TestMoved(t *testing.T) {
+	s, _ := newStore(t)
+	c := Connection{Name: "bakery", BaseURL: "https://oven.example"}
+	must(t, s.Save(c))
+	must(t, s.Learn(c, "rye", Responses, Found{Refused: []string{"max"}}))
+	for _, to := range []API{Messages, Responses, Messages} {
+		from := map[API]API{Messages: Responses, Responses: Messages}[to]
+		must(t, s.Moved(c, "rye", []API{from}, to))
+		l, err := s.Listing(c)
+		must(t, err)
+		if m := l.Model(c, "rye", ""); m.API != to || m.APIFrom != FromRefusal {
+			t.Errorf("after a move to %s it is %+v", to, m)
+		}
+		if got := l.Found["rye"][Responses].Refused; len(got) != 1 {
+			t.Errorf("the effort is forgotten: %q", got)
+		}
+	}
 }

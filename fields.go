@@ -1,0 +1,127 @@
+package deshi
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/api/completions"
+	"github.com/afrase/deshi/internal/api/messages"
+	"github.com/afrase/deshi/internal/api/responses"
+	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/view"
+)
+
+// optional gives the fields that the adapter for an API adds by itself.
+func optional(a string) []api.Optional {
+	switch API(a) {
+	case APIMessages:
+		return messages.Optional
+	case APIResponses:
+		return responses.Optional
+	case APIChat:
+		return completions.Optional
+	default:
+		return nil
+	}
+}
+
+// withoutNamed leaves out the fields of ours that a failure names. They stay
+// out, also if something else was wrong too.
+func (a *attempt) withoutNamed(failure *log.Error) bool {
+	if a.begun {
+		return false
+	}
+	var names []string
+	for _, f := range optional(a.options.API) {
+		if !slices.Contains(a.options.Without, f.Name) && a.says(failure, f.Words...) && (!f.Valued || isUnknown(failure)) {
+			names = append(names, f.Name)
+		}
+	}
+	if names == nil {
+		return false
+	}
+	a.found.Without = append(a.found.Without, names...)
+	a.options.Without = slices.Concat(a.options.Without, names)
+	if a.before != nil {
+		a.before.Without = slices.Concat(a.before.Without, names)
+	}
+	return true
+}
+
+// unknown is how servers say that they don't know a field, and not that its value is
+// wrong.
+var unknown = regexp.MustCompile(`unknown|unrecogni[sz]ed|unexpected|unsupported (parameter|field|argument|property)|` +
+	`not (supported|permitted|allowed|recogni[sz]ed)|(does not|doesn't) support|extra (input|field|parameter)|additional propert`)
+
+func isUnknown(failure *log.Error) bool {
+	switch failure.Code {
+	case "unsupported_parameter", "unknown_parameter":
+		return true
+	default:
+		return unknown.MatchString(strings.ToLower(failure.Message))
+	}
+}
+
+// guessable gives the fields of ours that may be what a server doesn't take if
+// it doesn't say what. p.Effort says that it has answered a request with all of
+// them.
+func (a *attempt) guessable(p view.Proof) []string {
+	var names []string
+	for _, f := range optional(a.options.API) {
+		if f.Guess && !p.Effort && !slices.Contains(a.options.Without, f.Name) {
+			names = append(names, f.Name)
+		}
+	}
+	return names
+}
+
+// noted keeps what a failure that names the effort says of the levels.
+func (a *attempt) noted(failure *log.Error) {
+	switch failure.Code {
+	case "unsupported_parameter", "unknown_parameter":
+		a.found.NoEffort = true
+		return
+	}
+	a.found.Refused = []string{a.options.Effort}
+	a.found.Efforts = levelsIn(failure.Message, a.options.Effort)
+	a.options.Named = a.found.Efforts
+	if a.before != nil {
+		a.before.Named = a.found.Efforts
+	}
+}
+
+const quoted = "['\"`]([a-z0-9_-]{1,32})['\"`]"
+
+var (
+	levelRun = regexp.MustCompile(quoted + `(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+)` + quoted + `)+(\s*:)?`)
+	level    = regexp.MustCompile(quoted)
+)
+
+// levelsIn gives the efforts that a refusal names: one unbroken list of quoted
+// words. If there are two that differ, nobody knows which one it is, and nil is
+// no answer. Some servers write out a structure of their own around their words,
+// so a word in front of a colon is the name of a field, and so is any that
+// speaks of the effort itself.
+func levelsIn(message, refused string) []string {
+	var found []string
+	for _, run := range levelRun.FindAllString(message, -1) {
+		var words []string
+		for _, m := range level.FindAllStringSubmatch(run, -1) {
+			words = append(words, m[1])
+		}
+		if strings.HasSuffix(run, ":") {
+			words = words[:len(words)-1]
+		}
+		if len(words) < 2 || slices.ContainsFunc(words, func(w string) bool { return strings.Contains(w, "effort") }) {
+			continue
+		}
+		words = slices.DeleteFunc(words, func(w string) bool { return w == refused })
+		if found != nil && !slices.Equal(found, words) {
+			return nil
+		}
+		found = words
+	}
+	return found
+}

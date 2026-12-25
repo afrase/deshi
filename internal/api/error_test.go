@@ -28,10 +28,10 @@ func serve(t *testing.T, h http.Handler) *Connection {
 	t.Helper()
 	web := httptest.NewServer(h)
 	t.Cleanup(web.Close)
-	return connect(t, web.URL)
+	return reach(t, web.URL)
 }
 
-func connect(t *testing.T, url string) *Connection {
+func reach(t *testing.T, url string) *Connection {
 	t.Helper()
 	client := NewClient()
 	t.Cleanup(client.CloseIdleConnections)
@@ -122,6 +122,44 @@ func TestWords(t *testing.T) {
 	e = failed(t, serve(t, answer{status: 400, body: `{"error":{"message":"m"},"request_id":"req_8"}`}))
 	if e.RequestID != "req_8" || e.Error() != "refused (400): m" {
 		t.Errorf("got %+v", e)
+	}
+}
+
+// The APIs have other forms for an error inside a reply, and a gateway may give
+// a status there as its code.
+func TestAnErrorInsideAReply(t *testing.T) {
+	const words = "No bread"
+	for body, want := range map[string]Error{
+		`{"type":"error","code":"rate_limit_exceeded","message":"No bread","param":null,"sequence_number":3}`:                   {Kind: RateLimit, Code: "rate_limit_exceeded"},
+		`{"type":"error","code":"context_length_exceeded","message":"No bread","param":"input"}`:                                {Kind: TooBig, Code: "context_length_exceeded", Param: "input"},
+		`{"type":"error","code":"overloaded_error","message":"No bread"}`:                                                       {Kind: Overloaded, Code: "overloaded_error"},
+		`{"type":"error","code":"ERR_OVEN","message":"No bread"}`:                                                               {Kind: Broken, Code: "ERR_OVEN"},
+		`{"type":"response.failed","response":{"id":"r","output":[],"error":{"code":"server_error","message":"No bread"}}}`:     {Kind: ServerError, Code: "server_error"},
+		`{"type":"response.failed","response":{"error":{"code":"invalid_image_format","message":"No bread"}}}`:                  {Kind: Refused, Code: "invalid_image_format"},
+		`{"type":"response.failed","response":{"error":{"code":"misalignment_policy_violation","message":"No bread"}}}`:         {Kind: NotAllowed, Code: "misalignment_policy_violation"},
+		`{"id":"x","choices":[],"error":{"code":429,"message":"No bread"}}`:                                                     {Kind: RateLimit},
+		`{"error":{"code":"400","type":"None","param":"None","message":"No bread"}}`:                                            {Kind: Refused},
+		`{"error":{"code":"unsupported_value","type":"invalid_request_error","param":"reasoning.effort","message":"No bread"}}`: {Kind: Refused, Code: "unsupported_value", Param: "reasoning.effort"},
+		`{"error":{"code":7,"message":"No bread"}}`:                                                                             {Kind: Broken},
+	} {
+		want.Message = words
+		c := serve(t, answer{200, map[string]string{"Content-Type": "text/event-stream"}, "data: " + body + "\n\n"})
+		events, err := c.Post(t.Context(), "/bake", http.Header{}, []byte(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := events.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e, ok := errors.AsType[*Error](events.Failure(data)); !ok || *e != want {
+			t.Errorf("%s\ngot  %+v\nwant %+v", body, e, want)
+		}
+		events.Close()
+	}
+	// Without a reason the whole reply is no message.
+	if f := readFailure([]byte(`{"type":"response.failed","response":{"output":["long"],"error":null}}`)); strings.Contains(f.message, "long") {
+		t.Errorf("got %+v", f)
 	}
 }
 

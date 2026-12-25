@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,8 +16,9 @@ import (
 
 // request is what the flags of a prompt say.
 type request struct {
-	prompt, model, effort, folder, resume string
-	json                                  bool
+	prompt, model, effort, folder, resume, text string
+
+	json bool
 }
 
 func prompt(ctx context.Context, args []string, std streams) (err error) {
@@ -27,6 +29,7 @@ func prompt(ctx context.Context, args []string, std streams) (err error) {
 	flags.StringVar(&r.effort, "effort", "", "")
 	flags.StringVar(&r.folder, "folder", "", "")
 	flags.StringVar(&r.resume, "resume", "", "")
+	flags.StringVar(&r.text, "prompt", "", "")
 	flags.BoolVar(&r.json, "json", false, "")
 	if err := parse(flags, args); err != nil {
 		return err
@@ -36,8 +39,14 @@ func prompt(ctx context.Context, args []string, std streams) (err error) {
 		return wrong("it needs a prompt: -p PROMPT")
 	case r.resume != "" && r.folder != "":
 		return wrong("a chat stays in its folder, so --resume and --folder don't go together")
+	case r.resume != "" && r.text != "":
+		return wrong("a chat keeps the text it began with, so --resume and --prompt don't go together")
 	}
-	harness, err := newHarness()
+	text, err := firstText(r.text, std)
+	if err != nil {
+		return err
+	}
+	harness, err := newHarness(text)
 	if err != nil {
 		return err
 	}
@@ -53,6 +62,25 @@ func prompt(ctx context.Context, args []string, std streams) (err error) {
 	}
 	say(std.err, "Chat "+session.Info().ID)
 	return r.play(ctx, session, std)
+}
+
+// firstText reads the file with what the chat begins with, "" for none.
+func firstText(file string, std streams) (string, error) {
+	if file == "" {
+		return "", nil
+	}
+	data, err := os.ReadFile(file) //nolint:gosec // the user names it
+	if err != nil {
+		return "", err
+	}
+	text := strings.TrimSpace(string(data))
+	if text == "" {
+		return "", fmt.Errorf("%s is empty", file)
+	}
+	if !strings.Contains(text, "<note>") {
+		say(std.err, "The text in "+file+" doesn't say what <note> tags are. deshi tells the model in them what happens, as when a command ends.")
+	}
+	return text, nil
 }
 
 // session gives the chat, with the picked model.
@@ -135,7 +163,7 @@ func (r request) play(ctx context.Context, s *deshi.Session, std streams) error 
 		}
 		switch b := e.Body.(type) {
 		case deshi.OptionsChanged:
-			tellRefused(b, std)
+			tellChanged(b, std)
 		case deshi.Reply:
 			last = b.Text
 		case deshi.TurnEnded:
@@ -155,9 +183,17 @@ func (r request) play(ctx context.Context, s *deshi.Session, std streams) error 
 	return errors.New("the chat was closed")
 }
 
-func tellRefused(o deshi.OptionsChanged, std streams) {
+// tellChanged says what the server didn't take.
+func tellChanged(o deshi.OptionsChanged, std streams) {
+	if o.Moved != "" {
+		say(std.err, fmt.Sprintf("The model is asked over %s now. The server refused %s", o.API, o.Moved))
+	}
 	if o.Refused != "" {
-		say(std.err, "The model doesn't take the effort "+o.Refused+". It goes on with the server's default.")
+		line := "The model doesn't take the effort " + o.Refused + ". It goes on with the server's default."
+		if len(o.Named) > 0 {
+			line += " The server named " + strings.Join(o.Named, ", ") + "."
+		}
+		say(std.err, line)
 	}
 }
 

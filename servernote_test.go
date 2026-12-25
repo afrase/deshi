@@ -286,7 +286,7 @@ func TestServersThatDoNotFit(t *testing.T) {
 // A message in a turn brings the news too, and so does Continue.
 func TestServersAreToldInATurn(t *testing.T) {
 	hold := make(chan struct{})
-	b := newBakery(t, nil, fake.Reply{fake.Text("I look."), fake.Silence(hold)}, fake.Reply{fake.Text("Yes.")}, fake.HTTPError{Status: 401, Body: "who?"}, fake.Reply{fake.Text("Yes.")})
+	b := newBakery(t, nil, fake.Reply{fake.Text("I look."), fake.Silence(hold)}, fake.Reply{fake.Text("Yes.")}, fake.HTTPError{Status: 402, Body: "pay"}, fake.Reply{fake.Text("Yes.")})
 	c := b.create()
 	c.say("Bake")
 	c.wait("text", func(events []Event) bool { return count[Text](events, nil) > 0 })

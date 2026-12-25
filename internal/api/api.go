@@ -7,6 +7,7 @@ import (
 	"context"
 	"regexp"
 
+	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -26,9 +27,6 @@ type Adapter interface {
 	// complete reply may run a command. The error is an *Error, or that of
 	// ctx if the caller gave up.
 	Stream(ctx context.Context, body []byte, on func(Delta)) (log.Reply, error)
-	// Models asks for the server's whole list. What a gateway leaves out of it
-	// is asked for apart, for a few seconds, and is no error if it isn't there.
-	Models(ctx context.Context) ([]Model, error)
 }
 
 // Request is a chat with the model that is asked to go on with it.
@@ -36,11 +34,26 @@ type Request struct {
 	Chat     view.Request
 	Model    string
 	Effort   string // "" is the server's default, and isn't sent
+	Window   int64  // of the model, in tokens; 0: unknown
 	Output   int64  // tokens in the longest reply; 0: unknown
+	Typed    bool   // the user has set Output, so it is sent where it needn't be
 	Adaptive bool   // ask for adaptive thinking
 	NoCalls  bool   // the model has to answer in words
+	// Without has the Optional fields that the server doesn't take, by name.
+	Without []string
 	// Image reads an image of the chat.
 	Image func(log.Image) ([]byte, error)
+}
+
+// Optional is a field that an adapter adds to each request by itself. A server
+// that doesn't take it still gives a good reply without.
+type Optional struct {
+	Name  string
+	Words []string // by which a refusal may name it, in lower case
+	Guess bool     // to be left out too if a refusal names nothing
+	// Valued says that the value is the user's, and only the name is ours. The field
+	// is left out if the server doesn't know it, but not if the value is refused.
+	Valued bool
 }
 
 var notInNames = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
@@ -62,5 +75,7 @@ type Model struct {
 	ID, Name       string
 	Window, Output int64    // tokens; 0: not said
 	Adaptive       *bool    // it takes adaptive thinking; nil: not said
-	Efforts        []string // weakest first; nil: not said
+	Efforts        []string // nil: not said; empty: it takes none
+	APIs           []connect.API
+	Other          bool // the server says that it isn't for a chat
 }

@@ -27,19 +27,33 @@ const (
 // the largest limits, but also the models that the first only has as "oven/*".
 var infoPaths = []string{"/v1/model/info", "/model_group/info"}
 
-// Complete asks a gateway for what its list of models left out, if a model has
-// no window, and puts it into the list. Many servers know nothing of this, so
+// complete looks for what the list of models left out, as long as a model has no
+// window or no efforts, and puts it into the list. both says that this was
+// Anthropic's list already. Many servers know nothing of the other places, so
 // whatever goes wrong the list stays as it is.
-func (c *Connection) Complete(ctx context.Context, header http.Header, models []Model) {
+func (c *Connection) complete(ctx context.Context, both bool, models []Model) {
 	ctx, cancel := context.WithTimeout(ctx, infoWait)
 	defer cancel()
+	if !both && lacking(models) {
+		more, _ := c.models(ctx, MessagesHeader()) // the first list is there
+		of := map[string]Model{}
+		for _, m := range more {
+			of[m.ID] = m
+		}
+		for i := range models {
+			models[i].fill(of[models[i].ID])
+		}
+	}
+	at := *c
+	at.Root = "" // these paths have the version in them, or none
+	at.URL = version.ReplaceAllString(strings.TrimRight(c.URL, "/"), "")
 	known := map[string]*info{}
 	for _, path := range infoPaths {
-		if !slices.ContainsFunc(models, func(m Model) bool { return m.Window == 0 }) {
+		if !lacking(models) {
 			return
 		}
 		var answer struct{ Data []json.RawMessage }
-		if c.Get(ctx, path, nil, header, "data", &answer) != nil {
+		if at.Get(ctx, path, nil, http.Header{}, "data", &answer) != nil {
 			continue
 		}
 		for id, i := range readInfo(answer.Data) {
@@ -55,16 +69,48 @@ func (c *Connection) Complete(ctx context.Context, header http.Header, models []
 	}
 }
 
+func lacking(models []Model) bool {
+	return slices.ContainsFunc(models, func(m Model) bool { return m.Window == 0 || m.Efforts == nil })
+}
+
+// fill puts in what m lacks and more has.
+func (m *Model) fill(more Model) {
+	m.Window, m.Output = cmp.Or(m.Window, more.Window), cmp.Or(m.Output, more.Output)
+	if m.Adaptive == nil {
+		m.Adaptive = more.Adaptive
+	}
+	if m.Efforts == nil {
+		m.Efforts = more.Efforts
+	}
+	if m.APIs == nil && !m.Other {
+		m.APIs = more.APIs
+	}
+	if m.Name == m.ID && more.Name != "" {
+		m.Name = more.Name
+	}
+}
+
 // info is what a gateway says of a model.
 type info struct {
 	window, output int64 // 0: not said
 	plain, thinks  bool  // a deployment doesn't reason, one does
+	other          bool  // it isn't for a chat
+	efforts, paths []string
 }
 
 type infoFields struct {
-	Window    count `json:"max_input_tokens"`
-	Output    count `json:"max_output_tokens"`
-	Reasoning any   `json:"supports_reasoning"` // in a *bool a "yes" would be a no
+	Window    count    `json:"max_input_tokens"`
+	Output    count    `json:"max_output_tokens"`
+	Reasoning any      `json:"supports_reasoning"` // in a *bool a "yes" would be a no
+	Efforts   []string `json:"supported_reasoning_efforts"`
+	Endpoints []string `json:"supported_endpoints"`
+	Mode      string   `json:"mode"`
+}
+
+// empty says that nothing is said that counts.
+func (f infoFields) empty() bool {
+	_, said := f.Reasoning.(bool)
+	return !said && f.Window == 0 && f.Output == 0 && f.Efforts == nil && f.Endpoints == nil && f.Mode == ""
 }
 
 // count is a number of tokens, in whatever way it is written. What is none is 0.
@@ -103,7 +149,7 @@ func readInfo(entries []json.RawMessage) map[string]*info {
 			e.Reasoning = nil
 		}
 		for _, f := range []infoFields{e.infoFields, e.Info} {
-			if _, said := f.Reasoning.(bool); !said && f.Window == 0 && f.Output == 0 {
+			if f.empty() {
 				continue
 			}
 			if all[id] == nil {
@@ -123,6 +169,20 @@ func (i *info) add(f infoFields) {
 	if yes, ok := f.Reasoning.(bool); ok {
 		i.thinks = i.thinks || yes
 		i.plain = i.plain || !yes
+	}
+	i.other = i.other || otherMode(f.Mode)
+	i.efforts, i.paths = shared(i.efforts, f.Efforts), shared(i.paths, f.Endpoints)
+}
+
+// shared gives what both lists have. nil is one that nobody gave.
+func shared(known, more []string) []string {
+	switch {
+	case known == nil:
+		return more
+	case more == nil:
+		return known
+	default:
+		return slices.DeleteFunc(slices.Clone(known), func(s string) bool { return !slices.Contains(more, s) })
 	}
 }
 
@@ -144,6 +204,14 @@ func (i *info) fill(m *Model) {
 		if m.Window > 0 {
 			m.Output = min(m.Output, m.Window/4)
 		}
+	}
+	if m.Efforts == nil {
+		m.Efforts = i.efforts
+	}
+	if m.APIs == nil {
+		var other bool
+		m.APIs, other = apisOf(i.paths)
+		m.Other = m.Other || other || i.other
 	}
 	if !i.plain || i.thinks {
 		return

@@ -45,7 +45,7 @@ func TestCompact(t *testing.T) {
 	if err := c.Compact(t.Context(), "", true); err == nil || c.turn != nil {
 		t.Errorf("an empty chat was made shorter: %v", err)
 	}
-	c.say("Which flour?")
+	c.say(strings.Repeat("Which flour? ", 100)) // so that the summary is shorter
 	c.ends(1)
 	b.must(os.WriteFile(filepath.Join(b.folder, "AGENTS.md"), []byte("Use oat."), 0o600))
 	c.compact("Keep the flour", false)
@@ -200,12 +200,15 @@ func TestCompactPlain(t *testing.T) {
 }
 
 // Stop in the request for a summary changes nothing. Continue asks again.
-func TestStopAndContinueASummary(t *testing.T) {
+func TestStopAndContinueASummary(t *testing.T) { both(t, testStopAndContinueASummary) }
+
+func testStopAndContinueASummary(t *testing.T, over API) {
 	b := newBakery(
 		t, nil, fake.Reply{fake.Text("Baked.")},
 		fake.Reply{fake.Text("The user"), fake.Silence(nil)},
 		overloaded, fake.Reply{fake.Text("The user bakes.")},
 	)
+	b.over(over)
 	c := b.create()
 	c.say("Bake")
 	c.ends(1)
@@ -436,8 +439,11 @@ func (b *bakery) fill(c *chat) *chat {
 	return c
 }
 
-func TestHalving(t *testing.T) {
+func TestHalving(t *testing.T) { both(t, testHalving) }
+
+func testHalving(t *testing.T, over API) {
 	b := newBakery(t, nil)
+	b.over(over)
 	c := b.filledChat()
 	size := len(b.posts()[len(b.posts())-1].Body)
 	b.server.SetLimits(fake.Limits{Bytes: size * 8 / 10})
@@ -470,11 +476,11 @@ end done`
 	}
 	posts := b.posts()
 	halved, last := string(posts[len(posts)-2].Body), string(posts[len(posts)-1].Body)
-	if strings.Contains(halved, `"type":"thinking","thinking"`) || strings.Count(halved, "taken out to save room") != 6 ||
+	if aThought.MatchString(halved) || strings.Count(halved, "taken out to save room") != 6 ||
 		!strings.Contains(halved, `$DESHI_CHAT/out/c1.txt\"]\n[exit 0`) || strings.Contains(halved, `out/c6.txt`) {
 		t.Errorf("the smaller request is\n%s", halved)
 	}
-	if n := strings.Count(last, `"type":"thinking"`); n != 1 {
+	if n := len(aThought.FindAllString(last, -1)); n != 1 {
 		t.Errorf("then %d blocks of thinking were sent", n)
 	}
 	before, after := blocks(t, posts[len(posts)-2]), blocks(t, posts[len(posts)-1])

@@ -162,10 +162,10 @@ func TestAFailedWriteEndsTheTurn(t *testing.T) {
 // The key goes to the server and nowhere else, also when the server gives it
 // back.
 func TestTheKeyIsNowhere(t *testing.T) {
+	no := fake.HTTPError{Status: 401, Body: `{"error":{"type":"authentication_error","message":"The key ` + secret + ` is not known"}}`}
 	b := newBakery(
 		t, nil,
-		fake.Reply{fake.Command{Command: "env"}},
-		fake.HTTPError{Status: 401, Body: `{"error":{"type":"authentication_error","message":"The key ` + secret + ` is not known"}}`},
+		fake.Reply{fake.Command{Command: "env"}}, no, no,
 	)
 	c := b.create()
 	c.say("Bake")
@@ -173,8 +173,10 @@ func TestTheKeyIsNowhere(t *testing.T) {
 	if end.Error == nil || end.Error.Kind != KindKeyRefused || !strings.Contains(end.Error.Message, "is not known") {
 		t.Errorf("it ended as %+v, %v", end, end.Error)
 	}
-	if b.posts()[0].Header.Get("X-Api-Key") != secret {
-		t.Error("the server didn't get the key")
+	for i, want := range []string{"X-Api-Key", "X-Api-Key", "Authorization"} { // the last after the refusal
+		if got := b.posts()[i].Header.Get(want); !strings.HasSuffix(got, secret) {
+			t.Errorf("request %d has %q as %s", i+1, got, want)
+		}
 	}
 	if got := script(c.closeAndCompare()) + b.diary.String(); strings.Contains(got, secret) {
 		t.Errorf("the key is in\n%s", got)
@@ -201,10 +203,7 @@ func TestNoKey(t *testing.T) {
 	oven := connections[0]
 	oven.Name, oven.KeyEnv = "oven", "OVEN_KEY"
 	b.must(b.SaveConnection(oven))
-	b.must(b.SaveConnection(Connection{Name: "vendor", API: APIMessages}))
-	for name, want := range map[string]string{
-		"oven": "no key: the variable OVEN_KEY is not set", "vendor": `no key: the connection "vendor" has no key`,
-	} {
+	for name, want := range map[string]string{"oven": "no key: the variable OVEN_KEY is not set"} {
 		if _, err := b.Refresh(t.Context(), name); err == nil || err.Error() != want {
 			t.Errorf("%s: got %v", name, err)
 		}
@@ -219,8 +218,7 @@ func TestNoKey(t *testing.T) {
 	if n := len(b.posts()); n != 0 {
 		t.Errorf("%d requests were sent", n)
 	}
-	if err := b.SaveConnection(Connection{Name: "chat", API: APIChat}); err == nil {
-		t.Error("an API without an adapter was taken")
+	if err := b.SaveConnection(Connection{Name: "chat", API: "telex", BaseURL: oven.BaseURL}); err == nil {
+		t.Error("an unknown API was taken")
 	}
-	b.must(b.DeleteConnection("vendor"))
 }

@@ -130,12 +130,15 @@ func lastCompact(records []log.Record) (log.Compact, bool) {
 }
 
 // remedy gives what may help after the server refused a request for what is in
-// it, or nil. First it leaves out new pictures, and fields that nobody said the
-// model takes, also from a request that is a trial already. Before anything is
-// lost it then tries half of the images and outputs, or none of the old images
-// if the server names those. If it is clear that the size was the reason, the
-// chat is then made shorter without the model. If not, as with a 400 that may be
-// about money, the chat stays as it is and the user decides.
+// it, or nil. Reasoning that it can't use goes first, and if it doesn't take the
+// model over this API, the next one is tried. A reply that may not be as long as
+// was asked for is asked for shorter. Then new pictures are left out, and
+// fields that nobody said the model takes, also from a request that is a trial
+// already. Before anything is lost it then tries half of the images and outputs,
+// or none of the old images if the server names those. If it is clear that the
+// size was the reason, the chat is then made shorter without the model. If not,
+// as with a 400 that may be about money, the chat stays as it is and the user
+// decides.
 //
 // It sets the kind of the failure if more is known than the server said.
 func (s *Session) remedy(failure *log.Error) func() {
@@ -144,10 +147,16 @@ func (s *Session) remedy(failure *log.Error) func() {
 	if t.unsure { // the pictures may come back
 		size = t.unseen.Before
 	}
-	if t.leaveOut(s.records, t.trial, failure, size, t.tokens) {
+	if t.withoutReasoning(s.records, t.trial, failure, size) || s.h.move(t.conn, &t.attempt, failure) {
 		return s.send
 	}
-	if !refused(failure) {
+	if failure = t.toMend(failure); failure == nil {
+		return nil
+	}
+	if t.shorter(t.conn, failure) || t.leaveOut(s.records, t.trial, failure, size, t.tokens) {
+		return s.send
+	}
+	if !isRefused(failure) {
 		return nil
 	}
 	t.full = t.full || ErrorKind(failure.Kind) == KindTooBig
@@ -169,9 +178,9 @@ func (s *Session) remedy(failure *log.Error) func() {
 	return func() { s.compacted(log.CompactPlain, log.Reply{}) }
 }
 
-// refused says whether the server refused what is in a request, so that a
+// isRefused says whether the server refused what is in a request, so that a
 // smaller one may do.
-func refused(failure *log.Error) bool {
+func isRefused(failure *log.Error) bool {
 	return ErrorKind(failure.Kind) == KindTooBig || ErrorKind(failure.Kind) == KindRefused
 }
 
@@ -214,14 +223,17 @@ func (s *Session) summed(reply log.Reply) {
 // server took it.
 func (s *Session) keepTrial() error {
 	t := s.turn
-	options, logged, shown, changed := t.options, t.logged, t.shown(), t.changed()
+	options, was, changed := t.options, t.attempt, t.changed()
 	shrinks, halved := t.leftOut(t.trial), t.trial != nil
 	t.trial, t.attempt = nil, newAttempt(options)
 	if changed {
 		// Before the record, as who reads that may ask at once what the model
 		// takes now.
+		if len(was.refusedBy) > 0 {
+			s.h.keepMove(t.conn, was)
+		}
 		if !halved { // else that may be why the server took it
-			s.h.refused.learn(logged, shown)
+			s.h.learn(t.conn, was)
 		}
 		if err := s.add(options); err != nil {
 			return err
@@ -230,10 +242,9 @@ func (s *Session) keepTrial() error {
 	for _, body := range shrinks {
 		if shrink, ok := body.(log.Shrink); ok {
 			shrink.After = t.bytes
-			body = shrink
-		}
-		if err := s.add(body); err != nil {
-			return err
+			if err := s.add(shrink); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

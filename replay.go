@@ -37,7 +37,8 @@ func bodyOf(body log.Body) Body {
 		return started(b)
 	case log.Options:
 		return OptionsChanged{
-			Connection: b.Connection, Model: b.Model, Effort: b.Effort, Refused: b.Refused,
+			Connection: b.Connection, Model: b.Model, Effort: b.Effort, Refused: b.Refused, Named: b.Named,
+			API: API(b.API), Moved: b.Moved,
 			Limits: Limits{Window: b.Window, Output: b.Output},
 		}
 	case log.Turn:

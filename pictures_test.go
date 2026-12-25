@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,13 +43,19 @@ func (b *bakery) shown() *chat {
 	return c
 }
 
+// How a picture and the model's thinking are written in a request, over any API.
+var (
+	aPicture = regexp.MustCompile(`"type":"(image|input_image|image_url)"`)
+	aThought = regexp.MustCompile(`"(signature|encrypted_content|data)":"fake`)
+)
+
 // looks says for each request how many pictures it had, and T if there was
 // thinking in the chat.
 func looks(posts []fake.Request) string {
 	var all []string
 	for _, r := range posts {
-		look := strconv.Itoa(strings.Count(string(r.Body), `"type":"image"`))
-		if strings.Contains(string(r.Body), `"signature"`) {
+		look := strconv.Itoa(len(aPicture.FindAll(r.Body, -1)))
+		if aThought.Match(r.Body) {
 			look += "T"
 		}
 		all = append(all, look)

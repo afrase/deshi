@@ -78,10 +78,14 @@ type Options struct {
 	Effort     string   `json:"effort,omitempty"`
 	Window     int64    `json:"window,omitempty"`   // tokens; 0: unknown
 	Output     int64    `json:"output,omitempty"`   // tokens; 0: unknown
+	Asked      int64    `json:"asked,omitempty"`    // tokens to ask for in place of Output, a try of our own; 0: none was changed
 	Adaptive   bool     `json:"adaptive,omitempty"` // adaptive thinking is asked for
 	Unsure     bool     `json:"unsure,omitempty"`   // the server doesn't say whether the model takes Adaptive
 	Efforts    []string `json:"efforts,omitzero"`   // as the server lists them; nil: it doesn't
 	Refused    string   `json:"refused,omitempty"`  // the effort that the server didn't take, so that Effort is "" now
+	Named      []string `json:"named,omitempty"`    // those it named then
+	Without    []string `json:"without,omitempty"`  // fields that it doesn't take
+	Moved      string   `json:"moved,omitempty"`    // over which API before, and how the server refused the model there
 }
 
 // Turn begins a turn.
@@ -159,6 +163,7 @@ type Error struct {
 	Kind       string `json:"kind"`
 	Status     int    `json:"status,omitempty"`
 	Code       string `json:"code,omitempty"`
+	Param      string `json:"param,omitempty"` // the field of the request that the server names
 	Message    string `json:"message,omitempty"`
 	RequestID  string `json:"request_id,omitempty"`
 	RetryAfter int64  `json:"retry_after_ms,omitempty"`

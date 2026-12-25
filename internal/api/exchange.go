@@ -13,9 +13,12 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/afrase/deshi/internal/connect"
 )
 
 const (
@@ -217,6 +220,17 @@ func (c *Connection) Post(ctx context.Context, path string, header http.Header, 
 	header = header.Clone()
 	header.Set("Content-Type", "application/json")
 	x, err := c.send(ctx, http.MethodPost, path, nil, header, body)
+	last := err
+	for other := c.otherWay(c, last); other != nil; other = c.otherWay(other, last) {
+		var again *exchange
+		again, last = other.send(ctx, http.MethodPost, path, nil, header, body)
+		if further(err, last) {
+			x, err = again, last
+		}
+		if last == nil && c.Learned != nil {
+			c.Learned(other.KeyForm, other.Root)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -227,6 +241,56 @@ func (c *Connection) Post(ctx context.Context, path string, header http.Header, 
 		return nil, x.refusal()
 	}
 	return &Events{x, bufio.NewReader(x.body)}, nil
+}
+
+// aboutKey is how a server says with a 400 that it finds no key where it looks for
+// one.
+var aboutKey = regexp.MustCompile(`(?i)authoriz|authentic|api[ _-]?key`)
+
+// further says whether a try in another way says more than the one before it. That
+// the address isn't there does after a refused key: this key was taken.
+func further(before, now error) bool {
+	e, ok := errors.AsType[*Error](now)
+	switch {
+	case !ok:
+		return true // it is the answer, or the caller gave up
+	case e.Kind == NotFound:
+		return kind(before) == KeyRefused
+	default:
+		return e.Kind != KeyRefused && !aboutKey.MatchString(e.Message)
+	}
+}
+
+// otherWay gives the connection as it is to be tried after an error of the one that
+// was tried last, or nil. A key can go in one of two headers, and the list of
+// models may not have needed any. If there was no list, nobody has said where the
+// paths begin either. Each is changed once.
+func (c *Connection) otherWay(tried *Connection, err error) *Connection {
+	other := *tried
+	switch {
+	case kind(err) == KeyRefused && c.Key != "" && tried.KeyForm == c.KeyForm:
+		other.KeyForm = connect.KeyHeader
+		if c.KeyForm == connect.KeyHeader {
+			other.KeyForm = connect.KeyBearer
+		}
+	case kind(err) == NotFound && !c.RootKnown && tried.Root == c.Root:
+		for _, root := range Roots(c.URL) {
+			if root != c.Root {
+				other.Root = root
+			}
+		}
+	default:
+		return nil
+	}
+	return &other
+}
+
+// kind gives the Kind of an *Error, "" for all else.
+func kind(err error) Kind {
+	if e, ok := errors.AsType[*Error](err); ok {
+		return e.Kind
+	}
+	return ""
 }
 
 // Next gives the data of the next event. Any end is an error: a reply says
