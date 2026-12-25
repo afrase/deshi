@@ -117,7 +117,9 @@ type Reply struct {
 	Usage    *Usage `json:"usage,omitempty"` // nil if the server didn't say
 }
 
-// Call is a command the model asks for, or another tool.
+// Call is a command the model asks for, or another tool. The tool mcp calls a
+// tool of a server, or only looks up what there is: then no CommandStarted comes,
+// just the CommandResult.
 type Call struct {
 	Call    string          `json:"call"` // its id in this chat: c1, c2 and so on
 	Command string          `json:"command"`
@@ -134,7 +136,7 @@ type CommandStarted struct {
 	Tool    string    `json:"tool,omitempty"`   // the server's
 	PID     int       `json:"pid"`
 	Started time.Time `json:"started"` // by the process table
-	Output  string    `json:"output"`  // its output file, relative to the chat's folder
+	Output  string    `json:"output"`  // its output file, relative to the chat's folder; a tool that says nothing leaves none
 }
 
 // CommandResult is what the model is told of a call. Each Call gets one.

@@ -6,7 +6,7 @@ A small coding agent, as a Go library and a command. 弟子 (deshi) is Japanese 
 
 What it is meant to be:
 
-- **One tool, a shell command.** No edit, search, todo or plan tools. The system prompt is a few sentences.
+- **One tool to work with, a shell command.** No edit, search, todo or plan tools. The system prompt is a few sentences. A second tool, `mcp`, reaches the tools that the program around it adds.
 - **Every chat is one file that only grows.** What the model is sent is built from that file and from nothing else, so a chat survives a crash, can go back to any earlier point, and can be forked.
 - **Your own key and your own address.** Anthropic Messages, OpenAI Responses, and OpenAI Chat Completions for compatible servers.
 - **Made to be embedded.** The library never touches the program's working folder, environment, signals or default logger.
@@ -51,7 +51,7 @@ When a server is asked for its models and lists one without the size of its wind
 
 Some servers list no more than the names of their models. Such a model is asked for thinking and may be given any `--effort` that the API has. If the server refuses one of the two, the chat goes on without it, and says so if it was the effort.
 
-**The model's commands run as you, without asking.** They can do what you can do. Use it in a folder you can restore.
+**The model's commands and tool calls run as you, without asking.** They can do what you can do. Use it in a folder you can restore.
 
 Chats and connections are in `~/.deshi`, or in the folder that `DESHI_HOME` names. A chat's log holds all that was said and printed, secrets included.
 
@@ -71,11 +71,21 @@ for event, err := range chat.Events(ctx, 0) {
 
 `chat.Steer` puts a message into the turn that runs, `chat.Stop` ends it, and `chat.Continue` goes on after one that failed or was cut off, without a new message. When the server is busy, a `deshi.RequestVoid` says when the next try starts.
 
+The program can give a chat tools of its own, as a `deshi.ToolServer`: a name, a list of tools with their arguments, and a function that calls one.
+
+```go
+chat.Serve(shelf{}) // it has the methods Name, Tools and Call
+```
+
+A note with the next message names the servers and their tools, and later ones tell only what has changed, so servers may come, change and go in the middle of a chat. The model calls them all with the one tool `mcp`, which also lists a server's tools and explains one. A call has a `deshi.CommandStarted` with the server and the tool, and a `deshi.CommandResult`. A mere look at what there is has only the result. All of a result is in the chat's folder, and `Config.Fit` makes its pictures small enough for a server. A call is never made twice, and it ends at once with `chat.Stop`. A tool with `Asks` puts a question to the user, and a `chat.Steer` takes that back. Servers of the Model Context Protocol are not there yet.
+
+`Config.System` adds what the program has to say to the system prompt of each new chat.
+
 A chat that gets too full is made shorter by itself: the model writes a summary and goes on from that. Of a request that the server refuses, half of the old images and outputs are taken out before it is tried again. `chat.Compact` asks for a summary at any time, with a hint of what to keep. Called with `plain` it asks nobody and sends nothing, so it gets a chat going again whatever the server refuses. The log keeps everything.
 
 `chat.Rewind` goes back to an earlier event: to before a message, whose text and images it returns, or to after a step with all its commands. Called with the `deshi.Rewound` event it undoes that. Files are not changed back and commands go on running, and the model is told so. After a `deshi.Rewound`, read `chat.History` again: it has the chat as it stands, while `chat.Events` has all that ever happened. `chat.Fork` makes a second chat from the same points, in another folder if you like, also while a turn runs. `chat.Ask` puts one question on top of the chat and leaves no trace in it.
 
-`harness.Close` ends what runs. After a crash, opening the chat again ends what was left running and writes down where the turn stopped. No command is ever run twice. Several programs may use the same folder of chats, but only one at a time works in a chat: the others get a `*deshi.BusyError`.
+`harness.Close` ends what runs. After a crash, opening the chat again ends what was left running and writes down where the turn stopped. No command and no call to a tool is ever run twice. Several programs may use the same folder of chats, but only one at a time works in a chat: the others get a `*deshi.BusyError`.
 
 The package `fake` is a model server for tests.
 

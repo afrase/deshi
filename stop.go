@@ -11,7 +11,8 @@ import (
 // before goes on, and nothing starts by itself until the next message. In a
 // quiet chat Stop does nothing.
 //
-// The command is asked to end and killed two seconds later. An error names
+// A call to a tool server ends at once, whatever the server does with it. The
+// command is asked to end and killed two seconds later. An error names
 // the processes that live on even then: Running has them, and StopCommand
 // may try again. If ctx is done first, the turn ends all the same.
 //

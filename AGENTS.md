@@ -6,9 +6,10 @@ A coding agent as a Go library (`deshi`) and a command (`cmd/deshi`), for macOS 
 
 - **The log is the only truth.** A record is written before anything acts on it, and what the model is sent is built from the log alone. A request must have the same bytes when it is built again.
 - **Nothing the model was sent changes later.** Only a compaction, a halving and a rewind change it, and each is a record.
-- **A command is never run twice** by the harness, whatever crashed.
+- **A command is never run twice** by the harness, whatever crashed. Nor is a tool of a server ever called twice.
+- **The tools of a chat never change**: a change would make earlier reasoning invalid. What comes and goes is told in notes.
 - **No model names, price tables or lists of servers** in the code. What differs comes from the server's model list or the connection's settings.
-- **One goroutine owns a session.** Others report to it, and each recovers from a panic.
+- **One goroutine owns a session.** Others report to it, and each recovers from a panic, also in the code of the host.
 - **An embedded library stays in its place**: never the program's working folder, environment, signals, default HTTP client or default logger.
 - **A key is never logged**, put in an error, an event or a file, or passed as an argument.
 - Dependencies: the standard library, `golang.org/x/sys`, and what the Linux key store needs. No vendor SDK.
