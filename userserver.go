@@ -116,7 +116,8 @@ func (u *userServer) Call(ctx context.Context, tool string, arguments json.RawMe
 	}
 	r := ToolResult{Text: result.Text, Failed: result.Failed, lost: u.lost()}
 	for _, f := range result.Files {
-		r.Images = append(r.Images, Image(f))
+		r.Images = append(r.Images, Image{Type: f.Type, Data: f.Data})
+		r.uris = append(r.uris, f.URI)
 	}
 	if o := u.offers(); result.BadArguments {
 		if i := o.find(tool); i >= 0 {

@@ -27,11 +27,12 @@ type ToolResult struct {
 	Text string
 	// Images may be of any size and type. The model gets the first few that are
 	// one of the types an Image can have, and that Config.Fit makes fit. It gets
-	// the names of the others.
+	// the names of the others, which may be files of any other type too.
 	Images []Image
 	Failed bool // the tool reported an error, and Text says which
 
-	lost string // what the model has to hear of the server beside it; "" for nothing
+	uris []string // of Images, "" for one that has none; nil if none has one
+	lost string   // what the model has to hear of the server beside it; "" for nothing
 }
 
 // ToolServer has tools for a chat. Its methods may be called by many at a time,

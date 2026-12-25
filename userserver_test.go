@@ -536,6 +536,24 @@ func TestTheKeysOfServers(t *testing.T) {
 	}
 }
 
+// A file that is no picture is named as the server names it.
+func TestTheFilesOfAServer(t *testing.T) {
+	b := larder(t, nil, fake.Reply{asksFor("shop", "pictures", `{}`)}, yes)
+	entry, _ := program(t, "shop", mcptest.Script{})
+	b.must(b.SaveMCPServer(entry))
+	c := b.create()
+	c.asks("Look")
+	got := hash.ReplaceAllString(c.result("c1"), "img/H")
+	for _, line := range []string{
+		`[image: "$DESHI_CHAT/img/H.png", shown below]`, `[file: "$DESHI_CHAT/img/H.wav", audio/wav]`,
+		`[file: "$DESHI_CHAT/img/H.pdf", application/pdf, garden://plan.pdf]`,
+	} {
+		if !strings.Contains(got, line+"\n") {
+			t.Errorf("%s is not in\n%s", line, got)
+		}
+	}
+}
+
 // A connection that was given up over a sign-in ends at once, though nobody may
 // need the server again.
 func TestAConnectionThatIsGivenUp(t *testing.T) {

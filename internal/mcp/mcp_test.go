@@ -231,7 +231,7 @@ func TestResults(t *testing.T) {
 	want := Result{
 		Text: "a loaf\nrecipe: file:///recipe.txt (how it is made)\nnote:1:\nmore salt",
 		Files: []File{
-			{"image/png", mcptest.Pixel}, {"audio/wav", []byte("crunch")}, {"application/pdf", []byte("%PDF")},
+			{"image/png", mcptest.Pixel, ""}, {"audio/wav", []byte("crunch"), ""}, {"application/pdf", []byte("%PDF"), "garden://plan.pdf"},
 		},
 	}
 	if r := v.call(t, "pictures", "{}"); !reflect.DeepEqual(r, want) {

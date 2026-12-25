@@ -210,7 +210,7 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 		if err != nil {
 			return answer{}, err
 		}
-		return answer{result, s.sized(result.Images)}, nil
+		return answer{result, s.sized(result.Images, result.uris)}, nil
 	})
 	took := time.Since(began)
 	r := log.Result{Call: call, How: log.HowEnded, Took: took.Milliseconds(), Failed: came.Failed, Bytes: int64(len(came.Text))}

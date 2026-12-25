@@ -69,7 +69,12 @@ func testPicturesOfACall(t *testing.T, over API) {
 		"a panic":        {small, []Image{png("panic")}, notShown("a fault in the program: its own log says more") + line, nil},
 		"made something": {small, []Image{png("odd")}, notShown("it is no PNG, JPEG, GIF or WebP") + line, nil},
 		"no picture":     {small, []Image{{Type: "image/png", Data: []byte("text")}}, `[image: "$DESHI_CHAT/img/H", not shown: it is no PNG, JPEG, GIF or WebP]` + line, nil},
-		"empty":          {nil, []Image{{Type: "image/png"}}, "[an image could not be kept]" + line, nil},
+		"other files": {
+			nil, []Image{{Type: "application/pdf", Data: []byte("%PDF")}, {Type: "Text/CSV; charset=utf-8", Data: []byte("a,b")}, {Type: "bread\n]", Data: []byte("rye")}},
+			`[file: "$DESHI_CHAT/img/H.pdf", application/pdf]` + "\n" + `[file: "$DESHI_CHAT/img/H.csv", text/csv]` + "\n" +
+				`[image: "$DESHI_CHAT/img/H", not shown: it is no PNG, JPEG, GIF or WebP]` + line, nil,
+		},
+		"empty": {nil, []Image{{Type: "image/png"}}, "[an image could not be kept]" + line, nil},
 		"too many": {
 			nil, append(slices.Repeat([]Image{png("loaf")}, 8), png("bun"), Image{Data: []byte("text")}),
 			strings.Repeat(shown+"\n", 8) + notShown("a call shows 8 at most") + "\n" + `[image: "$DESHI_CHAT/img/H", not shown: it is no PNG, JPEG, GIF or WebP]` + line,
@@ -187,5 +192,30 @@ func TestMovingToAModelWithoutPictures(t *testing.T) {
 			}
 			first.closeAndCompare()
 		})
+	}
+}
+
+// A file of a server keeps the name that it has there.
+func TestTheNameOfAFile(t *testing.T) {
+	pdf := []byte("%PDF-1.7")
+	for _, c := range []struct {
+		image     Image
+		uri, want string
+	}{
+		{Image{Type: "application/pdf", Data: pdf}, "garden://plan.pdf", `[file: "$DESHI_CHAT/F.pdf", application/pdf, garden://plan.pdf]`},
+		{Image{Type: "application/vnd.garden.plan", Data: pdf}, "garden://beds/Plan.XLSX?v=1.2", `[file: "$DESHI_CHAT/F.xlsx", application/vnd.garden.plan, garden://beds/Plan.XLSX?v=1.2]`},
+		{Image{Data: pdf}, "garden://plan/../../a.b/c", `[file: "$DESHI_CHAT/F.pdf", application/pdf, garden://plan/../../a.b/c]`},
+		{Image{Type: "application/octet-stream", Data: pdf}, "a.\n]b", `[file: "$DESHI_CHAT/F", application/octet-stream, a. ]b]`},
+		{Image{Data: []byte("rye")}, "garden://notes", `[file: "$DESHI_CHAT/F.txt", text/plain, garden://notes]`},
+		{png("loaf"), "garden://loaf", `[image: "$DESHI_CHAT/F.png", garden://loaf, shown below]`},
+	} {
+		s := newBakery(t, nil).create()
+		shots := s.sized([]Image{c.image}, []string{c.uri})
+		if got := shots[0].place("F"+shots[0].extension(), ", shown below"); got != c.want {
+			t.Errorf("got %s, want %s", got, c.want)
+		}
+	}
+	if long := (&Session{h: &Harness{}}).sized([]Image{{Data: pdf}}, []string{strings.Repeat("a", 1000)}); len(long[0].uri) > maxNamed {
+		t.Errorf("it has %d bytes", len(long[0].uri))
 	}
 }

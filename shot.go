@@ -3,7 +3,10 @@ package deshi
 import (
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
+	"path"
+	"regexp"
 	"strings"
 
 	"github.com/afrase/deshi/internal/log"
@@ -15,26 +18,81 @@ const maxShots = 8
 
 var errNoPicture = errors.New("it is no PNG, JPEG, GIF or WebP")
 
-// shot is a picture that a tool gave.
+// shot is a picture that a tool gave, or another file.
 type shot struct {
 	Image
 
-	why string // the model gets only its name, and why; "" if it gets the picture
+	kind string // what the tool says that it is, if that is no picture; else ""
+	uri  string // what a server calls it, "" if it doesn't
+	why  string // the model gets only its name, and why; "" if it gets the picture
 }
+
+// place is the line for the model on where a file is, which goes on with more.
+func (s shot) place(file, more string) string {
+	what, about := "image", ""
+	if s.kind != "" {
+		what, about, more = "file", ", "+s.kind, ""
+	}
+	if s.uri != "" {
+		about += ", " + s.uri
+	}
+	return fmt.Sprintf("[%s: %q%s%s]", what, view.Shown(file), about, more)
+}
+
+var extensionForm = regexp.MustCompile(`^\.[a-z0-9]{1,8}$`)
+
+// extension is for the name of its file. Without one a program that opens it may
+// not know what it is.
+func (s shot) extension() string {
+	if known := extensions[s.Type]; known != "" {
+		return known
+	}
+	name, _, _ := strings.Cut(s.uri, "?")
+	_, subtype, _ := strings.Cut(s.kind, "/")
+	if subtype == "plain" {
+		subtype = "txt"
+	}
+	for _, extension := range []string{strings.ToLower(path.Ext(name)), "." + subtype} {
+		if extensionForm.MatchString(extension) {
+			return extension
+		}
+	}
+	return ""
+}
+
+// kindOf gives the media type that a tool has said if it is that of no picture.
+func kindOf(said string) string {
+	kind, _, err := mime.ParseMediaType(said) // it can't have a line break or a space in it
+	if err != nil || strings.HasPrefix(kind, "image/") || len(kind) > maxNamed {
+		return ""
+	}
+	return kind
+}
+
+// maxNamed is what the model gets of a file's type or name at a server, in bytes.
+const maxNamed = 200
 
 // sized makes the pictures of a call ready to be sent. What a picture is only
 // its bytes say, never the server. The caller recovers from a panic, but one of
-// the host over a picture is no reason to lose what the tool said.
-func (s *Session) sized(images []Image) []shot {
+// the host over a picture is no reason to lose what the tool said. uris are those
+// of the images, if there are any.
+func (s *Session) sized(images []Image, uris []string) []shot {
 	fit := s.h.config.Fit
 	shots := make([]shot, len(images))
 	sent := 0
 	for i, image := range images {
+		said := image.Type
 		image.Type = http.DetectContentType(image.Data)
 		shots[i].Image = image
+		if i < len(uris) {
+			shots[i].uri = start(oneLine(uris[i]), maxNamed)
+		}
 		switch {
 		case extensions[image.Type] == "":
-			shots[i].why = errNoPicture.Error()
+			if said == "" && shots[i].uri != "" { // it is one of a server, which need not say
+				said = image.Type
+			}
+			shots[i].kind, shots[i].why = kindOf(said), errNoPicture.Error()
 			continue
 		case sent == maxShots:
 			shots[i].why = fmt.Sprintf("a call shows %d at most", maxShots)
@@ -62,17 +120,21 @@ func (s *Session) sized(images []Image) []shot {
 func (s *Session) develop(shots []shot, r *log.Result) string {
 	var lines []string
 	for _, shot := range shots {
-		file, err := keepImage(s.dir, shot.Data, extensions[shot.Type])
+		file, err := keepImage(s.dir, shot.Data, shot.extension())
 		switch {
 		case err != nil:
 			s.h.config.Log.Warn("a picture of a call could not be kept", "chat", s.id, "call", r.Call, "error", err)
-			lines = append(lines, "[an image could not be kept]")
+			what := "an image"
+			if shot.kind != "" {
+				what = "a file"
+			}
+			lines = append(lines, "["+what+" could not be kept]")
 		case shot.why != "":
 			r.Named = append(r.Named, file)
-			lines = append(lines, fmt.Sprintf("[image: %q, not shown: %s]", view.Shown(file), shot.why))
+			lines = append(lines, shot.place(file, ", not shown: "+shot.why))
 		default:
 			r.Images = append(r.Images, log.Image{File: file, Type: shot.Type, Bytes: int64(len(shot.Data))})
-			lines = append(lines, fmt.Sprintf("[image: %q, shown below]", view.Shown(file)))
+			lines = append(lines, shot.place(file, ", shown below"))
 		}
 	}
 	return strings.Join(lines, "\n")

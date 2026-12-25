@@ -30,6 +30,7 @@ type Result struct {
 type File struct {
 	Type string // its media type, as the server says
 	Data []byte
+	URI  string // what the server calls it, "" for a picture or a sound
 }
 
 // callKey is for the delivery of a call. It becomes that of a request only for
@@ -197,16 +198,16 @@ func resultOf(answer *sdk.CallToolResult) Result {
 		case *sdk.TextContent:
 			texts = append(texts, content.Text)
 		case *sdk.ImageContent:
-			result.Files = append(result.Files, File{content.MIMEType, content.Data})
+			result.Files = append(result.Files, File{Type: content.MIMEType, Data: content.Data})
 		case *sdk.AudioContent:
-			result.Files = append(result.Files, File{content.MIMEType, content.Data})
+			result.Files = append(result.Files, File{Type: content.MIMEType, Data: content.Data})
 		case *sdk.ResourceLink:
 			texts = append(texts, linkText(content))
 		case *sdk.EmbeddedResource:
 			switch resource := content.Resource; {
 			case resource == nil:
 			case resource.Blob != nil:
-				result.Files = append(result.Files, File{resource.MIMEType, resource.Blob})
+				result.Files = append(result.Files, File{resource.MIMEType, resource.Blob, resource.URI})
 			default:
 				texts = append(texts, resource.URI+":\n"+resource.Text)
 			}

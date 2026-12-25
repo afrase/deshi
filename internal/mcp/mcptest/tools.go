@@ -121,6 +121,6 @@ func pictures() object {
 		{"type": "audio", "mimeType": "audio/wav", "data": data([]byte("crunch"))},
 		{"type": "resource_link", "name": "recipe", "uri": "file:///recipe.txt", "description": "how it is made"},
 		{"type": "resource", "resource": object{"uri": "note:1", "text": "more salt"}},
-		{"type": "resource", "resource": object{"uri": "note:2", "mimeType": "application/pdf", "blob": data([]byte("%PDF"))}},
+		{"type": "resource", "resource": object{"uri": "garden://plan.pdf", "mimeType": "application/pdf", "blob": data([]byte("%PDF"))}},
 	}}
 }
