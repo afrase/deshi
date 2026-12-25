@@ -21,13 +21,19 @@ func (shelf) Tools(context.Context) (about string, tools []deshi.Tool, err error
 
 func (s shelf) Call(_ context.Context, _ string, arguments json.RawMessage) (deshi.ToolResult, error) {
 	var asked struct{ Kind string }
-	if json.Unmarshal(arguments, &asked) != nil || s[asked.Kind] == "" {
+	if err := json.Unmarshal(arguments, &asked); err != nil {
+		return deshi.ToolResult{}, err
+	}
+	loaves, ok := s[asked.Kind]
+	if !ok {
 		return deshi.ToolResult{Text: "There is no such kind.", Failed: true}, nil
 	}
-	return deshi.ToolResult{Text: s[asked.Kind]}, nil
+	return deshi.ToolResult{Text: loaves}, nil
 }
 
 // A host gives a chat a tool of its own.
+//
+//nolint:testableexamples // it needs a model
 func ExampleSession_Serve() {
 	var harness *deshi.Harness // from deshi.New
 	ctx := context.Background()

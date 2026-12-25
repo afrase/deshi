@@ -74,7 +74,8 @@ func (s *Session) consult(call log.Call) {
 	})
 }
 
-// lookUp reads what a call wants. The errand is nil if there is nothing to ask a server for.
+// lookUp reads what a call wants. The errand is nil if there is nothing to ask a
+// server for.
 //
 // Without arguments a tool is explained and never called: a model that leaves
 // them out gets what it needs, and nothing has happened.
