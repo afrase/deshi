@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -84,15 +85,19 @@ func fits(token string) bool {
 
 func (g grant) isDue() bool { return !g.Due.IsZero() && !time.Now().Round(0).Before(g.Due) }
 
-// refused says whether an error of tokens means that the refresh token is good for
-// nothing any more. A server that is busy or broken, or something else that
-// answers in its place, doesn't say that.
+// noMore are the codes that say that a refresh token is good for nothing any
+// more. The last three are in no standard, but in use.
+var noMore = []string{
+	"invalid_grant", "invalid_client", "unauthorized_client", "invalid_scope", "invalid_target", "unsupported_grant_type", "invalid_request",
+	"bad_refresh_token", "invalid_token", "expired_token",
+}
+
+// refused says whether an error of tokens means that. A server that is busy or
+// broken doesn't say so, nor does something else that answers in its place, as a
+// proxy with a 401 of its own.
 func refused(err error) bool {
 	no, ok := errors.AsType[*refusal](err)
-	if !ok || no.code == "temporarily_unavailable" || no.code == "server_error" || no.status == http.StatusTooManyRequests {
-		return false
-	}
-	return no.status == http.StatusBadRequest || no.status == http.StatusUnauthorized || no.status < http.StatusInternalServerError && no.code != ""
+	return ok && slices.Contains(noMore, no.code) && no.status < http.StatusInternalServerError && no.status != http.StatusTooManyRequests
 }
 
 // unknown says whether it is the client that the server doesn't take.

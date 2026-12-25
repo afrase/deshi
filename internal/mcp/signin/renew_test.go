@@ -3,6 +3,7 @@ package signin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -98,6 +99,29 @@ func TestARefusedRenewal(t *testing.T) {
 				t.Errorf("%d clients were registered: %q", registered, b.journal.Lines())
 			}
 		})
+	}
+}
+
+// Only the authorization server itself can say that a sign-in is over, and not
+// what answers in its place for a while.
+func TestARenewalThatIsHeldUp(t *testing.T) {
+	b := newBakery(t, mcptest.Rules{})
+	a := b.program(nil)
+	must(t, a.SignIn(t.Context(), nil, opens))
+	b.gate.Expire(false)
+	for _, c := range []struct {
+		status int
+		code   string
+	}{{401, ""}, {400, ""}, {403, ""}, {401, "Unauthorized"}, {429, "invalid_grant"}, {500, "invalid_request"}, {400, "temporarily_unavailable"}} {
+		b.gate.Change(func(r *mcptest.Rules) { r.Status, r.Error = c.status, c.code })
+		want := fmt.Sprintf("the sign-in could not be renewed: it answered with HTTP %d", c.status)
+		if got := b.says(a); !strings.HasPrefix(got, want) || !a.SignedIn() {
+			t.Errorf("after %d %s: %s", c.status, c.code, got)
+		}
+	}
+	b.gate.Change(func(r *mcptest.Rules) { r.Status = 0 })
+	if got := b.says(a); got != "200" {
+		t.Errorf("then it says %s", got)
 	}
 }
 
