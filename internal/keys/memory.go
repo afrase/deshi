@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
 )
 
@@ -93,10 +94,19 @@ var testHomes sync.Map // absolute path to *Memory
 
 // UseForHome shares m among the command's invocations in a temporary home.
 func (m *Memory) UseForHome(home string) (release func()) {
-	if _, loaded := testHomes.LoadOrStore(home, m); loaded {
+	// Match the CLI's resolution of DESHI_HOME before it opens the harness.
+	// A missing home would send the test to the user's own folder.
+	if home == "" {
+		panic("the test needs a temporary home")
+	}
+	absolute, err := filepath.Abs(home)
+	if err != nil {
+		panic(err)
+	}
+	if _, loaded := testHomes.LoadOrStore(absolute, m); loaded {
 		panic("the test home already has a key store")
 	}
-	return func() { testHomes.Delete(home) }
+	return func() { testHomes.Delete(absolute) }
 }
 
 // ForHome opens the system store unless a test owns this exact folder.
