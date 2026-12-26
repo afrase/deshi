@@ -75,7 +75,14 @@ func (c *Client) Call(ctx context.Context, tool string, arguments json.RawMessag
 	if err := c.Ready(ctx); err != nil {
 		return Result{}, err
 	}
-	wait, cancel := c.during(ctx)
+	// The caller's context may end as soon as this returns, and the end of the
+	// answer's stream comes a moment later. So ctx only cuts the wait for the answer.
+	wait, cancel := c.during(context.WithoutCancel(ctx))
+	if ctx.Err() != nil { // AfterFunc runs in another goroutine
+		cancel()
+	}
+	letGo := context.AfterFunc(ctx, cancel)
+	defer letGo()
 	token := c.listenFor(alive)
 	defer c.forget(token)
 	if len(arguments) == 0 {
