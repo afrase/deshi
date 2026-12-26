@@ -7,7 +7,7 @@ A small coding agent, as a Go library and a command. 弟子 (deshi) is Japanese 
 What it is meant to be:
 
 - **One tool to work with, a shell command.** No edit, search, todo or plan tools. The system prompt is a few sentences. A second tool, `mcp`, reaches the tools of your MCP servers and those that the program around it adds.
-- **Every chat is one file that only grows.** What the model is sent is built from that file and from nothing else, so a chat survives a crash, can go back to any earlier point, and can be forked.
+- **Every chat is one file that only grows.** The log supplies the messages and tools. A chat survives a crash, can go back to an earlier point, and can be forked.
 - **Your own key and your own address.** OpenAI Responses, Anthropic Messages, and OpenAI Chat Completions for compatible servers.
 - **Nothing about a model is written in the code.** What it can do comes from its server, from you, or from a public list that is fetched and can be turned off.
 - **Made to be embedded.** The library never touches the program's working folder, environment, signals or default logger.
@@ -70,7 +70,7 @@ What is chosen for the connection stays when you change its address or its key, 
 
 A chat goes on when its model or its API changes, in any direction. Only the reasoning stays behind, since no API can use that of another. It is still in the log, and is sent again if the chat comes back.
 
-**Over Chat Completions** there is no standard field for reasoning. deshi sends back each field that the model's reply had, under the same name. If a server refuses that, the fields are left out from then on. `"reasoning"` in the connection's entry in `connections.json` names another field for it, or `"none"`. Results are only text there, so pictures of a call follow in a message of their own.
+**Over Chat Completions** there is no standard field for reasoning. deshi sends back each field that the model's reply had, under the same name. If a server refuses that, the fields are left out from then on. `"reasoning"` in the connection's entry in `connections.json` names another field for it, or `"none"`. A standard message field such as `content`, `role` or `tool_calls` cannot be used for reasoning. Results are only text there, so pictures of a call follow in a message of their own.
 
 **How long a reply may be** has to be said only over Messages. If neither the server nor you say it, deshi asks for up to 32,000 tokens. If the server refuses that as too many, it goes on with the number that the server names, or with half, and remembers it. A number that only deshi has come up with is not shown as the model's limit, and a reply that is cut there lets the next one be twice as long. If the server says that the chat and the reply don't fit together, a shorter reply is asked for before anything is taken out of the chat. What you wrote under `limits` stays as it is.
 
@@ -132,6 +132,8 @@ for event, err := range chat.Events(ctx, 0) {
 	// deshi.Text, deshi.Reply, deshi.CommandResult, deshi.TurnEnded, ...
 }
 ```
+
+Rebuilding a request from the same log and the same connection gives the same bytes. A reopened chat or a fork uses the current connection settings. Changing an extra field such as `temperature`, the reasoning field or an output limit can change the request. The log keeps the chat's tools and messages. It stores no copy of the connection settings as a whole.
 
 `chat.Steer` puts a message into the turn that runs, `chat.Stop` ends it, and `chat.Continue` goes on after one that failed or was cut off, without a new message. When the server is busy, a `deshi.RequestVoid` says when the next try starts.
 
