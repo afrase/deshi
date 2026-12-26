@@ -32,14 +32,23 @@ type backend interface {
 type system string // the service name
 
 func (s system) Get(ctx context.Context, name string) ([]byte, error) {
+	if m := inMemory.Load(); m != nil {
+		return m.Get(ctx, name)
+	}
 	return systemGet(ctx, string(s), name)
 }
 
 func (s system) Set(ctx context.Context, name string, key []byte) error {
+	if m := inMemory.Load(); m != nil {
+		return m.Set(ctx, name, key)
+	}
 	return systemSet(ctx, string(s), name, key)
 }
 
 func (s system) Delete(ctx context.Context, name string) error {
+	if m := inMemory.Load(); m != nil {
+		return m.Delete(ctx, name)
+	}
 	return systemRemove(ctx, string(s), name)
 }
 

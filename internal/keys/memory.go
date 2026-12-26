@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 )
 
 // Memory is a key store for tests. Programs that share it have separate caches.
@@ -41,8 +42,11 @@ func (m *Memory) Get(_ context.Context, name string) ([]byte, error) {
 func (m *Memory) Set(_ context.Context, name string, key []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.broken {
+	switch {
+	case m.broken:
 		return errBroken
+	case m.locked:
+		return ErrLocked
 	}
 	if m.kept == nil {
 		m.kept = make(map[string][]byte)
@@ -75,7 +79,7 @@ func (m *Memory) Broken(t interface{ Cleanup(func()) }) {
 	})
 }
 
-// Locked prevents reads until the test ends.
+// Locked refuses to read or keep a key until the test ends.
 func (m *Memory) Locked(t interface{ Cleanup(func()) }) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -86,6 +90,17 @@ func (m *Memory) Locked(t interface{ Cleanup(func()) }) {
 		defer m.mu.Unlock()
 		m.locked = before
 	})
+}
+
+// inMemory has the keys of a whole test process, or nil. The system's backend looks
+// here at each call, so nothing gets past it, not even a store that is open already.
+var inMemory atomic.Pointer[Memory]
+
+// InMemory keeps the keys of this process in memory from now on, and never lets it
+// reach the system's store again. It gives the same memory each time.
+func InMemory() *Memory {
+	inMemory.CompareAndSwap(nil, &Memory{})
+	return inMemory.Load()
 }
 
 // The command opens harnesses through the public API, which takes no key
