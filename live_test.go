@@ -6,9 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/log"
@@ -244,7 +247,8 @@ func TestCancelledHistoryRefresh(t *testing.T) {
 }
 
 // The file can reach its final size before a new record is published.
-// Simulate that interval by holding back the newline at the same offset.
+// Simulate that interval by holding back the newline at the same offset, under
+// the mark that a writer leaves for so long.
 func TestHistoryRefreshAtTheSameSize(t *testing.T) {
 	b := newBakery(t, nil)
 	c := b.create()
@@ -255,7 +259,12 @@ func TestHistoryRefreshAtTheSameSize(t *testing.T) {
 	b.must(err)
 	f, err := os.OpenFile(filepath.Join(c.dir, "log.jsonl"), os.O_WRONLY, 0)
 	b.must(err)
-	defer f.Close() //nolint:errcheck // each write is checked
+	defer f.Close()                                                    //nolint:errcheck // each write is checked
+	setLock := map[string]int{"darwin": 90, "linux": 37}[runtime.GOOS] // F_OFD_SETLK
+	mark := func(kind int16) {
+		b.must(unix.FcntlFlock(f.Fd(), setLock, &unix.Flock_t{Type: kind, Start: size}))
+	}
+	mark(unix.F_WRLCK)
 	const line = `{"n":3,"k":"options","connection":"work","model":"gardener-1"} `
 	_, err = f.WriteAt([]byte(line), size)
 	b.must(err)
@@ -264,11 +273,34 @@ func TestHistoryRefreshAtTheSameSize(t *testing.T) {
 	}
 	_, err = f.WriteAt([]byte("\n"), size+int64(len(line))-1)
 	b.must(err)
+	mark(unix.F_UNLCK)
 	if got := other.Options().Model; got != "gardener-1" {
 		t.Fatalf("the updated model is %q", got)
 	}
 	other.wait("the published options", func(events []Event) bool { return len(events) >= 3 })
 	if got, want := other.events(), other.history(); len(got) != 3 || !reflect.DeepEqual(got, want) {
 		t.Errorf("events gave %s, history gave %s", script(got), script(want))
+	}
+}
+
+// The last line may stay as it is for long, and nobody wants to read a long chat
+// again each time for that.
+func TestABadLastLineIsReadOnce(t *testing.T) {
+	for name, line := range map[string]string{"torn": `{"n":3,"k":"opt`, "broken": "{rye}\n"} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil)
+			c := b.create()
+			other := c.other()
+			other.wait("the initial options", func(events []Event) bool { return len(events) == 2 })
+			f, err := os.OpenFile(filepath.Join(c.dir, "log.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
+			b.must(err)
+			_, err = f.WriteString(line)
+			b.must(errors.Join(err, f.Close()))
+			for i, want := range []int{2, 0} {
+				if records, err := other.catchUp(); err != nil || len(records) != want {
+					t.Errorf("look %d read %d records, %v, want %d", i+1, len(records), err, want)
+				}
+			}
+		})
 	}
 }

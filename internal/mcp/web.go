@@ -222,9 +222,11 @@ func replyTo(req *http.Request) (jsonrpc.ID, bool) {
 
 // reply sends such an answer. The SDK sends it with a context that is never done,
 // and closes no connection before it has arrived. So this one has a limit, and
-// ends with the connection.
+// ends with the connection. What becomes of it is no news of the request during
+// which the server has asked.
 func (w *web) reply(req *http.Request, id jsonrpc.ID) (*http.Response, error) {
-	ctx, cancel := context.WithTimeout(req.Context(), replyLimit)
+	ctx := context.WithValue(req.Context(), deliveryKey{}, (*delivery)(nil))
+	ctx, cancel := context.WithTimeout(ctx, replyLimit)
 	defer cancel()
 	req = req.Clone(ctx)
 	w.mu.Lock()

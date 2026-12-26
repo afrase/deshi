@@ -97,3 +97,18 @@ func TestCallTimersStop(t *testing.T) {
 		}
 	}
 }
+
+// The stream that brought an answer is still read when the call has returned. A
+// timer that fires in that moment finds the call over.
+func TestStopLeavesTheContext(t *testing.T) {
+	for i, name := range []string{"silence", "the longest call"} {
+		w := &stopwatch{stands: true}
+		within, _, stop := w.clock().watch(t.Context(), time.Minute)
+		late := w.take(i)
+		stop()
+		late()
+		if err := context.Cause(within); err != nil || len(w.pending()) != 0 {
+			t.Errorf("%s: %v, %d timers left", name, err, len(w.pending()))
+		}
+	}
+}

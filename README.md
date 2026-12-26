@@ -161,7 +161,7 @@ A chat that gets too full is made shorter by itself: the model writes a summary 
 
 `harness.Close` ends what runs. After a crash, opening the chat again ends what was left running and writes down where the turn stopped. No command and no call to a tool is ever run twice. Several programs may use the same folder of chats, but only one at a time works in a chat: the others get a `*deshi.BusyError`.
 
-The package `fake` is a model server for tests.
+The package `fake` is a model server for tests. Call `fake.KeysInMemory` in `TestMain`, so that your tests never touch the key store of whoever runs them. `fake.LockKeys` has it refuse every key until a test ends.
 
 ## License
 
