@@ -123,8 +123,8 @@ func (s *Session) catchUp() ([]log.Record, error) {
 	if err != nil || now == size {
 		return nil, err
 	}
-	// A pending line already counts towards the file size. Cache only
-	// the bytes we read, so its commit still triggers the next refresh.
+	// A pending line already counts towards the size that the system gives.
+	// So keep what the read has seen, and its commit triggers the next refresh.
 	records, size, err := s.readAll()
 	if err != nil {
 		return nil, err
@@ -291,5 +291,5 @@ func (s *Session) readAll() ([]log.Record, int64, error) {
 	if len(records) == 0 {
 		return nil, 0, errors.Join(fmt.Errorf("the chat can't be read: %w", l.ReadOnly()), l.Close())
 	}
-	return records, l.Size(), l.Close()
+	return records, l.Seen(), l.Close()
 }

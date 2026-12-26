@@ -19,11 +19,12 @@ import (
 type observingDisk struct {
 	file
 	observe func()
+	err     error
 }
 
 func (d observingDisk) Sync() error {
 	d.observe()
-	return syscall.ENOSPC
+	return d.err
 }
 
 // lockless is a file on a system that knows no locks of this kind.
@@ -31,12 +32,15 @@ type lockless struct{ file }
 
 func (lockless) Fd() uintptr { return ^uintptr(0) }
 
+// marks are the ways in which a write is marked, or isn't.
+var marks = map[string]func(*testing.T, *Log){
+	"marked":             func(*testing.T, *Log) {},
+	"a suspended reader": suspendReader,
+	"no locks":           func(_ *testing.T, l *Log) { l.f = lockless{l.f} },
+}
+
 func TestReadersDuringFailedSync(t *testing.T) {
-	for name, prepare := range map[string]func(*testing.T, *Log){
-		"marked":             func(*testing.T, *Log) {},
-		"a suspended reader": suspendReader,
-		"no locks":           func(_ *testing.T, l *Log) { l.f = lockless{l.f} },
-	} {
+	for name, prepare := range marks {
 		t.Run(name, func(t *testing.T) { readDuringFailedSync(t, prepare) })
 	}
 }
@@ -93,7 +97,7 @@ func readDuringFailedSync(t *testing.T, prepare func(*testing.T, *Log)) {
 				t.Fatalf("got %+v and %v, want %+v", got, err, want)
 			}
 		}
-	}}
+	}, syscall.ENOSPC}
 	if _, err := l.Append(Input{Text: "Never committed"}); !errors.Is(err, syscall.ENOSPC) {
 		t.Fatalf("the disk returned %v", err)
 	}
@@ -120,5 +124,29 @@ func TestReadingWithoutLocks(t *testing.T) {
 	}
 	if got, err := io.ReadAll(prefix); err != nil || !bytes.Equal(got, readFile(t, dir)) {
 		t.Errorf("got %q, %v", got, err)
+	}
+}
+
+// Who has seen the file in the middle of a write finds another size after it, or
+// has the record.
+func TestSizeDuringAWrite(t *testing.T) {
+	for name, prepare := range marks {
+		t.Run(name, func(t *testing.T) {
+			dir, records := newChat(t, t.TempDir())
+			l, _ := open(t, dir)
+			prepare(t, l)
+			disk := l.f
+			missed := map[int64]bool{}
+			l.f = observingDisk{disk, func() {
+				if seen, got := open(t, dir); len(got) == len(records) {
+					missed[seen.Seen()] = true
+				}
+			}, nil}
+			appendTo(t, l, Input{Text: "Water the thyme"})
+			l.f = disk
+			if size := int64(len(readFile(t, dir))); len(missed) == 0 || missed[size] {
+				t.Errorf("the size is %d now and was one of %v", size, missed)
+			}
+		})
 	}
 }

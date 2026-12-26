@@ -29,6 +29,7 @@ type Log struct {
 	dir      string
 	f        file
 	lines    counter
+	seen     int64 // bytes of the file that Open looked at
 	readOnly error
 	failed   []byte // the line of a failed write, if some of it may still be in the file
 }
@@ -130,7 +131,7 @@ func Open(dir string) (*Log, []Record, error) {
 	if err != nil && !isBroken {
 		return nil, nil, errors.Join(err, f.Close())
 	}
-	l := &Log{dir: dir, f: f, lines: lines}
+	l := &Log{dir: dir, f: f, lines: lines, seen: prefix.Size()}
 	switch {
 	case len(records) > 0 && versionOf(records[0]) > Version:
 		// This comes first: a newer format may well look broken from here,
@@ -175,8 +176,10 @@ func (l *Log) ReadOnly() error { return l.readOnly }
 // Dir is the chat's folder.
 func (l *Log) Dir() string { return l.dir }
 
-// Size gives the number of bytes through the last whole record read or written.
-func (l *Log) Size() int64 { return l.lines.size }
+// Seen gives the size that the file had for Open, with a last line that is torn or
+// broken. What another program was just adding doesn't count, so the file has
+// another size once that is there.
+func (l *Log) Seen() int64 { return l.seen }
 
 // Calls counts the calls asked for so far, those in a part that was
 // rewound included. So the next one's id is new, and so is its file.
