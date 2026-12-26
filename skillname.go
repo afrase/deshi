@@ -64,9 +64,12 @@ func (n *namedSkill) refused() error {
 
 // note gives the model the skill as it is now, in about so many bytes at most.
 func (n *namedSkill) note(limit int) string {
-	first := append([]string{
-		"The user named this skill with /" + n.word + ". Follow it for their message. Relative paths in it start at the file's folder.",
-	}, n.Marks.Explained(n.word)...)
+	first := []string{"The user named this skill with /" + n.word + ". Follow it for their message."}
+	if len(n.Text) <= limit { // else the note on all skills has it read the file once more
+		first = append(first, "Here is all of its text, so you need not read the file.")
+	}
+	first = append(first, "Relative paths in it start at the file's folder.")
+	first = append(first, n.Marks.Explained(n.word)...)
 	text := strings.Trim(n.start(limit), "\r\n")
 	return view.Note("skill", [][2]string{{"name", n.Name}, {"file", n.File}}, joined("\n\n", strings.Join(first, " "), text))
 }

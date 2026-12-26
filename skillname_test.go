@@ -15,10 +15,11 @@ import (
 	"github.com/afrase/deshi/internal/view"
 )
 
-// namedSkillNote is what a message with /name brings, for a skill without marks.
+// namedSkillNote is what a message with /name brings, for a skill without marks that is
+// there as a whole.
 func namedSkillNote(name, file, text string) string {
 	return fmt.Sprintf(`<note kind="skill" name="%s" file="%s">The user named this skill with /%s. Follow it for their message. `+
-		"Relative paths in it start at the file's folder.\n\n%s</note>", name, file, name, text)
+		"Here is all of its text, so you need not read the file. Relative paths in it start at the file's folder.\n\n%s</note>", name, file, name, text)
 }
 
 func TestTheSkillThatAMessageNames(t *testing.T) {
@@ -96,7 +97,14 @@ func TestALongSkill(t *testing.T) {
 	named := c.lookForSkills(t.Context()).namedIn("/proof")
 	for _, limit := range []int{0, 100, 200, 3000, maxSkill, 1 << 20} {
 		note := named.note(limit)
-		body, _ := strings.CutPrefix(note, strings.TrimSuffix(namedSkillNote("proof", file, ""), "</note>"))
+		first := strings.TrimSuffix(namedSkillNote("proof", file, ""), "</note>")
+		if limit < 1<<20 {
+			first = strings.Replace(first, "Here is all of its text, so you need not read the file. ", "", 1)
+		}
+		body, ok := strings.CutPrefix(note, first)
+		if !ok {
+			t.Fatalf("with %d bytes it begins with %.300s", limit, note)
+		}
 		body = strings.TrimSuffix(body, "</note>")
 		if limit == 1<<20 {
 			if !strings.HasPrefix(body, "Line 4:") || !strings.HasSuffix(body, "Line 4003: ☘ rye") {
@@ -106,7 +114,7 @@ func TestALongSkill(t *testing.T) {
 		}
 		var left, line int
 		i := strings.Index(body, "[... ")
-		if _, err := fmt.Sscanf(body[i:], "[... %d bytes left out. Read the rest in "+fmt.Sprintf("%q", file)+" from line %d on ...]", &left, &line); err != nil {
+		if _, err := fmt.Sscanf(body[i:], "[... %d bytes left out. Read the rest in "+forBash(file)+" from line %d on ...]", &left, &line); err != nil {
 			t.Fatalf("with %d bytes it ends with %s: %v", limit, lastOf(body), err)
 		}
 		if limit > 200 && (len(body) > limit || len(body) < limit-50 || !strings.HasSuffix(body[:i], fmt.Sprintf("\nLine %d: ☘ rye\r\n", line-1))) {
