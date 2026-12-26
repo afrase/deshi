@@ -105,7 +105,7 @@ func (s *Session) take() bool {
 		m.stopWait()
 		m.taken <- true
 	}
-	return n.told == nil || put(log.Input{Steered: true})
+	return n.told == nil || n.canWait() || put(log.Input{Steered: true})
 }
 
 func (m *steer) stopWait() {

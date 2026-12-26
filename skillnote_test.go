@@ -171,6 +171,27 @@ func TestSkillsThatWait(t *testing.T) {
 	}
 }
 
+// The names of skills that are gone have a limit. The rest waits for the next message,
+// and the user's words stay the last thing that a request has.
+func TestManySkillsThatAreGone(t *testing.T) {
+	own := homeWithSkills(t)
+	b := newBakery(t, nil, yes, fake.Reply{fake.Command{Command: "echo on"}}, yes, yes)
+	b.tellSize(32_000)
+	for i := range 140 {
+		writeSkill(t, own, fmt.Sprintf("loaf-%03d", i), "Bakes.")
+	}
+	c := b.create()
+	c.asks("One")
+	b.must(os.RemoveAll(own))
+	c.asks("Two")
+	c.asks("Three")
+	got := c.skillNotes()
+	if len(got) != 3 || !strings.HasPrefix(got[1], goneSkills+"loaf-000, ") || !strings.HasPrefix(got[2], goneSkills) || !strings.HasSuffix(got[2], ", loaf-139</note>") {
+		t.Errorf("it was told %q", got)
+	}
+	b.checkPrefixes()
+}
+
 // The sentences on marks are only there for the skills that the note names.
 func TestTheMarksInTheListOfSkills(t *testing.T) {
 	own := homeWithSkills(t)

@@ -159,6 +159,21 @@ func skillsNote(k known, seen *skillsSeen, limit int) (note string, told map[str
 	return view.Note("skills", nil, strings.Join(lines, "\n")), told
 }
 
+// canWait says whether there is nothing to tell but skills that are gone. Those are
+// what the last message had no room for. Without waiting for the next one, each request
+// of the turn would have a few more of them, after the user's words.
+func (n *news) canWait() bool {
+	if len(n.notes) != 1 || len(n.told.Skills) == 0 {
+		return false
+	}
+	for _, state := range n.told.Skills {
+		if state != "" {
+			return false
+		}
+	}
+	return true
+}
+
 // thatFit gives the first names that fit in about so many bytes, and always one, so
 // that none waits for ever.
 func thatFit(names []string, limit int) []string {
