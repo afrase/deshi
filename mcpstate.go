@@ -17,9 +17,13 @@ type (
 	// down: in the user's own file, mcp.json in Config.Home, or in the .mcp.json of
 	// a project. ${NAME} in it stands for a variable of the environment.
 	//
-	// All values are there as they are in the file, and Entry gives the file's own
-	// JSON. People type keys into Env and Headers, and into Args and URL too, so
-	// a program that shows them has to hide what may be one.
+	// Entry gives the original JSON, including unknown fields. Variables lists
+	// the environment names it uses. Fill expands them, FillURL expands the
+	// address alone, and SignsIn says whether browser sign-in is available.
+	// Runs compares the settings that determine if a connection can be reused.
+	//
+	// Entry, Env, Headers, Args and URL may contain keys. Secrets lists values
+	// to hide after expansion. It does not identify every possible key.
 	MCPServer = servers.Server
 	// MCPKind is how a server is reached.
 	MCPKind = servers.Kind
