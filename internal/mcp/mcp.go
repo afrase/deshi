@@ -1,7 +1,6 @@
 // Package mcp reaches the tool servers of the user: it connects to one, lists
-// its tools, calls them and ends it. With signin, which is for those that want
-// the user to sign in, it is the only package that knows the protocol's SDK. It
-// knows nothing of chats and files of settings.
+// its tools, calls them and ends it. Only this package imports the protocol's
+// SDK. The signin package uses it here for discovery and challenges.
 package mcp
 
 import (

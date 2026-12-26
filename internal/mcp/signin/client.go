@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/oauthex"
+	"github.com/afrase/deshi/internal/mcp"
 )
 
 // client is what the authorization server knows this program as.
@@ -38,7 +38,7 @@ const (
 //
 // The server may want the very port that it was told, so the one from before
 // needs that again.
-func (a *agent) client(ctx context.Context, s Server, meta *oauthex.AuthServerMeta, old grant, scopes []string) (client, *door, error) {
+func (a *agent) client(ctx context.Context, s Server, meta *mcp.AuthServerMeta, old grant, scopes []string) (client, *door, error) {
 	if s.ClientID != "" {
 		d, err := newDoor(ctx, s.Port)
 		if err != nil {
@@ -80,7 +80,7 @@ func portIn(address string) int {
 }
 
 // withSecret picks how a client with a secret says who it is.
-func withSecret(meta *oauthex.AuthServerMeta) string {
+func withSecret(meta *mcp.AuthServerMeta) string {
 	if slices.Contains(meta.TokenEndpointAuthMethodsSupported, byBody) {
 		return byBody
 	}
@@ -88,7 +88,7 @@ func withSecret(meta *oauthex.AuthServerMeta) string {
 }
 
 // register makes this program known to the authorization server.
-func (a *agent) register(ctx context.Context, meta *oauthex.AuthServerMeta, redirect string, scopes []string) (client, error) {
+func (a *agent) register(ctx context.Context, meta *mcp.AuthServerMeta, redirect string, scopes []string) (client, error) {
 	host := hostOf(meta.Issuer)
 	if meta.RegistrationEndpoint == "" {
 		return client{}, fmt.Errorf(`%s registers no programs by itself. Register one there, with http://localhost:PORT%s to come back to, and put it into the server's entry: "oauth": {"clientId": "...", "callbackPort": PORT}`, host, callbackPath)

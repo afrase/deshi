@@ -9,15 +9,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/modelcontextprotocol/go-sdk/auth"
-	"github.com/modelcontextprotocol/go-sdk/oauthex"
+	"github.com/afrase/deshi/internal/mcp"
 )
 
 // place is where to sign in, and for what.
 type place struct {
 	resource string // the name of the tool server there
 	scopes   []string
-	server   *oauthex.AuthServerMeta
+	server   *mcp.AuthServerMeta
 }
 
 // ErrNone means that a server has nothing to sign in to.
@@ -27,7 +26,7 @@ var ErrNone = errors.New("it offers no sign-in")
 // server first, as the protocol wants it. An older one doesn't know that, and is
 // its own authorization server then.
 func (a *agent) discover(ctx context.Context, s Server) (place, error) {
-	challenge := bearer(s.Challenge)
+	challenge := mcp.Bearer(s.Challenge)
 	about, err := a.resource(ctx, challenge["resource_metadata"])
 	if err != nil && s.MetadataURL == "" {
 		return place{}, err
@@ -59,7 +58,7 @@ func (a *agent) discover(ctx context.Context, s Server) (place, error) {
 }
 
 // find gets the metadata of the authorization server that a tool server names.
-func (a *agent) find(ctx context.Context, about oauthex.ProtectedResourceMetadata) (*oauthex.AuthServerMeta, error) {
+func (a *agent) find(ctx context.Context, about mcp.ProtectedResourceMetadata) (*mcp.AuthServerMeta, error) {
 	issuer := origin(a.server)
 	if len(about.AuthorizationServers) > 0 {
 		issuer = about.AuthorizationServers[0]
@@ -67,7 +66,7 @@ func (a *agent) find(ctx context.Context, about oauthex.ProtectedResourceMetadat
 	if err := a.safe(issuer); err != nil {
 		return nil, fmt.Errorf("the address of its authorization server can't be used: %w", err)
 	}
-	meta, err := auth.GetAuthServerMetadata(ctx, issuer, a.http)
+	meta, err := mcp.AuthServerMetadata(ctx, issuer, a.http)
 	switch {
 	case err != nil && len(about.AuthorizationServers) == 0, err == nil && meta == nil && len(about.AuthorizationServers) == 0:
 		return nil, ErrNone
@@ -81,11 +80,11 @@ func (a *agent) find(ctx context.Context, about oauthex.ProtectedResourceMetadat
 
 // given gets the metadata that the user names. Whoever does that may lead around
 // a server whose own word is wrong, so its issuer isn't compared with anything.
-func (a *agent) given(ctx context.Context, address string) (*oauthex.AuthServerMeta, error) {
+func (a *agent) given(ctx context.Context, address string) (*mcp.AuthServerMeta, error) {
 	if err := a.safe(address); err != nil {
 		return nil, fmt.Errorf("the authServerMetadataUrl in its entry can't be used: %w", err)
 	}
-	var meta oauthex.AuthServerMeta
+	var meta mcp.AuthServerMeta
 	if err := a.get(ctx, address, &meta); err != nil {
 		return nil, fmt.Errorf("the authServerMetadataUrl in its entry leads nowhere: %w", err)
 	}
@@ -102,7 +101,7 @@ func (a *agent) get(ctx context.Context, address string, into any) error {
 
 // checkMeta looks at all that is used later. Without the word of the server that
 // it knows PKCE nobody may go on, since one that doesn't would not say so.
-func (a *agent) checkMeta(meta *oauthex.AuthServerMeta) error {
+func (a *agent) checkMeta(meta *mcp.AuthServerMeta) error {
 	host := hostOf(meta.Issuer)
 	switch {
 	case meta.Issuer == "" || meta.AuthorizationEndpoint == "" || meta.TokenEndpoint == "":
@@ -126,7 +125,7 @@ func (a *agent) checkMeta(meta *oauthex.AuthServerMeta) error {
 
 // resource asks the tool server who lets people in. It gives nothing if the
 // server doesn't say.
-func (a *agent) resource(ctx context.Context, named string) (oauthex.ProtectedResourceMetadata, error) {
+func (a *agent) resource(ctx context.Context, named string) (mcp.ProtectedResourceMetadata, error) {
 	const wellKnown = "/.well-known/oauth-protected-resource"
 	var addresses []string
 	if named != "" && a.safe(named) == nil {
@@ -140,20 +139,20 @@ func (a *agent) resource(ctx context.Context, named string) (oauthex.ProtectedRe
 	}
 	addresses = append(addresses, origin(a.server)+wellKnown)
 	for _, address := range addresses {
-		var about oauthex.ProtectedResourceMetadata
+		var about mcp.ProtectedResourceMetadata
 		err := a.get(ctx, address, &about)
 		if refused, ok := errors.AsType[*refusal](err); ok && refused.status < 500 || errors.Is(err, errNotJSON) || err == nil && about.Resource == "" {
 			continue // it isn't there, and some have a page for people everywhere
 		}
 		if err != nil {
-			return oauthex.ProtectedResourceMetadata{}, fmt.Errorf("it doesn't say where to sign in: %w", err)
+			return mcp.ProtectedResourceMetadata{}, fmt.Errorf("it doesn't say where to sign in: %w", err)
 		}
 		if !a.covers(about.Resource) {
-			return oauthex.ProtectedResourceMetadata{}, errors.New("what it says of its sign-in is meant for another address")
+			return mcp.ProtectedResourceMetadata{}, errors.New("what it says of its sign-in is meant for another address")
 		}
 		return about, nil
 	}
-	return oauthex.ProtectedResourceMetadata{}, nil
+	return mcp.ProtectedResourceMetadata{}, nil
 }
 
 // covers says whether a resource is the tool server, or all of its address or of
@@ -169,28 +168,14 @@ func (a *agent) covers(resource string) bool {
 	return strings.HasPrefix(strings.TrimSuffix(a.server.EscapedPath(), "/")+"/", folder)
 }
 
-// bearer gives the parameters of the challenge for a token.
-func bearer(headers []string) map[string]string {
-	all, err := oauthex.ParseWWWAuthenticate(headers)
-	if err != nil {
-		return nil
-	}
-	for _, c := range all {
-		if c.Scheme == "bearer" {
-			return c.Params
-		}
-	}
-	return nil
-}
-
 // Offers says whether a server that refused somebody has asked for a token, by the
 // headers of its refusal. One that wants a key of its own kind may say nothing.
-func Offers(challenge []string) bool { return bearer(challenge) != nil }
+func Offers(challenge []string) bool { return mcp.Bearer(challenge) != nil }
 
 // WantsMore gives the scopes that a server asks for on top of those that the
 // token has, by the headers of its refusal.
 func WantsMore(challenge []string) []string {
-	params := bearer(challenge)
+	params := mcp.Bearer(challenge)
 	if params["error"] != "insufficient_scope" {
 		return nil
 	}
