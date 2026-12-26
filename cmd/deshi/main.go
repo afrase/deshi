@@ -57,6 +57,16 @@ of the MCP servers that you give it.
   deshi mcp logout NAME
       Forgets that, and tells the server.
 
+  deshi skills
+      Prints the skills for the current folder: those of the project, in
+      .agents/skills and .claude/skills from here up to the top of the
+      repository, and yours in the same two in your home folder.
+
+  deshi skills off NAME
+  deshi skills on NAME
+      Turns every skill of that name off for you, or on again, in all folders.
+      That is kept in ~/.deshi, and no skill's file is changed.
+
   deshi -p PROMPT --model CONNECTION/MODEL [--effort EFFORT] [--folder DIR]
         [--prompt FILE] [--resume ID] [--json]
       Works on PROMPT in the folder DIR, or in the current one, and prints the
@@ -128,6 +138,8 @@ func command(ctx context.Context, args []string, std streams) error {
 		return printModels(args[1:], std)
 	case args[0] == "mcp":
 		return mcpServers(ctx, args[1:], std)
+	case args[0] == "skills":
+		return skills(args[1:], std)
 	case args[0] != "connect" && args[0] != "prompt":
 		return prompt(ctx, args, std)
 	case args[0] == "prompt" && len(args) == 1:
