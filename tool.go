@@ -143,7 +143,7 @@ func (s *Session) offerOf(ctx context.Context, server served) (offer, error) {
 }
 
 // errNotBegun is what away gives if ctx was done before f began. It never does
-// then.
+// then. The same holds for a command that was called off.
 var errNotBegun = errors.New("it was called off before it began")
 
 // away runs f, which calls the host, in a goroutine of its own. It returns when

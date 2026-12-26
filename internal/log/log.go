@@ -268,12 +268,10 @@ func (l *Log) write(line []byte, sync bool) error {
 // goes on: what a user said, what is about to be done, and how it ended.
 func durable(b Body) bool {
 	switch b := b.(type) {
-	case Session, Input, Rewind, End:
+	case Session, Input, Rewind, End, Command:
 		return true
 	case Reply:
 		return len(b.Calls) > 0
-	case Command:
-		return b.Server != "" // it says that the server may have done it
 	default:
 		return false
 	}

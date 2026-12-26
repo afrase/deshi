@@ -58,7 +58,7 @@ func (s *sink) discard() {
 		_ = s.pipe.Close()
 	}
 	_ = s.file.Close()
-	_ = os.Remove(s.file.Name())
+	_ = os.Remove(s.file.Name()) //nolint:gosec // the caller's own path
 }
 
 // run copies until nobody holds the other end. That may be long after gone:

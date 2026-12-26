@@ -69,6 +69,10 @@ func startSpec(t *testing.T, spec Spec) *Command {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := c.Begin(); err != nil {
+		c.Drop()
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		c.Stop()
 		waitClosed(t, c.Gone())

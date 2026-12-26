@@ -3,6 +3,7 @@ package shell
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"slices"
 	"time"
@@ -48,13 +49,14 @@ type Result struct {
 	Stuck  []int  // processes that a stop could not end
 }
 
-// Command is a command that was started.
+// Command is a command whose process was started.
 type Command struct {
 	PID     int       // also its process group and session
 	Started time.Time // by the system's process table; with PID it names the process for StopLeftover
 
 	spec  Spec
-	began time.Time
+	gate  *os.File  // a line written to it lets the command begin
+	began time.Time // set by Begin
 	done  chan struct{}
 	gone  chan struct{}
 	stops chan chan []int
@@ -77,20 +79,22 @@ type status struct {
 	at           time.Time
 }
 
-func watch(spec Spec, cmd *exec.Cmd, out *sink, self process, began time.Time) *Command {
-	c := &Command{
-		PID:     self.pid,
-		Started: self.start,
-		spec:    spec,
-		began:   began,
-		done:    make(chan struct{}),
-		gone:    make(chan struct{}),
-		stops:   make(chan chan []int),
-		cmd:     cmd,
-		out:     out,
-		exited:  make(chan status, 1),
-		seen:    self,
+func newCommand(spec Spec, cmd *exec.Cmd, out *sink, gate *os.File) *Command {
+	return &Command{
+		PID:    cmd.Process.Pid,
+		spec:   spec,
+		gate:   gate,
+		done:   make(chan struct{}),
+		gone:   make(chan struct{}),
+		stops:  make(chan chan []int),
+		cmd:    cmd,
+		out:    out,
+		exited: make(chan status, 1),
 	}
+}
+
+// watch starts the goroutines of a command that has begun.
+func (c *Command) watch() {
 	go func() {
 		st := status{exit: -1}
 		defer func() {
@@ -101,9 +105,7 @@ func watch(spec Spec, cmd *exec.Cmd, out *sink, self process, began time.Time) *
 		st.exit, st.signal = waitExit(c.PID)
 	}()
 	go c.run()
-	go out.run(c.gone)
-
-	return c
+	go c.out.run(c.gone)
 }
 
 // Done is closed when the command has ended or a stop is over.
