@@ -186,6 +186,44 @@ func TestSignInIsWanted(t *testing.T) {
 	}
 }
 
+// The server asks something itself while the connection begins, and refuses the
+// answer. That says nothing of the request that begins it. After a 401 the SDK
+// gives up, but nobody has to sign in for that.
+func TestAnswerThatIsRefusedDuringTheStart(t *testing.T) {
+	for status, want := range map[int]string{
+		http.StatusServiceUnavailable: "the oven is cold",
+		http.StatusUnauthorized:       "sending jsonrpc response #rye: Unauthorized",
+	} {
+		config, _, f := behind(t, mcptest.Script{})
+		refused := make(chan struct{}, 1)
+		config.Wrap = func(next http.RoundTripper) http.RoundTripper {
+			return carrier(func(r *http.Request) (*http.Response, error) {
+				resp, err := next.RoundTrip(r)
+				if err == nil && resp.StatusCode == status {
+					refused <- struct{}{}
+				}
+				return resp, err
+			})
+		}
+		f.set(func(w http.ResponseWriter, _ *http.Request, body string) bool {
+			if !strings.Contains(body, `"method"`) {
+				w.WriteHeader(status)
+				return true
+			}
+			w.Header().Set("Content-Type", eventStream)
+			_, _ = io.WriteString(w, "data: {\"jsonrpc\":\"2.0\",\"id\":\"rye\",\"method\":\"ping\"}\n\n")
+			_ = http.NewResponseController(w).Flush()
+			<-refused
+			_, _ = fmt.Fprintf(w, "data: {\"jsonrpc\":\"2.0\",\"id\":%s,\"error\":{\"code\":-32000,\"message\":\"the oven is cold\"}}\n\n", idOf(body))
+			return true
+		})
+		c, err := Connect(t.Context(), config)
+		if e := failure(t, c, err); e.Status == status || !strings.HasSuffix(e.Text, want) {
+			t.Errorf("%d: HTTP %d, %v", status, e.Status, e)
+		}
+	}
+}
+
 func TestRedirects(t *testing.T) {
 	var strayed []*http.Request
 	other := serve(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { strayed = append(strayed, r) }))
