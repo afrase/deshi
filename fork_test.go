@@ -114,6 +114,7 @@ func testAForkGoesOnAsTheFirstChatWould(t *testing.T, over API) {
 // A chat of the first format has a single tool in its first line. It goes on
 // with that, and so does its fork.
 func TestAForkOfAnOldChat(t *testing.T) {
+	writeSkill(t, homeWithSkills(t), "tidy", "Tidies.")
 	b := newBakery(t, nil, slices.Repeat([]fake.Step{fake.Reply{fake.Thinking("Hm"), fake.Text("Yes.")}}, 3)...)
 	c := b.create()
 	b.must(c.Close(t.Context()))
@@ -133,6 +134,9 @@ func TestAForkOfAnOldChat(t *testing.T) {
 	c = b.watch(s)
 	c.Serve(newOven(nil)) // it has no tool for that, so the model isn't told
 	c.asks("Bake")
+	if got := c.skillNotes(); !strings.Contains(got[0], "- tidy: Tidies.") { // which needs no tool of its own
+		t.Errorf("it was told %q", got)
+	}
 	fork := c.fork(0, "")
 	c.asks("And here?")
 	fork.asks("And here?")

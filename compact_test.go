@@ -602,6 +602,9 @@ func TestAlwaysAWayOut(t *testing.T) {
 			t.Run(fmt.Sprintf("%s, %v", name, first), func(t *testing.T) {
 				b := newBakery(t, nil)
 				b.must(os.WriteFile(filepath.Join(b.folder, "AGENTS.md"), []byte(strings.Repeat("Use rye & no oat.\n", 5000)), 0o600))
+				for i := range 100 {
+					writeSkill(t, filepath.Join(b.folder, ".agents", "skills"), fmt.Sprintf("loaf-%d", i), strings.Repeat("Bakes a loaf. ", 20))
+				}
 				turn := 0
 				var chat *chat
 				if first {

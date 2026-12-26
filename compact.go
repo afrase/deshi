@@ -23,7 +23,7 @@ const (
 
 const compactText = "This chat is about to be cut down. Write the summary you will go on from. Do not run a command or call a tool. " +
 	"Say: what the user wants, in their own words where it matters; what was decided and why; what is done; what is not; " +
-	"which files and commands matter; what you were doing just now."
+	"which files and commands matter; if you follow a skill, its file and the step you are at; what you were doing just now."
 
 // summary is what the model is asked for instead of the next step.
 type summary struct {
@@ -121,7 +121,13 @@ func lastCompact(records []log.Record) (log.Compact, bool) {
 		switch b := r.Body.(type) {
 		case log.Compact:
 			return b, true
-		case log.Input, log.Reply, log.Result:
+		case log.Input:
+			// The lists of servers and skills come after each compaction, and nobody
+			// has said anything with them.
+			if strings.TrimSpace(b.Text) != "" || len(b.Images)+len(withoutLists(b)) > 0 {
+				return log.Compact{}, false
+			}
+		case log.Reply, log.Result:
 			return log.Compact{}, false
 		default:
 		}

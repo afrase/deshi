@@ -24,6 +24,9 @@ type known struct {
 	folder  string                // where commands run
 	leftOut bool                  // commands or calls ran in a part that is gone, and nobody has said so
 	servers map[string]log.Server // the tool servers
+	skills  map[string]string     // the hashes of the skills
+	rules   bool                  // the model knows what skills are for
+	forgot  bool                  // it has forgotten what it read of them, and no note has said so
 }
 
 // knownOn reads it off the log. The model has the folder from the system
@@ -32,7 +35,7 @@ func knownOn(records []log.Record) known {
 	s, _ := records[0].Body.(log.Session)
 	k := known{
 		running: map[string]bool{}, folder: firstFolder(s), leftOut: s.From != nil && s.From.Commands,
-		servers: map[string]log.Server{},
+		servers: map[string]log.Server{}, skills: map[string]string{},
 	}
 	for _, r := range view.Path(records) {
 		switch b := r.Body.(type) {
@@ -45,6 +48,8 @@ func knownOn(records []log.Record) known {
 		case log.Compact:
 			clear(k.running)
 			clear(k.servers)
+			clear(k.skills)
+			k.rules, k.forgot = false, true
 			k.folder = firstFolder(s)
 			k.hear(b.Told)
 		case log.Rewind:
@@ -87,6 +92,14 @@ func (k *known) hear(told *log.Told) {
 			k.servers[name] = *server
 		}
 	}
+	for name, state := range told.Skills {
+		if state == "" {
+			delete(k.skills, name)
+		} else {
+			k.skills[name], k.rules = state, true
+		}
+	}
+	k.forgot = k.forgot && told.Skills == nil
 }
 
 // due compares what the path has told the model with what is so now. Nothing

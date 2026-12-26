@@ -43,10 +43,11 @@ type Session struct {
 	lock     *log.Lock
 	log      *log.Log
 	records  []log.Record
-	owed     []log.Body // records that could not be written yet
-	turn     *turn      // nil in a quiet chat
-	commands []*command // left running, or what they left behind
-	offers   []offer    // of the servers, when somebody last spoke to the chat; nil: not since it was opened
+	owed     []log.Body  // records that could not be written yet
+	turn     *turn       // nil in a quiet chat
+	commands []*command  // left running, or what they left behind
+	offers   []offer     // of the servers, when somebody last spoke to the chat; nil: not since it was opened
+	skills   *skillsSeen // the same for the skills
 	closing  bool
 	quit     bool
 }
