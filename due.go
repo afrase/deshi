@@ -27,6 +27,7 @@ type known struct {
 	skills  map[string]string     // the hashes of the skills
 	rules   bool                  // the model knows what skills are for
 	forgot  bool                  // it has forgotten what it read of them, and no note has said so
+	named   []string              // skills that the user has named with /name, the last one last
 }
 
 // knownOn reads it off the log. The model has the folder from the system
@@ -45,6 +46,10 @@ func knownOn(records []log.Record) known {
 			}
 		case log.Input:
 			k.hear(b.Told)
+			if b.Skill != nil {
+				k.named = slices.DeleteFunc(k.named, func(name string) bool { return name == b.Skill.Name })
+				k.named = append(k.named, b.Skill.Name)
+			}
 		case log.Compact:
 			clear(k.running)
 			clear(k.servers)

@@ -102,9 +102,16 @@ type Input struct {
 	Steered bool     `json:"steered,omitempty"`
 	Notes   []string `json:"notes,omitempty"` // finished, with their tags
 	Told    *Told    `json:"told,omitempty"`
+	Skill   *Skill   `json:"skill,omitempty"` // that the user named; its text is the last of Notes
 	Text    string   `json:"text,omitempty"`
 	Files   []File   `json:"files,omitempty"`
 	Images  []Image  `json:"images,omitempty"`
+}
+
+// Skill is a skill as it was when a message named it.
+type Skill struct {
+	Name string `json:"name"`
+	File string `json:"file"`
 }
 
 // Told says what the notes of an input or a compaction told the model, so

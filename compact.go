@@ -43,7 +43,7 @@ type summary struct {
 //
 // The errors are those of Send.
 func (s *Session) Compact(ctx context.Context, hint string, plain bool) error {
-	return s.speak(ctx, func() error {
+	return s.speak(ctx, "", func(*namedSkill) error {
 		if s.turn != nil {
 			return ErrRunning
 		}
@@ -124,7 +124,7 @@ func lastCompact(records []log.Record) (log.Compact, bool) {
 		case log.Input:
 			// The lists of servers and skills come after each compaction, and nobody
 			// has said anything with them.
-			if strings.TrimSpace(b.Text) != "" || len(b.Images)+len(withoutLists(b)) > 0 {
+			if strings.TrimSpace(b.Text) != "" || b.Skill != nil || len(b.Images)+len(withoutLists(b)) > 0 {
 				return log.Compact{}, false
 			}
 		case log.Reply, log.Result:

@@ -5,11 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/afrase/deshi/internal/skills"
 	"github.com/afrase/deshi/internal/view"
 )
+
+// mostNamed is how many of the skills that the user has named are named again after
+// a compaction.
+const mostNamed = 3
 
 const (
 	skillsText = "Skills are instructions for certain tasks, each in a file, kept by the user or the project. " +
@@ -24,12 +29,12 @@ const (
 
 // skillsSeen is what a look at the skills has found.
 type skillsSeen struct {
-	found []skills.Found // without their texts
-	away  bool           // something can't be read now, so what is missing may only be there
+	found []skills.Found
+	away  bool // something can't be read now, so what is missing may only be there
 }
 
-// lookForSkills sees which skills there are now. It returns early, with nil, when ctx
-// is done, since a disk may take its time.
+// lookForSkills sees which skills there are now, with their texts. It returns early,
+// with nil, when ctx is done, since a disk may take its time.
 func (s *Session) lookForSkills(ctx context.Context) *skillsSeen {
 	seen, _ := away(ctx, s, func() (*skillsSeen, error) { // a panic is in the harness's log
 		found, places, err := s.h.skills.List(s.first.Folder)
@@ -48,9 +53,7 @@ func (s *Session) lookForSkills(ctx context.Context) *skillsSeen {
 		if err != nil {
 			s.h.config.Log.Warn("not all skills could be read", "chat", s.id, "error", err)
 		}
-		seen := &skillsSeen{found: found, away: err != nil}
-		seen.withoutTexts()
-		return seen, nil
+		return &skillsSeen{found: found, away: err != nil}, nil
 	})
 	return seen
 }
@@ -84,6 +87,19 @@ func (seen *skillsSeen) gone(known map[string]string) []string {
 	return gone
 }
 
+// lastOf gives the last few of the skills with these names that /name still loads.
+func (seen *skillsSeen) lastOf(names []string) []*skills.Found {
+	var last []*skills.Found
+	for _, name := range slices.Backward(names) {
+		i := slices.IndexFunc(seen.found, func(f skills.Found) bool { return f.Name == name && f.ForUser() })
+		if i >= 0 && len(last) < mostNamed {
+			last = append(last, &seen.found[i])
+		}
+	}
+	slices.Reverse(last)
+	return last
+}
+
 // skillsNote tells of the skills that are not as the model knows them, and gives the
 // same for the log. Their list takes at most limit bytes, and a quarter of that the
 // names of those that are gone. What has no room isn't in the log, so it comes later.
@@ -101,6 +117,13 @@ func skillsNote(k known, seen *skillsSeen, limit int) (note string, told map[str
 		told[l.Name] = l.State
 		marks |= l.Marks
 	}
+	var named []string
+	if k.forgot {
+		for _, f := range seen.lastOf(k.named) {
+			named = append(named, strconv.Quote(f.File))
+			marks |= f.Marks
+		}
+	}
 
 	var lines []string
 	if len(news) > 0 {
@@ -109,6 +132,8 @@ func skillsNote(k known, seen *skillsSeen, limit int) (note string, told map[str
 			text = skillsText
 		}
 		lines = append(lines, joined(" ", append([]string{text}, marks.Explained("")...)...), joined("\n", underPlaces(news), list.more))
+	} else {
+		lines = marks.Explained("")
 	}
 	if gone := thatFit(seen.gone(k.skills), limit/4); len(gone) > 0 {
 		for _, name := range gone {
@@ -116,8 +141,11 @@ func skillsNote(k known, seen *skillsSeen, limit int) (note string, told map[str
 		}
 		lines = append(lines, "No longer available: "+strings.Join(gone, ", "))
 	}
-	if k.forgot && len(news) > 0 {
+	if k.forgot && len(news)+len(named) > 0 {
 		lines = append(lines, forgotText)
+	}
+	if len(named) > 0 { // one that is only for the user is in no list
+		lines = append(lines, "The user had named with /name: "+strings.Join(named, ", "))
 	}
 	if len(lines) == 0 {
 		return "", nil

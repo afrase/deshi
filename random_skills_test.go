@@ -73,6 +73,7 @@ func (p *player) checkSkills() {
 	p.t.Helper()
 	knows := map[string]string{}
 	rules, cut := false, false
+	var named []string
 	for _, r := range p.path {
 		switch b := r.Body.(type) {
 		case log.Compact:
@@ -80,6 +81,11 @@ func (p *player) checkSkills() {
 			rules, cut = false, true
 		case log.Input:
 			for _, note := range b.Notes {
+				if name, ok := strings.CutPrefix(note, `<note kind="skill" name="`); ok {
+					name, _, _ = strings.Cut(name, `"`)
+					named = append(slices.DeleteFunc(named, func(other string) bool { return other == name }), name)
+					continue
+				}
 				note, ok := strings.CutPrefix(strings.TrimSuffix(note, "</note>"), `<note kind="skills">`)
 				if !ok {
 					continue
@@ -110,6 +116,9 @@ func (p *player) checkSkills() {
 	}
 	k := knownOn(p.records)
 	same := maps.EqualFunc(k.skills, knows, func(state, said string) bool { return said == "" || said == state })
+	if !slices.Equal(k.named, named) {
+		p.t.Fatalf("by the log the user has named %q, by the notes %q", k.named, named)
+	}
 	if !same || k.rules != rules || k.forgot != cut {
 		p.t.Fatalf("by the log the model knows %+v, by the notes %v, %v, %v", k, knows, rules, cut)
 	}

@@ -26,20 +26,30 @@ const serversText = "For the tool mcp. An argument with ? may be left out, and o
 // speak is ask for what goes on to the model. Before that it looks which skills and
 // servers there are and asks the host's what they have, not in the chat's goroutine:
 // a slow disk or host holds up neither the chat nor a Stop.
-func (s *Session) speak(ctx context.Context, f func() error) error {
+//
+// words are those of the user that may begin with /name. f gets the skill of that
+// name, or nil.
+func (s *Session) speak(ctx context.Context, words string, f func(*namedSkill) error) error {
 	open, cancel := s.whileOpen(ctx)
 	defer cancel()
 	seen := s.lookForSkills(open)
+	named := seen.namedIn(words)
+	if err := named.refused(); err != nil {
+		return err
+	}
 	offers := s.lookForServers(open)
 	if open.Err() != nil {
 		return cmp.Or(ctx.Err(), ErrClosed)
 	}
+	if seen != nil {
+		seen.withoutTexts()
+	}
 	return s.ask(ctx, func() error {
 		s.offers = offers
-		if seen != nil {
+		if seen != nil { // else a fault has kept it from looking
 			s.skills = seen
 		}
-		return f()
+		return f(named)
 	})
 }
 

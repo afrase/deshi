@@ -87,7 +87,7 @@ func started(s log.Session) Started {
 }
 
 func input(in log.Input) Input {
-	return Input{ID: in.ID, Text: in.Text, Notes: in.Notes, Steered: in.Steered, Images: images(in.Images)}
+	return Input{ID: in.ID, Text: in.Text, Notes: in.Notes, Steered: in.Steered, Images: images(in.Images), Skill: (*InputSkill)(in.Skill)}
 }
 
 func images(logged []log.Image) []InputImage {

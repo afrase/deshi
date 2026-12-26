@@ -21,7 +21,7 @@ type steer struct {
 
 // Steer puts a message into the turn that runs. It returns when the message
 // is in the log (true) or the turn has ended without it (false): then Send
-// it. With an error the chat doesn't have the message either, also when ctx
+// it. It may name a skill as in Send. With an error the chat doesn't have the message either, also when ctx
 // was done first.
 //
 // The model gets it with the next request: after the commands of its last
@@ -32,11 +32,11 @@ type steer struct {
 // makes the chat shorter takes no message.
 func (s *Session) Steer(ctx context.Context, p Prompt) (taken bool, err error) {
 	var m *steer
-	err = s.speak(ctx, func() error {
+	err = s.speak(ctx, p.Slash, func(named *namedSkill) error {
 		if s.turn == nil {
 			return nil
 		}
-		in, err := p.input(s.dir)
+		in, err := s.input(p, named)
 		if err != nil {
 			return err
 		}

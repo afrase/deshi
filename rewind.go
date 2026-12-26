@@ -14,7 +14,7 @@ import (
 // that History gives:
 //
 //   - An Input: to just before that message. Rewind returns its text, images
-//     and ID, so that it can be written anew.
+//     and ID, and in Slash the skill that it named, so that it can be written anew.
 //   - A RequestStarted, Reply, CommandStarted, CommandResult or CommandEnded: to
 //     just after the reply with all its commands.
 //   - A Rewound: to just before that one, which undoes it.
@@ -53,6 +53,9 @@ func (s *Session) Rewind(ctx context.Context, at int64) (Prompt, error) {
 // the files, so an image that can't be read is left out.
 func (s *Session) prompt(in log.Input) Prompt {
 	p := Prompt{ID: in.ID, Text: in.Text}
+	if in.Skill != nil {
+		p.Slash = "/" + in.Skill.Name
+	}
 	for _, i := range in.Images {
 		data, err := os.ReadFile(filepath.Join(s.dir, i.File))
 		if err != nil {

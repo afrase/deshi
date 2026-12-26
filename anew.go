@@ -200,7 +200,8 @@ func again(now []log.Input, known []string, limit, images int) (told, text strin
 }
 
 // withoutLists gives the notes of a message but for those on the servers and the
-// skills, which are told anew. They are the first ones.
+// skills, which are told anew, and the text of a skill, which is so long that it would
+// push out the others. The first ones are the lists, and that text is the last.
 func withoutLists(in log.Input) []string {
 	notes := in.Notes
 	if in.Told != nil && in.Told.Servers != nil {
@@ -208,6 +209,9 @@ func withoutLists(in log.Input) []string {
 	}
 	if in.Told != nil && in.Told.Skills != nil {
 		notes = notes[1:]
+	}
+	if in.Skill != nil {
+		notes = notes[:len(notes)-1]
 	}
 	return notes
 }

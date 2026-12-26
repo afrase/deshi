@@ -21,6 +21,13 @@ type Prompt struct {
 	Images []Image
 	Notes  []Note // what the host adds, kept apart from the user's words
 	Cause  string // "" is the user; any other word comes back in TurnStarted
+
+	// Slash is the user's own words in Text, which may begin with /name of a skill, as
+	// in "/proof the rye page". The model gets the text of that skill then, as it is
+	// now, and Text as it stands. Give it only for what the user typed, without what
+	// the program put in front. A name that no skill has is no command. "" if no skill
+	// may be named.
+	Slash string
 }
 
 // Image is a picture: PNG, JPEG, GIF or WebP. How large one may be is the

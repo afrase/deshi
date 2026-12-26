@@ -160,6 +160,10 @@ func (p *player) input() log.Input {
 	if p.chance(20) {
 		in.Notes = []string{view.Note("continue", nil, "Go on.")}
 	}
+	if p.chance(20) {
+		in.Skill = &log.Skill{Name: fmt.Sprintf("loaf%d", p.rng.IntN(5))}
+		in.Notes = append(in.Notes, view.Note("skill", [][2]string{{"name", in.Skill.Name}}, p.words()))
+	}
 	if p.chance(30) {
 		p.offers = nil
 	}
