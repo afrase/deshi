@@ -194,6 +194,11 @@ func (f fields) isTrue(name string, given bool) (bool, error) {
 // blockForm is what stands in front of a value on lines of its own.
 var blockForm = regexp.MustCompile(`^[|>](?:[+-]?[1-9]?|[1-9][+-])(?:[ \t]+#.*)?$`)
 
+// otherForm is what is no text: a list, a mapping, or what has or names an anchor or a
+// type. Only a bracket that closes at the end makes a list. In "[Beta] Checks a page"
+// somebody has forgotten the quotes.
+var otherForm = regexp.MustCompile(`^(?:\[[^\]]*\]|\{[^}]*\}|\*\S*|(?:-\s|[&!])[\s\S]*|-)$`)
+
 // value gives the text of a field, "" for none. It keeps the line breaks as they
 // are written, since nobody needs more than one line of it. ok is false for what is
 // no text, as a list.
@@ -208,25 +213,20 @@ func (f field) value() (text string, ok bool) {
 	if blockForm.MatchString(first) {
 		return strings.Join(more, "\n"), true
 	}
-	switch first[0] {
-	case '[', '{', '&', '*', '!':
-		return "", false
-	case '-':
-		if first == "-" || first[1] == ' ' {
-			return "", false
-		}
-	case '"', '\'':
+	if first[0] == '"' || first[0] == '\'' {
 		if text, ok := unquoted(strings.Join(append([]string{first}, more...), "\n")); ok {
 			return text, true
 		}
 		// The quotes are part of what somebody meant to say.
-	default:
 	}
 	lines := []string{plain(first)}
 	for _, line := range more {
 		lines = append(lines, plain(line))
 	}
-	return strings.Join(lines, "\n"), true
+	if text = strings.TrimSpace(strings.Join(lines, "\n")); otherForm.MatchString(text) {
+		return "", false
+	}
+	return text, true
 }
 
 var commentForm = regexp.MustCompile(`(?:^|[ \t])#.*$`)
