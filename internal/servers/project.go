@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/afrase/deshi/internal/files"
 	"github.com/afrase/deshi/internal/orderedjson"
 	"github.com/afrase/deshi/internal/project"
 )
@@ -116,7 +117,7 @@ func (f *projectFile) read() (whole, entries orderedjson.Object, text []byte, er
 	// Opening a pipe would else wait for somebody to write to it.
 	file, err := f.root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil, errDeadLink
+		return nil, nil, nil, files.ErrDeadLink
 	}
 	if err != nil {
 		return nil, nil, nil, err
@@ -127,6 +128,11 @@ func (f *projectFile) read() (whole, entries orderedjson.Object, text []byte, er
 		return nil, nil, nil, cmp.Or(err, errors.New("it is not a plain file"))
 	}
 	var read bytes.Buffer
-	whole, entries, err = parse(io.TeeReader(file, &read), maxProject)
-	return whole, entries, read.Bytes(), err
+	if whole, err = files.ParseObject(io.TeeReader(file, &read), maxProject); err != nil {
+		return nil, nil, nil, err
+	}
+	if entries, err = entriesIn(whole); err != nil {
+		return nil, nil, nil, err
+	}
+	return whole, entries, read.Bytes(), nil
 }

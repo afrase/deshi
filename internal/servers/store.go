@@ -1,13 +1,9 @@
 package servers
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -20,9 +16,6 @@ const (
 	lockName    = "mcp.lock"
 	fieldAll    = "mcpServers" // the one of a file's fields that is ours
 )
-
-// byteOrder is what some editors put at the start of a file.
-const byteOrder = "\xef\xbb\xbf"
 
 // The most that is read of a file, in bytes. A project's comes from anybody.
 const (
@@ -109,7 +102,7 @@ func (s *Store) checkEntry(f format, name string, entry json.RawMessage) (Server
 		return Server{}, err
 	}
 	var server Server
-	err := checkJSON(entry)
+	err := files.CheckJSON(entry)
 	if err == nil {
 		server = f.read(name, "", entry)
 		err = server.Err
@@ -182,27 +175,22 @@ func drop(o orderedjson.Object, name string) orderedjson.Object {
 	return slices.DeleteFunc(o, func(f orderedjson.Field) bool { return f.Name == name })
 }
 
-var errDeadLink = errors.New("it is a link to nothing")
-
 // read gives the file's object, and the servers in it.
 func (s *Store) read() (whole, entries orderedjson.Object, err error) {
-	f, err := os.Open(s.Path())
-	if errors.Is(err, fs.ErrNotExist) {
-		// What a link leads to may only be away for now, as on a disk that isn't there.
-		if _, err := os.Lstat(s.Path()); err == nil {
-			return nil, nil, fmt.Errorf("%s can't be read: %w", s.Path(), errDeadLink)
-		}
-		return orderedjson.Object{}, orderedjson.Object{}, nil
-	}
+	whole, err = files.ReadObject(s.Path(), maxOwn)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer func() { _ = f.Close() }()
-	whole, entries, err = parse(f, maxOwn)
+	entries, err = s.entries(whole)
+	return whole, entries, err
+}
+
+func (s *Store) entries(whole orderedjson.Object) (orderedjson.Object, error) {
+	entries, err := entriesIn(whole)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s can't be read: %w", s.Path(), err)
+		return nil, fmt.Errorf("%s can't be read: %w", s.Path(), err)
 	}
-	return whole, entries, nil
+	return entries, nil
 }
 
 // change reads the servers, changes them and writes them back, while no other
@@ -224,65 +212,29 @@ func with(o orderedjson.Object, name string, value orderedjson.Object) (orderedj
 
 // rewrite is change for all of the file.
 func (s *Store) rewrite(do func(whole, entries orderedjson.Object) (orderedjson.Object, error)) error {
-	return files.Locked(s.lock(), func() error {
-		whole, entries, err := s.read()
+	return files.ChangeObject(s.Path(), s.lock(), maxOwn, func(whole orderedjson.Object) (orderedjson.Object, error) {
+		entries, err := s.entries(whole)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if whole, err = do(whole, entries); err != nil {
-			return err
-		}
-		raw, err := orderedjson.Encode(whole)
-		if err != nil {
-			return err
-		}
-		// Some keep such files elsewhere, with a link to them here.
-		path := s.Path()
-		if target, err := filepath.EvalSymlinks(path); err == nil {
-			path = target
-		}
-		return files.WriteJSON(path, raw)
+		return do(whole, entries)
 	})
 }
 
-// parse reads a file of servers: an object that has them by name. Of two with
-// one name the last counts, as for every program that reads JSON.
-func parse(r io.Reader, most int64) (whole, entries orderedjson.Object, err error) {
-	data, err := io.ReadAll(io.LimitReader(r, most+1))
-	if err != nil {
-		return nil, nil, err
-	}
-	if int64(len(data)) > most {
-		return nil, nil, fmt.Errorf("it is larger than %d KB", most>>10)
-	}
-	data = bytes.TrimPrefix(data, []byte(byteOrder))
-	if err := checkJSON(data); err != nil {
-		return nil, nil, err
-	}
-	if whole, err = orderedjson.ParseObject(data); err != nil {
-		return nil, nil, err
-	}
+// entriesIn gives the servers of a file by name.
+func entriesIn(whole orderedjson.Object) (orderedjson.Object, error) {
 	raw := whole.Get(fieldAll)
 	if raw == nil && misplaced(whole) {
-		return nil, nil, fmt.Errorf("the servers in it have to be in an object %q", fieldAll)
+		return nil, fmt.Errorf("the servers in it have to be in an object %q", fieldAll)
 	}
 	if raw == nil || string(raw) == "null" {
-		return whole, orderedjson.Object{}, nil
+		return orderedjson.Object{}, nil
 	}
-	if entries, err = orderedjson.ParseObject(raw); err != nil {
-		return nil, nil, fmt.Errorf("%q in it is not a JSON object", fieldAll)
+	entries, err := orderedjson.ParseObject(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%q in it is not a JSON object", fieldAll)
 	}
-	return whole, entries, nil
-}
-
-// checkJSON says in which line something is wrong.
-func checkJSON(data []byte) error {
-	var valid json.RawMessage
-	err := json.Unmarshal(data, &valid)
-	if at, ok := errors.AsType[*json.SyntaxError](err); ok {
-		return fmt.Errorf("line %d is not JSON: %w", bytes.Count(data[:min(at.Offset, int64(len(data)))], []byte("\n"))+1, err)
-	}
-	return err
+	return entries, nil
 }
 
 // misplaced says whether a file has servers where nobody looks for them: at its
