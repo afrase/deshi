@@ -78,7 +78,7 @@ func (n *namedSkill) start(limit int) string {
 		return n.Text
 	}
 	rest := func(bytes, line int) string {
-		return fmt.Sprintf("[... %d bytes left out. Read the rest in %q from line %d on ...]", bytes, n.File, line)
+		return fmt.Sprintf("[... %d bytes left out. Read the rest in %s from line %d on ...]", bytes, forBash(n.File), line)
 	}
 	most := max(0, limit-len(rest(len(n.Text), n.Line+len(n.Text))))
 	kept := n.Text[:strings.LastIndexByte(n.Text[:most], '\n')+1]

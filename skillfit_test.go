@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -68,6 +70,21 @@ In "/ida/\"own\"/skills", each in NAME/SKILL.md:
 	}
 	if got := fitSkills(nil, maxSkillList).whole(); got != "" {
 		t.Errorf("no skills give %q", got)
+	}
+}
+
+// The model puts a path from a note in a command as it stands there.
+func TestBashFindsAQuotedPath(t *testing.T) {
+	folder := linkless(t, t.TempDir())
+	for _, name := range []string{"rye\u3000bread", "rye\u00a0bread", "👩\u200d🍳", "a $HOME `echo b` \"c\" \\d 'e'"} {
+		file := writeSkill(t, filepath.Join(folder, name), "proof", "Checks.")
+		out, err := exec.CommandContext(t.Context(), "bash", "-c", "cat "+forBash(file)).CombinedOutput()
+		if string(out) != "Checks." || err != nil {
+			t.Errorf("%s gives %s, %v", forBash(file), out, err)
+		}
+	}
+	if got := skillHeading("/ida/a\nb"); strings.Contains(got, "\n") {
+		t.Errorf("a path has a line of its own in %s", got)
 	}
 }
 

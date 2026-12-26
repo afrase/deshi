@@ -5,7 +5,9 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/afrase/deshi/internal/skills"
 )
@@ -129,15 +131,27 @@ func (s *skillShelf) leaveOut() {
 func (s *skillShelf) heading() string { return skillHeading(s.lines[0].Place.Folder) }
 
 func skillHeading(folder string) string {
-	return fmt.Sprintf("In %q, each in NAME/SKILL.md:", folder)
+	return "In " + forBash(folder) + ", each in NAME/SKILL.md:"
 }
+
+// forBash gives a path as the model can put it in a command for bash, which knows
+// nothing of the escapes of Go. Only one with line breaks and the like has those, so
+// that no folder's name gets a line of its own.
+func forBash(path string) string {
+	if strings.ContainsFunc(path, unicode.IsControl) {
+		return strconv.Quote(path)
+	}
+	return `"` + inQuotes.Replace(path) + `"`
+}
+
+var inQuotes = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "`", "\\`")
 
 // line names the folder of a skill only if that has another name.
 func (s *skillShelf) line(i int) string {
 	skill := &s.lines[i]
 	line := "- " + skill.Name
 	if folder := filepath.Base(filepath.Dir(skill.File)); folder != skill.Name {
-		line += fmt.Sprintf(" (in %q)", folder)
+		line += " (in " + forBash(folder) + ")"
 	}
 	if s.about > 0 && skill.Description != "" {
 		line += ": " + skills.Shorten(skill.Description, s.about)
@@ -170,7 +184,7 @@ func noRoom(shelves []*skillShelf, limit int) string {
 			continue
 		}
 		left += len(s.lines) - s.kept
-		if next := fmt.Sprintf(", %q", s.lines[0].Place.Folder); len(folders)+len(next) <= limit/4 {
+		if next := ", " + forBash(s.lines[0].Place.Folder); len(folders)+len(next) <= limit/4 {
 			folders += next
 		}
 	}

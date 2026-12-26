@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/afrase/deshi/internal/skills"
@@ -126,7 +125,7 @@ func skillsNote(k known, seen *skillsSeen, limit int) (note string, told map[str
 	var named []string
 	if k.forgot {
 		for _, f := range seen.lastOf(k.named) {
-			named = append(named, strconv.Quote(f.File))
+			named = append(named, forBash(f.File))
 			marks |= f.Marks
 		}
 	}
