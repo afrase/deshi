@@ -401,7 +401,11 @@ func (s *Session) release() {
 		return
 	}
 	size, _ := s.logSize() // 0 only has the next one who looks read it all
-	s.live.set(func() { s.live.ours, s.live.size = false, size })
+	s.live.set(func() {
+		if s.live.ours { // else the log could not be read, and what is in it still has to be counted
+			s.live.ours, s.live.size = false, size
+		}
+	})
 	if err := s.lock.Release(); err != nil {
 		s.h.config.Log.Warn("a chat's lock could not be let go of", "chat", s.id, "error", err)
 	}

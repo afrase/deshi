@@ -142,6 +142,23 @@ func TestAnotherProgramWorksInTheChat(t *testing.T) {
 	}
 }
 
+// A message that fails because the log can't be read has not counted what is in it.
+func TestALogThatCouldNotBeRead(t *testing.T) {
+	b := newBakery(t, nil, yes, yes)
+	c := b.create()
+	c.asks("One")
+	c.other().asks("Two")
+	file := filepath.Join(c.dir, "log.jsonl")
+	b.must(os.Chmod(file, 0))
+	if err := c.Send(t.Context(), Prompt{Text: "Three"}); err == nil {
+		t.Fatal("the message was taken")
+	}
+	b.must(os.Chmod(file, 0o600))
+	if got := script(c.history()); strings.Count(got, "end done") != 2 {
+		t.Errorf("it has\n%s", got)
+	}
+}
+
 // A write of this program may still fail and be taken back. So nobody is shown a
 // record before it is passed on.
 func TestARecordThatIsNotPassedOnYet(t *testing.T) {
