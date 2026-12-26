@@ -76,7 +76,8 @@ In "/ida/\"own\"/skills", each in NAME/SKILL.md:
 // The model puts a path from a note in a command as it stands there.
 func TestBashFindsAQuotedPath(t *testing.T) {
 	folder := linkless(t, t.TempDir())
-	for _, name := range []string{"rye\u3000bread", "rye\u00a0bread", "👩\u200d🍳", "a $HOME `echo b` \"c\" \\d 'e'"} {
+	for _, name := range []string{"rye\u3000bread", "rye\u00a0bread", "👩\u200d🍳", "a $HOME `echo b` \"c\" \\d 'e'",
+		"a\n$(echo b) `echo b` \"c\" \\d 'e'\t\u0085"} {
 		file := writeSkill(t, filepath.Join(folder, name), "proof", "Checks.")
 		out, err := exec.CommandContext(t.Context(), "bash", "-c", "cat "+forBash(file)).CombinedOutput()
 		if string(out) != "Checks." || err != nil {
@@ -85,6 +86,15 @@ func TestBashFindsAQuotedPath(t *testing.T) {
 	}
 	if got := skillHeading("/ida/a\nb"); strings.Contains(got, "\n") {
 		t.Errorf("a path has a line of its own in %s", got)
+	}
+}
+
+// The model puts a skill's name in the place of NAME, in double quotes.
+func TestAFolderThatBashWouldRunIsQuoted(t *testing.T) {
+	const name = "$(id)"
+	f := skills.Found{Skill: skills.Skill{Name: name, File: "/ida/skills/" + name + "/SKILL.md", Place: skills.Place{Folder: "/ida/skills"}}}
+	if got := fitSkills([]skills.Found{f}, maxSkillList).lines[0].text; got != `- $(id) (in "\$(id)")` {
+		t.Errorf("its line is %s", got)
 	}
 }
 

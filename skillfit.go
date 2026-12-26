@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -134,23 +133,40 @@ func skillHeading(folder string) string {
 	return "In " + forBash(folder) + ", each in NAME/SKILL.md:"
 }
 
-// forBash gives a path as the model can put it in a command for bash, which knows
-// nothing of the escapes of Go. Only one with line breaks and the like has those, so
-// that no folder's name gets a line of its own.
+// forBash gives a path as the model can put it in a command for bash, so that it
+// names that file and nothing in it is run. Line breaks and the like are escaped, so
+// no folder's name gets a line of its own.
 func forBash(path string) string {
-	if strings.ContainsFunc(path, unicode.IsControl) {
-		return strconv.Quote(path)
+	if !strings.ContainsFunc(path, unicode.IsControl) {
+		return `"` + inQuotes.Replace(path) + `"`
 	}
-	return `"` + inQuotes.Replace(path) + `"`
+	var b strings.Builder
+	b.WriteString("$'")
+	for _, r := range path {
+		switch {
+		case unicode.IsControl(r):
+			for _, c := range []byte(string(r)) {
+				fmt.Fprintf(&b, `\x%02x`, c)
+			}
+		case r == '\\' || r == '\'':
+			b.WriteByte('\\')
+			fallthrough
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('\'')
+	return b.String()
 }
 
 var inQuotes = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "`", "\\`")
 
-// line names the folder of a skill only if that has another name.
+// line names the folder of a skill only if that has another name, or one that bash
+// wouldn't take as it stands.
 func (s *skillShelf) line(i int) string {
 	skill := &s.lines[i]
 	line := "- " + skill.Name
-	if folder := filepath.Base(filepath.Dir(skill.File)); folder != skill.Name {
+	if folder := filepath.Base(filepath.Dir(skill.File)); forBash(folder) != `"`+skill.Name+`"` {
 		line += " (in " + forBash(folder) + ")"
 	}
 	if s.about > 0 && skill.Description != "" {
