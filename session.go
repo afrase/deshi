@@ -87,7 +87,7 @@ func (s *Session) Info() Info {
 
 // Options gives the picked model.
 func (s *Session) Options() Options {
-	_ = s.catchUp() // what was known before will do
+	_, _ = s.catchUp() // what was known before will do
 	s.live.mu.Lock()
 	defer s.live.mu.Unlock()
 	return s.live.options

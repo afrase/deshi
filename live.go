@@ -21,14 +21,15 @@ const maxPassing = 1024
 // events are not kept here, only their number: a reader takes them from the
 // file.
 type live struct {
-	mu      sync.Mutex
-	n       int64 // the last record in the log, as far as this program knows
-	ours    bool  // nobody else can write to the log, so that is n for sure
-	size    int64 // of the file when somebody last looked if another program has added to it
-	closed  bool
-	options Options
-	running []Command
-	readers map[*reader]bool
+	mu        sync.Mutex
+	n         int64  // the last record in the log, as far as this program knows
+	ours      bool   // nobody else can write to the log, so that is n for sure
+	ownership uint64 // changes whenever the session takes charge of the log
+	size      int64  // of the file when somebody last looked if another program has added to it
+	closed    bool
+	options   Options
+	running   []Command
+	readers   map[*reader]bool
 
 	// end is the end of the last turn while the log doesn't have it. Who
 	// joins now would wait for it forever.
@@ -109,31 +110,42 @@ func (l *live) take(r *reader) (waiting []passing, n int64, closed bool) {
 	return waiting, l.n, l.closed
 }
 
-// catchUp counts what another program has added to the log since this one last
-// wrote to it.
-func (s *Session) catchUp() error {
+// catchUp counts what another program has added. Only a read that became
+// the published history can serve as a snapshot for the caller.
+func (s *Session) catchUp() ([]log.Record, error) {
 	s.live.mu.Lock()
-	ours, size := s.live.ours, s.live.size
+	ours, size, ownership := s.live.ours, s.live.size, s.live.ownership
 	s.live.mu.Unlock()
 	if ours {
-		return nil
+		return nil, nil
 	}
 	now, err := s.logSize()
 	if err != nil || now == size {
-		return err
+		return nil, err
 	}
 	records, err := s.readAll()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	s.live.set(func() {
-		// What this program writes meanwhile it counts itself, once that is done: a
-		// write that fails is taken back.
-		if n := int64(len(records)); !s.live.ours && n >= s.live.n {
-			s.live.n, s.live.size, s.live.options = n, now, pickOf(records)
+	if !s.live.publish(records, now, ownership) {
+		return nil, nil
+	}
+	return records, nil
+}
+
+func (l *live) publish(records []log.Record, size int64, ownership uint64) bool {
+	published := false
+	l.set(func() {
+		// The session may have taken and released the lock during the read.
+		// A record seen in between could be a write it had to roll back.
+		n := int64(len(records))
+		if l.closed || l.ours || l.ownership != ownership || n < l.n {
+			return
 		}
+		l.n, l.size, l.options = n, size, pickOf(records)
+		published = true
 	})
-	return nil
+	return published
 }
 
 func (s *Session) logSize() (int64, error) {
@@ -171,7 +183,7 @@ func (s *Session) follow(ctx context.Context, from int64, give func(Event) bool)
 		return err
 	}
 	defer file.Close() //nolint:errcheck // it was only read
-	_ = s.catchUp()    // if the chat was closed just now, what was known before will do
+	_, _ = s.catchUp() // if the chat was closed just now, what was known before will do
 
 	var at int64
 	// logged gives what is new in the file, up to record n.
@@ -231,9 +243,20 @@ func (s *Session) History(ctx context.Context) iter.Seq2[Event, error] {
 }
 
 func (s *Session) stands(ctx context.Context) ([]Event, error) {
-	if err := s.catchUp(); err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	fresh, err := s.catchUp()
+	if err != nil {
+		return nil, err
+	}
+	if fresh != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return history(fresh), nil
+	}
+	// During a local write only the prefix already passed on is safe.
 	n := s.live.last()
 	records, err := s.recorded(ctx)
 	if err != nil {

@@ -45,6 +45,7 @@ func (s *Session) read() error {
 	}
 	s.log, s.records = l, records
 	s.live.set(func() {
+		s.live.ownership++
 		s.live.n, s.live.ours = int64(len(records)), true
 		s.live.options = pickOf(records)
 	})

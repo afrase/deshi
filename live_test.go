@@ -198,3 +198,47 @@ func TestAConnectionMoves(t *testing.T) {
 		t.Errorf("got\n%s", got)
 	}
 }
+
+// A refresh can cross a whole local write, including a rollback. Seeing the
+// same count and a free log again is not enough to trust that read.
+func TestHistoryAfterAnInterveningWriter(t *testing.T) {
+	b := newBakery(t, nil, yes)
+	c := b.create()
+	before, err := c.recorded(t.Context())
+	b.must(err)
+	c.live.mu.Lock()
+	ownership := c.live.ownership
+	c.live.mu.Unlock()
+	c.asks("Bake")
+	c.do(func() {}) // the end is visible before the owner releases the log
+	after, err := c.recorded(t.Context())
+	b.must(err)
+	c.live.mu.Lock()
+	now := c.live.ownership
+	c.live.mu.Unlock()
+	if c.live.publish(before, 1, now) {
+		t.Fatal("a slower reader replaced the longer log")
+	}
+	unpublished := with(after, log.Options{Model: "discarded"})
+	if c.live.publish(unpublished, 1, ownership) {
+		t.Fatal("a refresh that crossed a local write was published")
+	}
+	if highest(c.history()) != int64(len(after)) || c.Options().Model == "discarded" {
+		t.Fatal("the discarded record was shown")
+	}
+}
+
+func TestCancelledHistoryRefresh(t *testing.T) {
+	b := newBakery(t, nil, yes)
+	c := b.create()
+	other := c.other()
+	c.asks("Bake")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if events, err := other.stands(ctx); !errors.Is(err, context.Canceled) || events != nil {
+		t.Errorf("a cancelled refresh gave %d events and %v", len(events), err)
+	}
+	if got := script(other.history()); got != script(c.history()) {
+		t.Errorf("the next refresh gave %s", got)
+	}
+}
