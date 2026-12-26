@@ -200,7 +200,7 @@ func withWayOut(err error) error {
 	case refused.Off:
 		return fmt.Errorf("%w. This turns it on: deshi skills on %s", err, refused.Name)
 	default:
-		return fmt.Errorf("%w. It is in %s", err, refused.File)
+		return fmt.Errorf("%w. The skill is in %s", err, refused.File)
 	}
 }
 

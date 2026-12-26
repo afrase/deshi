@@ -154,7 +154,7 @@ func TestAPromptNamesASkill(t *testing.T) {
 	s.run("skills", "off", "proof")
 	for prompt, want := range map[string]string{
 		"/proof it": "deshi: the skill proof is turned off. This turns it on: deshi skills on proof\n",
-		"/glaze it": "deshi: the skill glaze can't be used: its front matter has no closing ---. It is in " + own + "/glaze/SKILL.md\n",
+		"/glaze it": "deshi: the skill glaze can't be used: its front matter has no closing ---. The skill is in " + own + "/glaze/SKILL.md\n",
 	} {
 		if out, errs, code := s.run("-p", prompt, "--model", "work/baker-1"); out != "" || !strings.HasSuffix(errs, "\n"+want) || code != 1 {
 			t.Errorf("%s: %q, %q, exit %d", prompt, out, errs, code)
