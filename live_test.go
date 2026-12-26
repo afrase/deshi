@@ -242,3 +242,33 @@ func TestCancelledHistoryRefresh(t *testing.T) {
 		t.Errorf("the next refresh gave %s", got)
 	}
 }
+
+// The file can reach its final size before a new record is published.
+// Simulate that interval by holding back the newline at the same offset.
+func TestHistoryRefreshAtTheSameSize(t *testing.T) {
+	b := newBakery(t, nil)
+	c := b.create()
+	other := c.other()
+	other.wait("the initial options", func(events []Event) bool { return len(events) == 2 })
+
+	size, err := c.logSize()
+	b.must(err)
+	f, err := os.OpenFile(filepath.Join(c.dir, "log.jsonl"), os.O_WRONLY, 0)
+	b.must(err)
+	defer f.Close() //nolint:errcheck // each write is checked
+	const line = `{"n":3,"k":"options","connection":"work","model":"gardener-1"} `
+	_, err = f.WriteAt([]byte(line), size)
+	b.must(err)
+	if seen := other.history(); highest(seen) != 2 {
+		t.Fatalf("the unfinished line appeared in history: %s", script(seen))
+	}
+	_, err = f.WriteAt([]byte("\n"), size+int64(len(line))-1)
+	b.must(err)
+	if got := other.Options().Model; got != "gardener-1" {
+		t.Fatalf("the updated model is %q", got)
+	}
+	other.wait("the published options", func(events []Event) bool { return len(events) >= 3 })
+	if got, want := other.events(), other.history(); len(got) != 3 || !reflect.DeepEqual(got, want) {
+		t.Errorf("events gave %s, history gave %s", script(got), script(want))
+	}
+}

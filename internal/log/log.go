@@ -24,8 +24,7 @@ var errChanged = errors.New("the log has changed since it was read")
 var errTorn = errors.New("its last line is half written and has to be cut off first")
 
 // Log is one chat's file, open for reading and adding. It is not safe for
-// concurrent use, and it holds no lock: that only one program adds to a
-// chat is up to the caller.
+// concurrent use. The caller holds the chat lock while adding records.
 type Log struct {
 	dir      string
 	f        file
@@ -39,6 +38,7 @@ type file interface {
 	io.ReaderAt
 	io.WriterAt
 	io.Closer
+	Fd() uintptr
 	Stat() (fs.FileInfo, error)
 	Sync() error
 	Truncate(size int64) error
@@ -121,7 +121,11 @@ func Open(dir string) (*Log, []Record, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	records, lines, err := readAll(f)
+	prefix, err := snapshot(f, 0)
+	if err != nil {
+		return nil, nil, errors.Join(err, f.Close())
+	}
+	records, lines, err := readAll(prefix)
 	broken, isBroken := errors.AsType[brokenError](err)
 	if err != nil && !isBroken {
 		return nil, nil, errors.Join(err, f.Close())
@@ -170,6 +174,9 @@ func (l *Log) ReadOnly() error { return l.readOnly }
 
 // Dir is the chat's folder.
 func (l *Log) Dir() string { return l.dir }
+
+// Size gives the number of bytes through the last whole record read or written.
+func (l *Log) Size() int64 { return l.lines.size }
 
 // Calls counts the calls asked for so far, those in a part that was
 // rewound included. So the next one's id is new, and so is its file.
@@ -233,6 +240,10 @@ func (l *Log) Append(b Body) (Record, error) {
 }
 
 func (l *Log) write(line []byte, sync bool) error {
+	if err := markPending(l.f, l.lines.size); err != nil {
+		return err
+	}
+	defer unlock(l.f)
 	tail, err := l.tail()
 	switch {
 	case err != nil:

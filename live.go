@@ -123,11 +123,13 @@ func (s *Session) catchUp() ([]log.Record, error) {
 	if err != nil || now == size {
 		return nil, err
 	}
-	records, err := s.readAll()
+	// A pending line already counts towards the file size. Cache only
+	// the bytes we read, so its commit still triggers the next refresh.
+	records, size, err := s.readAll()
 	if err != nil {
 		return nil, err
 	}
-	if !s.live.publish(records, now, ownership) {
+	if !s.live.publish(records, size, ownership) {
 		return nil, nil
 	}
 	return records, nil
@@ -271,22 +273,23 @@ func (s *Session) recorded(ctx context.Context) ([]log.Record, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return s.readAll()
+	records, _, err := s.readAll()
+	return records, err
 }
 
-func (s *Session) readAll() ([]log.Record, error) {
+func (s *Session) readAll() ([]log.Record, int64, error) {
 	s.live.mu.Lock()
 	closed := s.live.closed
 	s.live.mu.Unlock()
 	if closed {
-		return nil, ErrClosed
+		return nil, 0, ErrClosed
 	}
 	l, records, err := log.Open(s.dir)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if len(records) == 0 {
-		return nil, errors.Join(fmt.Errorf("the chat can't be read: %w", l.ReadOnly()), l.Close())
+		return nil, 0, errors.Join(fmt.Errorf("the chat can't be read: %w", l.ReadOnly()), l.Close())
 	}
-	return records, l.Close()
+	return records, l.Size(), l.Close()
 }

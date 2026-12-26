@@ -64,7 +64,11 @@ func ReadInfo(dir string) (Info, bool) {
 	if err != nil {
 		return Info{}, false
 	}
-	lines := newScanner(f)
+	prefix, err := snapshot(f, 0)
+	if err != nil {
+		return Info{}, false
+	}
+	lines := newScanner(prefix)
 	first, err := lines.next()
 	if err != nil {
 		return Info{}, false

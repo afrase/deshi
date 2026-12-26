@@ -76,7 +76,11 @@ func (l *Log) copyLines(path string, at int64) ([]string, error) {
 		return nil, err
 	}
 	defer from.Close() //nolint:errcheck // it was only read
-	lines := newScanner(from)
+	prefix, err := snapshot(from, 0)
+	if err != nil {
+		return nil, err
+	}
+	lines := newScanner(prefix)
 	first, err := lines.next()
 	if err != nil {
 		return nil, err
