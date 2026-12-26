@@ -22,6 +22,7 @@ import (
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/keys"
 	"github.com/afrase/deshi/internal/mcp/mcptest"
+	"github.com/afrase/deshi/internal/testhome"
 )
 
 // secret is a key as a vendor might write one.
@@ -35,6 +36,8 @@ func TestMain(m *testing.M) {
 		new(keys.Memory).UseForHome(os.Getenv("DESHI_HOME"))
 		main()
 	}
+	remove := testhome.Use()
+	defer remove()
 	_ = os.Setenv("DESHI_CATALOG", "off") // no test asks the real one
 	m.Run()
 }
