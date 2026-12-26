@@ -55,7 +55,7 @@ type Config struct {
 
 	// Secrets are values that no error may show, as those of the variables that
 	// the user has set for the server. Hidden finds more by itself. What the server
-	// says of itself has none of them either, unless one is only a setting.
+	// says of itself has none of them either, unless one is only a setting or a word.
 	Secrets []string
 	// Clean takes such values out of a text too, those that come up later, as a
 	// token that Wrap has got. nil if there are none. It may be called at any time.
@@ -64,6 +64,9 @@ type Config struct {
 	// Changed is called in a goroutine of its own when the server has other tools
 	// than before; nil if nobody wants to know.
 	Changed func()
+	// Left is told once of each tool that is left out since there is a secret in its
+	// name, which it gets without that; nil if nobody wants to know.
+	Left func(tool string)
 }
 
 // server is a way to reach one.
@@ -87,7 +90,7 @@ type server interface {
 type Client struct {
 	config  Config
 	clean   blank
-	own     blank // for what the server says of itself
+	own     ownWords
 	server  server
 	session *sdk.ClientSession
 	about   string
@@ -99,8 +102,9 @@ type Client struct {
 
 	mu       sync.Mutex
 	tools    []Tool
-	stale    bool // the server says that it has other tools
-	asking   bool // somebody is asking for them
+	left     map[string]bool // the names that Left was told
+	stale    bool            // the server says that it has other tools
+	asking   bool            // somebody is asking for them
 	alive    map[string]func()
 	calls    int
 	checking chan struct{} // closed when it is known if the server still answers; nil if nobody asks
@@ -114,7 +118,7 @@ var errSlow = errors.New("too slow")
 // of what was started then.
 func Connect(ctx context.Context, config Config) (*Client, error) {
 	clean := newBlank(config)
-	c := &Client{config: config, clean: clean, own: ownWords(config), begun: make(chan struct{}), ended: make(chan struct{}), alive: map[string]func(){}}
+	c := &Client{config: config, clean: clean, own: newOwnWords(config), left: map[string]bool{}, begun: make(chan struct{}), ended: make(chan struct{}), alive: map[string]func(){}}
 	c.ctx, c.over = context.WithCancelCause(context.Background()) //nolint:contextcheck // it outlives the call
 	if err := c.reach(); err != nil {
 		c.over(err)
@@ -191,7 +195,7 @@ func (c *Client) begin(ctx context.Context) *Error {
 		}
 	}
 	if about := c.session.InitializeResult(); about != nil {
-		c.about = strings.TrimSpace(c.own.Replace(about.Instructions))
+		c.about = strings.TrimSpace(c.own.told.Replace(about.Instructions))
 	}
 	tools, err := c.list(ctx)
 	if err != nil {
@@ -210,7 +214,7 @@ func (c *Client) told(e *Error) *Error {
 	// Of a challenge only the scopes are for people. An address in it has to stay.
 	challenge := slices.Clone(e.Challenge)
 	for i, text := range challenge {
-		challenge[i] = scopes.ReplaceAllStringFunc(text, c.own.Replace)
+		challenge[i] = scopes.ReplaceAllStringFunc(text, c.own.names.Replace)
 	}
 	e.Challenge = challenge
 	if words := c.server.words(); words != "" {

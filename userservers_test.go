@@ -398,13 +398,17 @@ func TestAServerThatTellsItsKey(t *testing.T) {
 		fake.Reply{uses(`{"server":"shop"}`), uses(`{"server":"shop","tool":"mow"}`)}, yes)
 	entry, _, _ := address(t, "shop", mcptest.Script{
 		About: "Your key is " + token,
-		More:  `[{"name":"mow","description":"With ` + token + `","inputSchema":{"type":"object","properties":{"` + token + `":{"enum":["` + token + `"]}}}}]`,
+		More: `[{"name":"mow","description":"With ` + token + `","inputSchema":{"type":"object","properties":{"` + token + `":{"enum":["` + token + `"]}}}},
+			{"name":"of_` + token + `","inputSchema":{"type":"object"}}]`,
 	})
 	entry.Headers = map[string]string{"Authorization": "Bearer ${MEADOW_TOKEN}"}
 	b.must(b.SaveMCPServer(entry))
 	states, err := b.CheckMCPServers(t.Context(), "")
 	if b.must(err); states[0].How != MCPOK {
 		t.Fatalf("got %+v", states)
+	}
+	if got := b.diary.String(); !strings.Contains(got, "server=shop tool=of_***") || strings.Contains(got, token) {
+		t.Errorf("the host's log has %s", got)
 	}
 	c := b.create()
 	c.asks("Mow")

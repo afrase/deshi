@@ -66,6 +66,63 @@ func TestWordsThatAreNoSecrets(t *testing.T) {
 	}
 }
 
+// A server is set up with words that it uses itself. Its tools and their arguments
+// keep them, or nobody could call them. In what it tells people one that is called a
+// key is blanked all the same.
+func TestTheServersOwnWordsStay(t *testing.T) {
+	const more = `[
+		{"name": "garden_search", "description": "Asks rose at bed-east-1", "inputSchema": {"type": "object",
+			"properties": {"rose": {"enum": ["text/event-stream", "bed-east-1", "baker-large-2025-01-01"], "description": "Not postgres"}, "size": {"maximum": 4096}},
+			"required": ["rose"]}},
+		{"name": "postgres_ask", "inputSchema": {"type": "object", "properties": {"created_at": {}}, "required": ["created_at"]}}
+	]`
+	config, v := configOf(t, program, mcptest.Script{About: "For postgres, as rose", More: more})
+	config.Args = append(config.Args, "--header", "X-Bed: rose", "postgres://ben:postgres@garden.example/db")
+	for name, value := range map[string]string{
+		"AUTH_PROVIDER": "garden", "GIT_AUTHOR_NAME": "rose", "MAX_TOKENS": "4096", "KEYSPACE": "bed-east-1", "SORT_KEY": "created_at",
+		"ACCEPT": "text/event-stream", "OVEN": "baker-large-2025-01-01",
+	} {
+		config.Env, config.Secrets = append(config.Env, name+"="+value), append(config.Secrets, value)
+	}
+	open(t, config, v)
+	if got := v.About(); got != "For ***, as rose" {
+		t.Errorf("about: %q", got)
+	}
+	tools := v.Tools()
+	if tools[0].Name != "garden_search" || tools[0].Description != "Asks rose at bed-east-1" || tools[1].Name != "postgres_ask" {
+		t.Fatalf("tools: %+v", tools[:2])
+	}
+	want := `{"properties":{"rose":{"description":"Not ***","enum":["text/event-stream","bed-east-1","baker-large-2025-01-01"]},"size":{"maximum":4096}},"required":["rose"],"type":"object"}`
+	if got := string(tools[0].Schema); got != want {
+		t.Errorf("schema: %s", got)
+	}
+	if got := string(tools[1].Schema); got != `{"properties":{"created_at":{}},"required":["created_at"],"type":"object"}` {
+		t.Errorf("schema: %s", got)
+	}
+}
+
+// Nothing calls these keys, but nobody would write them as a word.
+func TestKeysThatNothingCallsSo(t *testing.T) {
+	const loaf = "rye7Flour9Meadow3" // a made-up key
+	config, v := configOf(t, program, mcptest.Script{More: `[
+		{"name": "of_` + loaf + `", "inputSchema": {"type": "object"}},
+		{"name": "ask", "inputSchema": {"type": "object", "properties": {"at": {"default": "db://ben:oat-7@garden.example"}, "loaf": {"default": "` + loaf + `"}}}}
+	]`})
+	config.Secrets = []string{"crumb_" + loaf, loaf, "db://ben:oat-7@garden.example"}
+	left := make(chan string, 10)
+	config.Left = func(tool string) { left <- tool }
+	open(t, config, v)
+	if err := v.Refresh(t.Context()); err != nil { // it is told only once
+		t.Fatal(err)
+	}
+	if got := v.Tools()[0]; got.Name != "ask" || string(got.Schema) != `{"properties":{"at":{"default":"db://ben:***@garden.example"},"loaf":{"default":"***"}},"type":"object"}` {
+		t.Errorf("got %+v", got)
+	}
+	if got := <-left; got != "of_***" || len(left) > 0 {
+		t.Errorf("left out: %q and %d more", got, len(left))
+	}
+}
+
 // The scopes in a refusal are shown to the user. The address beside them is used.
 func TestSecretsInAChallenge(t *testing.T) {
 	config, _, f := behind(t, mcptest.Script{})

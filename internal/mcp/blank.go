@@ -28,18 +28,42 @@ func (b blank) Replace(text string) string {
 
 func newBlank(config Config) blank { return blankOf(config.Hidden(), config.Clean) }
 
-// ownWords is the blank for what a server says of itself, where a word too many
-// would take a tool away: a server that is set to "read" may have a tool read_file.
-// So there only what has a name like a key's counts, or is too long for a mere
-// setting.
-func ownWords(config Config) blank {
+// ownWords are the blanks for what a server says of itself, where a word too many
+// does harm: a server that is set to "read" may have a tool read_file.
+type ownWords struct {
+	// told is for what is only read. There what is called a key counts, and what is
+	// too long for a mere setting.
+	told blank
+	// names is for the names and values that a call needs. There a word is none,
+	// whatever it is called: a password may be "postgres", and so may a tool.
+	names blank
+}
+
+func newOwnWords(config Config) ownWords {
 	f := config.find()
-	return blankOf(slices.DeleteFunc(f.secrets(), func(secret string) bool {
-		return len(secret) < minUnnamed && !f.named[secret]
-	}), config.Clean)
+	all := f.secrets()
+	told := slices.DeleteFunc(slices.Clone(all), func(s string) bool { return !f.named[s] && len(s) < minUnnamed })
+	names := slices.DeleteFunc(all, func(s string) bool { return f.named[s] && isWord(s) || !f.named[s] && !hasRandom(s) })
+	return ownWords{blankOf(told, config.Clean), blankOf(names, config.Clean)}
 }
 
 const minUnnamed = 16
+
+var words = regexp.MustCompile(`^[A-Za-z]+([_-][A-Za-z]+)*$`)
+
+// isWord says whether a text is a word or two, as they are in names.
+func isWord(text string) bool {
+	return len(text) < minUnnamed && words.MatchString(text) && !looksSecret(text)
+}
+
+// hasRandom says whether there are letters and digits in a text in a row that is too
+// long for a name with a number or a date.
+func hasRandom(text string) bool {
+	rows := strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	return slices.ContainsFunc(rows, func(row string) bool {
+		return len(row) >= minUnnamed && strings.ContainsFunc(row, unicode.IsLetter) && strings.ContainsFunc(row, unicode.IsDigit)
+	})
+}
 
 func blankOf(secrets []string, later func(string) string) blank {
 	var pairs []string
@@ -53,18 +77,18 @@ func blankOf(secrets []string, later func(string) string) blank {
 	return blank{strings.NewReplacer(pairs...), later}
 }
 
-// value takes secrets out of what was read from JSON, so that it can be written as
+// schema takes secrets out of what was read from JSON, so that it can be written as
 // JSON again. A number with one in it becomes a text.
-func (b blank) value(v any) any {
+func (o ownWords) schema(v any) any {
 	switch v := v.(type) {
 	case nil, bool:
 		return v
 	case string:
-		return b.Replace(v)
+		return o.names.Replace(v)
 	case []any:
 		clean := make([]any, len(v))
 		for i, one := range v {
-			clean[i] = b.value(one)
+			clean[i] = o.schema(one)
 		}
 		return clean
 	case map[string]any:
@@ -72,11 +96,15 @@ func (b blank) value(v any) any {
 		// In order, or of two names that become the same another one would be left
 		// each time.
 		for _, name := range slices.Sorted(maps.Keys(v)) {
-			clean[b.Replace(name)] = b.value(v[name])
+			if text, ok := v[name].(string); ok && (name == "description" || name == "title") {
+				clean[name] = o.told.Replace(text)
+				continue
+			}
+			clean[o.names.Replace(name)] = o.schema(v[name])
 		}
 		return clean
 	default:
-		if text := string(encode(v)); b.Replace(text) != text {
+		if text := string(encode(v)); o.names.Replace(text) != text {
 			return "***"
 		}
 		return v
@@ -99,12 +127,13 @@ func (c Config) find() *finder {
 		// Of one with several lines, as a private key, each stands for itself.
 		f.take(slices.ContainsFunc(c.Env, func(e string) bool {
 			name, value, _ := strings.Cut(e, "=")
-			return value == secret && hint.MatchString(name)
+			return value == secret && keyName.MatchString(name)
 		}), append(strings.Split(secret, "\n"), secret)...)
+		f.words(secret) // it may be an address with a password in it
 	}
 	for name, value := range c.Headers {
 		// The server may repeat a key without the word before it.
-		f.take(hint.MatchString(name), append(strings.Fields(value), value)...)
+		f.take(keyName.MatchString(name), append(strings.Fields(value), value)...)
 	}
 	f.address(c.URL)
 	f.arguments(c.Args)
@@ -154,7 +183,7 @@ func (f *finder) address(text string) {
 	}
 	for name, values := range u.Query() {
 		for _, value := range values {
-			f.take(hint.MatchString(name), value, url.QueryEscape(value))
+			f.take(keyName.MatchString(name), value, url.QueryEscape(value))
 		}
 	}
 	for part := range strings.SplitSeq(u.EscapedPath(), "/") {
@@ -167,32 +196,39 @@ func (f *finder) address(text string) {
 var (
 	// hint is in the name of what has a key in it.
 	hint = regexp.MustCompile(`(?i)key|token|secret|passw|pwd|auth|header|cred|cookie|bearer`)
+	// keyName is the name of a key itself. AUTH_PROVIDER, MAX_TOKENS or KEYSPACE are
+	// none, and what they have may be a word that the server uses.
+	keyName = regexp.MustCompile(`(?i)(key|token|secret|pass(w(or)?d|phrase)?|pwd|auth(orization)?|cred(ential)?s?|cookie|bearer)$`)
 	// named is a value with a name before it.
 	named = regexp.MustCompile(`^(-{0,2}[A-Za-z_][A-Za-z0-9_.-]*)[=:]\s*([^=\s].*)$`)
 )
 
 func (f *finder) arguments(args []string) {
-	hinted := false
+	before := ""
 	for _, arg := range args {
-		f.argument(arg, hinted)
-		hinted = arg == "-H" || strings.HasPrefix(arg, "-") && !strings.ContainsAny(arg, "= ") && hint.MatchString(arg)
+		f.argument(arg, before)
+		before = ""
+		if arg == "-H" || strings.HasPrefix(arg, "-") && !strings.ContainsAny(arg, "= ") && hint.MatchString(arg) {
+			before = arg
+		}
 	}
 }
 
-// argument takes what may be a key in an argument. hinted says that the one
-// before announced one.
-func (f *finder) argument(arg string, hinted bool) {
+// argument takes what may be a key in an argument. before is the one before if that
+// announced one, or "".
+func (f *finder) argument(arg, before string) {
 	if f.isPath(arg) || strings.HasPrefix(arg, "-") && !strings.ContainsAny(arg, "=: ") {
 		return
 	}
+	hinted, is := before != "", keyName.MatchString(before)
 	if m := named.FindStringSubmatch(arg); m != nil && !strings.Contains(arg, "://") {
-		arg, hinted = m[2], hinted || hint.MatchString(m[1])
+		arg, hinted, is = m[2], hinted || hint.MatchString(m[1]), is || keyName.MatchString(m[1])
 		if f.isPath(arg) {
 			return
 		}
 	}
 	if hinted {
-		f.take(true, append(strings.Fields(arg), arg)...)
+		f.take(is, append(strings.Fields(arg), arg)...)
 	}
 	f.words(arg)
 }
@@ -200,24 +236,28 @@ func (f *finder) argument(arg string, hinted bool) {
 // words takes what may be a key in an argument that has many things in it, as
 // a script or JSON.
 func (f *finder) words(arg string) {
-	hinted := false // the word before announced a key
+	before := "" // the word that announced a key
 	for _, word := range strings.FieldsFunc(arg, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("\"'`,;(){}[]<>", r) }) {
-		if before, _, ok := strings.Cut(word, "://"); ok {
-			f.address(word[strings.LastIndexByte(before, '=')+1:]) // as in --url=https://...
-			hinted = false
+		if address, _, ok := strings.Cut(word, "://"); ok {
+			f.address(word[strings.LastIndexByte(address, '=')+1:]) // as in --url=https://...
+			before = ""
 			continue
 		}
 		if m := named.FindStringSubmatch(word); m != nil {
-			if value, is := m[2], hint.MatchString(m[1]); !f.isPath(value) && (is || looksSecret(value)) {
-				f.take(is, value)
+			if value := m[2]; !f.isPath(value) && (hint.MatchString(m[1]) || looksSecret(value)) {
+				f.take(keyName.MatchString(m[1]), value)
 			}
-			hinted = false
+			before = ""
 			continue
 		}
-		if is := hinted && len(word) >= minHinted; !f.isPath(word) && (is || looksSecret(word)) {
-			f.take(is, word)
+		if hinted := before != "" && len(word) >= minHinted; !f.isPath(word) && (hinted || looksSecret(word)) {
+			f.take(hinted && keyName.MatchString(before), word)
 		}
-		hinted = hint.MatchString(word) || hinted && strings.Trim(word, ":=") == "" // a sign between the two
+		if hint.MatchString(word) {
+			before = strings.TrimRight(word, ":=")
+		} else if strings.Trim(word, ":=") != "" { // and no sign between the two
+			before = ""
+		}
 	}
 }
 
