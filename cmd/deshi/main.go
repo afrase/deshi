@@ -72,7 +72,8 @@ of the MCP servers that you give it.
       Works on PROMPT in the folder DIR, or in the current one, and prints the
       last reply. With --resume it goes on in the chat ID, in its folder and
       with its model. With --json it prints every event, one to a line. The
-      new chat begins with the text in FILE instead of deshi's own.
+      new chat begins with the text in FILE instead of deshi's own. A PROMPT
+      that begins with /NAME gives the model the skill of that name.
       Commands that still run at the end are stopped.
 
 Everything is kept in ~/.deshi, or in the folder that DESHI_HOME names.

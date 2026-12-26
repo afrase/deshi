@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/afrase/deshi"
+	"github.com/afrase/deshi/fake"
 )
 
 func (s *shop) skill(place, name, text string) {
@@ -125,5 +126,41 @@ func TestByWords(t *testing.T) {
 		if got := byWords(c.text, c.most); got != c.want {
 			t.Errorf("%q in %d: %q, want %q", c.text, c.most, got, c.want)
 		}
+	}
+}
+
+// A prompt that begins with /NAME gives the model the text of that skill. One that is
+// off says how to turn it on, and nothing is sent.
+func TestAPromptNamesASkill(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	s := newShop(t, fake.Reply{fake.Text("Checked.")})
+	s.connect()
+	own := filepath.Join(home, ".agents", "skills")
+	s.skill(own, "proof", "Look at each amount.")
+	s.skill(own, "glaze", "---\n")
+	out, errs, code := s.run("-p", "/proof the rye page", "--model", "work/baker-1", "--json")
+	if !strings.Contains(out, `"skill":{"name":"proof","file":"`+own+`/proof/SKILL.md"}`) || code != 0 {
+		t.Errorf("got %s, %s, exit %d", out, errs, code)
+	}
+	asked := s.server.Requests()
+	if last := string(asked[len(asked)-1].Body); !strings.Contains(last, "Look at each amount.") || !strings.Contains(last, "/proof the rye page") {
+		t.Errorf("the model got %s", last)
+	}
+
+	s.run("skills", "off", "proof")
+	for prompt, want := range map[string]string{
+		"/proof it": "deshi: the skill proof is turned off. This turns it on: deshi skills on proof\n",
+		"/glaze it": "deshi: the skill glaze can't be used: its front matter has no closing ---. It is in " + own + "/glaze/SKILL.md\n",
+	} {
+		if out, errs, code := s.run("-p", prompt, "--model", "work/baker-1"); out != "" || !strings.HasSuffix(errs, "\n"+want) || code != 1 {
+			t.Errorf("%s: %q, %q, exit %d", prompt, out, errs, code)
+		}
+	}
+	if n := len(s.server.Requests()); n != len(asked) {
+		t.Errorf("%d requests more were sent", n-len(asked))
 	}
 }
