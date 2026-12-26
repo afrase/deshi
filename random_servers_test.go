@@ -140,7 +140,7 @@ func (g *customer) turn() {
 		g.b.server.Add(yes)
 	}
 	var before int64
-	g.do(func() { before = g.live.n })
+	g.do(func() { before = g.live.last() })
 	g.say("Bake")
 	if waits {
 		g.wait("a call that waits", func(events []Event) bool {

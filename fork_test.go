@@ -147,7 +147,7 @@ func TestAForkOfAnOldChat(t *testing.T) {
 func (c *chat) asks(text string) {
 	c.b.t.Helper()
 	var before int64
-	c.do(func() { before = c.live.n })
+	c.do(func() { before = c.live.last() })
 	c.say(text)
 	c.wait("end", func(events []Event) bool {
 		return slices.ContainsFunc(events, func(e Event) bool { _, end := e.Body.(TurnEnded); return end && e.N > before })

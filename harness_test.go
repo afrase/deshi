@@ -186,11 +186,13 @@ type chat struct {
 	done  chan struct{} // closed when no more come
 }
 
-func (b *bakery) watch(s *Session) *chat {
+func (b *bakery) watch(s *Session) *chat { return b.watchFrom(s, 0) }
+
+func (b *bakery) watchFrom(s *Session, n int64) *chat {
 	c := &chat{Session: s, b: b, fresh: make(chan struct{}), done: make(chan struct{})}
 	go func() {
 		defer close(c.done)
-		for e, err := range s.Events(b.t.Context(), 0) {
+		for e, err := range s.Events(b.t.Context(), n) {
 			if err != nil {
 				return
 			}

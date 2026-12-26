@@ -304,7 +304,7 @@ func (b *bakery) cutAnywhere(c *chat, first int64) {
 		b.server.Add(fake.Reply{fake.Thinking("Again"), fake.Text("Here.")})
 		s, err := b.Open(t.Context(), c.id)
 		b.must(err)
-		seen := s.live.n
+		seen := s.live.last()
 		again := b.watch(s)
 		if _, err := view.Answered(readLog(t, c.dir)); i%2 == 0 || err != nil { // nothing to go on from
 			again.say("Go on")
