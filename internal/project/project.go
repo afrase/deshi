@@ -3,6 +3,7 @@ package project
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -78,6 +79,20 @@ func MainWorktree(top string) string {
 		return filepath.Dir(repository)
 	}
 	return repository
+}
+
+// RepositoryAway says why the repository of a worktree can't be reached, as on a disk
+// that is away. Else it is nil, also if that one knows nothing of the worktree.
+func RepositoryAway(top string) error {
+	line, _ := pathIn(filepath.Join(top, ".git"), "gitdir: ") // most folders have no such file
+	all := filepath.Dir(from(top, line))
+	if line == "" || filepath.Base(all) != "worktrees" { // as that of a submodule
+		return nil
+	}
+	if _, err := os.Stat(filepath.Dir(all)); err != nil {
+		return fmt.Errorf("the repository of this worktree can't be reached: %w", err)
+	}
+	return nil
 }
 
 // from gives a path that may be meant from a folder.

@@ -1,6 +1,8 @@
 package project
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,13 +72,25 @@ func TestMainWorktree(t *testing.T) {
 		"right/.git":               "gitdir: ../bare.git/worktrees/right\n",
 		"liar/.git":                "gitdir: TOP/shop/.git/worktrees/left\n",
 		"shop/.git/modules/flour/": "", "shop/flour/.git": "gitdir: ../.git/modules/flour\n",
-		"none/": "",
+		"pruned/.git": "gitdir: TOP/shop/.git/worktrees/pruned\n",
+		"none/":       "",
 	})
 	for folder, want := range map[string]string{
-		"shop": "shop", "left": "shop", "right": "bare.git", "liar": "liar", "shop/flour": "shop/flour", "none": "none",
+		"pruned": "pruned", "shop": "shop", "left": "shop", "right": "bare.git", "liar": "liar", "shop/flour": "shop/flour", "none": "none",
 	} {
 		if got := MainWorktree(filepath.Join(top, folder)); got != filepath.Join(top, want) {
 			t.Errorf("the main one of %s is %s", folder, got)
 		}
+		if err := RepositoryAway(filepath.Join(top, folder)); err != nil {
+			t.Errorf("%s: %v", folder, err)
+		}
+	}
+
+	must(t, os.Rename(top+"/shop", top+"/away"))
+	if err := RepositoryAway(top + "/left"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("without its repository: %v", err)
+	}
+	if err := RepositoryAway(top + "/away/flour"); err != nil {
+		t.Errorf("a submodule: %v", err)
 	}
 }

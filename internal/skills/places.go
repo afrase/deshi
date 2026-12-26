@@ -86,7 +86,8 @@ func (s *Store) look(folder string) (all []place, err error) {
 // The home folder and those above it are no project.
 //
 // What git doesn't keep is missing in a new worktree. So for each kind that the top
-// of one lacks, that of the main one stands in.
+// of one lacks, that of the main one stands in. If nobody can reach that one now, the
+// place says so.
 func projectPlaces(folder, home string) ([]place, error) {
 	if !filepath.IsAbs(folder) {
 		return nil, fmt.Errorf("the folder %q is not an absolute path", folder)
@@ -96,15 +97,18 @@ func projectPlaces(folder, home string) ([]place, error) {
 		return nil, err
 	}
 	top := project.Repository(folder)
-	main := project.MainWorktree(top)
+	main, away := project.MainWorktree(top), project.RepositoryAway(top)
 	standsIn := main != top && !project.Holds(main, home)
 	var all []place
 	for dir := folder; !project.Holds(dir, home); dir = filepath.Dir(dir) {
 		for _, k := range kinds {
 			p := read(Place{Folder: filepath.Join(dir, k.path), Project: true, Shared: k.shared})
-			if dir == top && standsIn && !p.there {
-				if other := read(Place{Folder: filepath.Join(main, k.path), Project: true, Shared: k.shared}); other.there {
-					p = other
+			if dir == top && !p.there {
+				p.Err = away
+				if standsIn {
+					if other := read(Place{Folder: filepath.Join(main, k.path), Project: true, Shared: k.shared}); other.there {
+						p = other
+					}
 				}
 			}
 			all = append(all, p)

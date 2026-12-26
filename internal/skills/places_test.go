@@ -1,9 +1,12 @@
 package skills
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -70,6 +73,22 @@ func TestPlacesInAWorktree(t *testing.T) {
 	put(t, top, "left/.agents/skills/", "")
 	put(t, top, "shop/.claude/skills/", "")
 	want(t, "the other one is", placesIn(t, s, top, top+"/left"), append([]string{"left/.agents/skills * P", "shop/.claude/skills P"}, own...)...)
+
+	// While the main one is away, nobody knows what it has.
+	must(t, os.RemoveAll(top+"/left/.agents"))
+	must(t, os.Rename(top+"/shop", top+"/away"))
+	places, err := s.Places(top + "/left")
+	must(t, err)
+	if len(places) != 4 {
+		t.Fatalf("got %v", places)
+	}
+	for i, p := range places {
+		if away := errors.Is(p.Err, fs.ErrNotExist); away != p.Project || i < 2 && !strings.HasPrefix(p.Folder, top+"/left/") {
+			t.Errorf("while the main one is away: %s, %v", p.Folder, p.Err)
+		}
+	}
+	put(t, top, "left/.agents/skills/", "")
+	want(t, "one of its own is no matter", placesIn(t, s, top, top+"/left")[:1], "left/.agents/skills * P")
 
 	files = worktree("home", "left")
 	files["home/.agents/skills/proof/SKILL.md"] = ""
