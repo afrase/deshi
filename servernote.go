@@ -16,7 +16,7 @@ import (
 // What the note on the servers may take, in bytes. A server whose lines take
 // more than maxWhole has only the names of its tools there.
 const (
-	maxWhole = 8 << 10
+	maxWhole = 10 << 10
 	maxNote  = 16 << 10
 )
 

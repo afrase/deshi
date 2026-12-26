@@ -107,8 +107,8 @@ func TestTheSizeOfTheServersNote(t *testing.T) {
 		limit  int
 		want   string // the start of each server's text
 	}{
-		"up to 8 KB":       {[]offer{big("a", 8000), big("b", 8000)}, maxNote, "a: It is big. - tool0()|b: It is big. - tool0()"},
-		"over that":        {[]offer{big("a", 8300), big("b", 200)}, maxNote, "a: It is big. tool0, tool1, tool2, |b: It is big. - tool0()"},
+		"up to 10 KB":      {[]offer{big("a", 10000), big("b", 5000)}, maxNote, "a: It is big. - tool0()|b: It is big. - tool0()"},
+		"over that":        {[]offer{big("a", 10400), big("b", 200)}, maxNote, "a: It is big. tool0, tool1, tool2, |b: It is big. - tool0()"},
 		"all together":     {[]offer{big("a", 6000), big("b", 7000), big("c", 5000)}, maxNote, "a: It is big. - tool0()|b: It is big. tool0, tool1, tool2, |c: It is big. - tool0()"},
 		"a small window":   {[]offer{big("a", 600), big("b", 500)}, 750, "a: It is big. tool0, tool1, tool2, |b: It is big. tool0, tool1, tool2, "},
 		"a tiny part each": {[]offer{big("a", 600), big("b", 500)}, 230, "a: It is big. 10 tools|b: It is big. 10 tools"},
