@@ -80,14 +80,9 @@ func (c *Client) list(ctx context.Context) ([]Tool, *Error) {
 			return nil, wrong
 		}
 		for _, t := range page.Tools {
-			tool := Tool{
-				Name: t.Name, Description: c.own.told.Replace(cmp.Or(t.Description, t.Title)), Schema: schemaOf(c.own.schema(t.InputSchema)),
-			}
+			tool := Tool{Name: t.Name, Description: c.own.Replace(cmp.Or(t.Description, t.Title)), Schema: schemaOf(c.unkeyed(t.InputSchema))}
 			size += len(tool.Name) + len(tool.Description) + len(tool.Schema)
-			// One with a secret in its name can't be called by another.
-			if name := c.own.names.Replace(t.Name); name != t.Name {
-				c.leave(name)
-			} else if t.Name != "" && !slices.ContainsFunc(tools, func(other Tool) bool { return other.Name == t.Name }) {
+			if t.Name != "" && !slices.ContainsFunc(tools, func(other Tool) bool { return other.Name == t.Name }) {
 				tools = append(tools, tool)
 			}
 		}
@@ -100,17 +95,6 @@ func (c *Client) list(ctx context.Context) ([]Tool, *Error) {
 		params = &sdk.ListToolsParams{Cursor: page.NextCursor}
 	}
 	return nil, &Error{Text: "the list of its tools has no end"}
-}
-
-// leave tells the caller of a tool that is left out.
-func (c *Client) leave(name string) {
-	c.mu.Lock()
-	known := c.left[name]
-	c.left[name] = true
-	c.mu.Unlock()
-	if !known && c.config.Left != nil {
-		c.config.Left(name)
-	}
 }
 
 // schemaOf writes a schema again. The SDK loses the order in which the server

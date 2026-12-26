@@ -101,9 +101,6 @@ func (h *Harness) connect(ctx context.Context, entry servers.Server, env []strin
 	}
 	config := configFor(filled)
 	config.Changed = changed
-	config.Left = func(tool string) {
-		h.config.Log.Warn("a tool is left out, since its name has a key of the server in it", "server", entry.Name, "tool", tool)
-	}
 	between := unreachable
 	if filled.Kind == servers.Remote {
 		if filled.SignsIn() {
