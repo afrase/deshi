@@ -17,7 +17,8 @@ func (p *player) changeSkills() {
 	if p.chance(60) {
 		return
 	}
-	p.space = []int{200, 600, maxSkillList}[p.rng.IntN(3)]
+	// The least has no room for the last lines, but for the names of all that are gone.
+	p.space = []int{140, 600, maxSkillList}[p.rng.IntN(3)]
 	seen := &skillsSeen{away: p.chance(20)}
 	for _, place := range []string{"/src/bakery/.agents/skills", "/ida/.claude/skills"} {
 		for i := range 5 {
@@ -55,7 +56,7 @@ func (p *player) tellSkills(in *log.Input) {
 	}
 	left := maps.Clone(k.skills)
 	for _, line := range fitSkills(p.skills.found, p.space).lines {
-		if state, ok := left[line.Name]; line.text != "" && (!ok || state != line.State) {
+		if state, ok := left[line.Name]; (ok || line.text != "") && state != line.State {
 			p.t.Fatalf("the model knows %q of %s, not %q", state, line.Name, line.State)
 		}
 		delete(left, line.Name)

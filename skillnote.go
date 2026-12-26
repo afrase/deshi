@@ -70,11 +70,16 @@ func (seen *skillsSeen) withoutTexts() {
 
 // gone gives those of the known skills that the model can't use any more, sorted. Of
 // one that isn't there nobody knows that while something can't be read.
-func (seen *skillsSeen) gone(known map[string]string) []string {
+//
+// One that has changed and has no room in the list is among them. Else the model would
+// go on by the old text, or look for the file where it was.
+func (seen *skillsSeen) gone(known map[string]string, list []skillLine) []string {
 	there, read := map[string]bool{}, map[string]bool{}
+	for _, l := range list {
+		there[l.Name] = l.text != "" || l.State == known[l.Name]
+	}
 	for i := range seen.found {
 		f := &seen.found[i]
-		there[f.Name] = there[f.Name] || f.ForModel()
 		read[f.Name] = read[f.Name] || f.Off || !f.Away
 	}
 	var gone []string
@@ -112,6 +117,7 @@ func skillsNote(k known, seen *skillsSeen, limit int) (note string, told map[str
 	told = map[string]string{}
 	var marks skills.Marks
 	list := fitSkills(seen.found, limit)
+	gone := thatFit(seen.gone(k.skills, list.lines), limit/4)
 	news := slices.DeleteFunc(list.lines, func(l skillLine) bool { return l.text == "" || k.skills[l.Name] == l.State })
 	for _, l := range news {
 		told[l.Name] = l.State
@@ -135,7 +141,7 @@ func skillsNote(k known, seen *skillsSeen, limit int) (note string, told map[str
 	} else {
 		lines = marks.Explained("")
 	}
-	if gone := thatFit(seen.gone(k.skills), limit/4); len(gone) > 0 {
+	if len(gone) > 0 {
 		for _, name := range gone {
 			told[name] = ""
 		}

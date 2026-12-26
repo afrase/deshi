@@ -143,6 +143,19 @@ func TestSkillsThatWait(t *testing.T) {
 		t.Errorf("then it is told %s", again)
 	}
 
+	// One that has no room any more can't be told as changed. So the model shall not go
+	// on by what it knows of it, until there is room again.
+	seen.found[299].State = "edited"
+	if got := tell(3000); got != goneSkills+"loaf-299</note>" {
+		t.Errorf("an edit without room is told as %s", got)
+	}
+	if again := tell(3000); again != "" {
+		t.Errorf("then it is told %s", again)
+	}
+	if got := tell(maxSkillList); !strings.Contains(got, newSkillsText) || strings.Count(got, "\n- ") != 1 || k.skills["loaf-299"] != "edited" {
+		t.Errorf("with room it is told %s", got)
+	}
+
 	// Of many that are gone some wait, and none for ever.
 	seen.found = nil
 	for range 300 {
