@@ -69,14 +69,14 @@ func ReadObject(path string, most int64) (orderedjson.Object, error) {
 
 // ChangeObject reads the object in the file at path and writes back what do makes
 // of it, while no other program does the same with this lock. A file that can't be
-// read is left as it is, and so is every one if do fails.
+// read is left as it is, and so is every one if do fails or gives nil.
 func ChangeObject(path, lock string, most int64, do func(orderedjson.Object) (orderedjson.Object, error)) error {
 	return Locked(lock, func() error {
 		o, err := ReadObject(path, most)
 		if err != nil {
 			return err
 		}
-		if o, err = do(o); err != nil {
+		if o, err = do(o); err != nil || o == nil {
 			return err
 		}
 		raw, err := orderedjson.Encode(o)

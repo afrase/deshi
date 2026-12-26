@@ -19,12 +19,14 @@ var brands = regexp.MustCompile(`(?i)gpt|claude|gemini|gemma|llama|mistral|deeps
 // the code would be the beginning of a list that is soon wrong.
 func TestTheCodeNamesNoModel(t *testing.T) {
 	// The address that a file of an older version left out, the header that the
-	// Messages API demands, the project's own file of instructions, the variable by which
-	// the servers of a project's .mcp.json find its folder, and three packages by which
+	// Messages API demands, the project's own file of instructions, the folder with the
+	// skills of many projects and the variable by which those find theirs, the variable by
+	// which the servers of a project's .mcp.json find its folder, and three packages by which
 	// the public list of models says over which API a provider is asked. They say
 	// nothing of any model, and the list has no other word for it.
 	allowed := strings.NewReplacer(
 		"https://api.anthropic.com", "", "Anthropic-Version", "", "anthropic-version", "", "CLAUDE.md", "", "CLAUDE_PROJECT_DIR", "",
+		".claude", "", "CLAUDE_SKILL_DIR", "",
 		"@ai-sdk/anthropic", "", "@ai-sdk/openai", "", "@ai-sdk/azure", "",
 	)
 	files := 0
