@@ -243,17 +243,18 @@ func TestACallComesOnce(t *testing.T) {
 		events []string
 		want   string // the types of the items that go back, and the ids of calls
 	}{
-		"nothing is counted":        {slices.Concat(said, all("0", "a", "")), "message a"},
-		"nor is it, with a status":  {slices.Concat(said, all("0", "a", begun), all("0", "b", begun)), "message a b"},
-		"and no item ends":          {slices.Concat(said[:2], all("0", "a", "")[:2], all("0", "b", begun)[:2]), "message a b"},
-		"and none begins":           {slices.Concat(said[1:], all("0", "a", "")[1:], all("0", "b", "")[1:]), "message a b"},
-		"only the text is not over": {slices.Concat(said[1:2], all("0", "a", "")), "message a"},
-		"it is over twice":          {append(all("0", "a", ""), done("0", call("a", "", ls))), "a"},
-		"all of it comes twice":     {slices.Concat(all("0", "a", begun), all("0", "a", begun)), "a"},
-		"and in another place":      {slices.Concat(all("0", "a", begun), all("1", "a", begun)), "a"},
-		"only its end is counted":   {[]string{added("0", call("a", begun, "")), piece("0", "a"), done("1", call("a", "", ls))}, "a"},
-		"twice in the last event":   {[]string{`{"type":"response.completed","response":{"output":[` + call("a", "", ls) + `,` + call("a", "", ls) + `]}}`}, "a"},
-		"the end has no arguments":  {[]string{added("0", call("a", begun, "")), piece("0", "a"), done("0", `{"type":"function_call","call_id":"a","name":"bash"}`)}, "a"},
+		"nothing is counted":         {slices.Concat(said, all("0", "a", "")), "message a"},
+		"nor is it, with a status":   {slices.Concat(said, all("0", "a", begun), all("0", "b", begun)), "message a b"},
+		"and no item ends":           {slices.Concat(said[:2], all("0", "a", "")[:2], all("0", "b", begun)[:2]), "message a b"},
+		"and none begins":            {slices.Concat(said[1:], all("0", "a", "")[1:], all("0", "b", "")[1:]), "message a b"},
+		"only the text is not over":  {slices.Concat(said[1:2], all("0", "a", "")), "message a"},
+		"it is over twice":           {append(all("0", "a", ""), done("0", call("a", "", ls))), "a"},
+		"all of it comes twice":      {slices.Concat(all("0", "a", begun), all("0", "a", begun)), "a"},
+		"and in another place":       {slices.Concat(all("0", "a", begun), all("1", "a", begun)), "a"},
+		"only its end is counted":    {[]string{added("0", call("a", begun, "")), piece("0", "a"), done("1", call("a", "", ls))}, "a"},
+		"twice in the last event":    {[]string{`{"type":"response.completed","response":{"output":[` + call("a", "", ls) + `,` + call("a", "", ls) + `]}}`}, "a"},
+		"it is over again, in short": {[]string{done("0", call("a", "", ls)), done("0", `{"type":"function_call","call_id":"a","name":"bash"}`)}, "a"},
+		"the end has no arguments":   {[]string{added("0", call("a", begun, "")), piece("0", "a"), done("0", `{"type":"function_call","call_id":"a","name":"bash"}`)}, "a"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			reply, err := ask(t, connect(t, fake.New(canned(append(c.events, over("completed", ""))...))), bareRequest())
@@ -274,6 +275,27 @@ func TestACallComesOnce(t *testing.T) {
 				t.Errorf("the calls are %q, and back go %q", ids, all)
 			}
 		})
+	}
+}
+
+// One id on two different calls: nobody knows then which of them a result is for.
+func TestTwoCallsWithOneID(t *testing.T) {
+	call := func(name, arguments string) string {
+		return `{"type":"function_call","call_id":"a","name":"` + name + `","arguments":"` + arguments + `"}`
+	}
+	const rye, oat = `{\"n\":\"rye\"}`, `{\"n\":\"oat\"}`
+	for name, events := range map[string][]string{
+		"other arguments":   {done("0", call("bash", rye)), done("1", call("bash", oat))},
+		"another tool":      {done("0", call("bash", rye)), done("1", call("read", rye))},
+		"in one place":      {done("0", call("bash", rye)), done("0", call("bash", oat))},
+		"neither ends":      {added("0", call("bash", "")), added("1", call("read", ""))},
+		"only at the end":   {`{"type":"response.completed","response":{"output":[` + call("bash", rye) + `,` + call("bash", oat) + `]}}`},
+		"and one more ends": {done("0", call("bash", rye)), done("1", call("bash", oat)), added("2", call("bash", "")), `{"type":"response.completed","response":{"output":[1,2,3]}}`},
+	} {
+		reply, err := ask(t, connect(t, fake.New(canned(append(events, over("completed", ""))...))), bareRequest())
+		if e, ok := errors.AsType[*api.Error](err); !ok || e.Kind != api.Broken || reply.Calls != nil || reply.Raw != nil {
+			t.Errorf("%s: got %+v, %v", name, reply, err)
+		}
 	}
 }
 

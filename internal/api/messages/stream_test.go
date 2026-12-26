@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -171,6 +172,57 @@ func TestRawBlocks(t *testing.T) {
 	}
 	if !reflect.DeepEqual(reply, want) {
 		t.Errorf("got  %+v\n%s\nwant %+v\n%s", reply, reply.Raw, want, want.Raw)
+	}
+}
+
+// Each call would be run, so one that comes twice is one. A reply that
+// contradicts itself is none.
+func TestRepeatedBlocks(t *testing.T) {
+	begin := func(place, block string) string {
+		return `{"type":"content_block_start","index":` + place + `,"content_block":` + block + `}`
+	}
+	stop := func(place string) string { return `{"type":"content_block_stop","index":` + place + `}` }
+	const (
+		ls    = `{"type":"tool_use","id":"t1","name":"bash","input":{"command":"ls"}}`
+		pwd   = `{"type":"tool_use","id":"t1","name":"bash","input":{"command":"pwd"}}`
+		read  = `{"type":"tool_use","id":"t1","name":"read","input":{"command":"ls"}}`
+		other = `{"type":"tool_use","id":"t2","name":"bash","input":{"command":"ls"}}`
+		none  = `{"type":"tool_use","id":"","name":"bash","input":{"command":"ls"}}`
+		empty = `{"type":"tool_use","id":"t1","name":"bash","input":{}}`
+		text  = `{"type":"text","text":"Rye"}`
+		hm    = `{"type":"thinking","thinking":"Hm","signature":"s"}`
+		piece = `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"ls\"}"}}`
+	)
+	for name, c := range map[string]struct {
+		events []string
+		calls  int // 0: the reply is broken
+	}{
+		"in the same place":         {[]string{begin("0", ls), stop("0"), begin("0", ls), stop("0")}, 1},
+		"in another place":          {[]string{begin("0", ls), stop("0"), begin("1", ls), stop("1")}, 1},
+		"in pieces":                 {[]string{begin("0", empty), piece, stop("0"), begin("0", empty), piece, stop("0")}, 1},
+		"without an id":             {[]string{begin("0", none), stop("0"), begin("1", none), stop("1")}, 2},
+		"with another id":           {[]string{begin("0", ls), stop("0"), begin("1", other), stop("1")}, 2},
+		"an id on another command":  {[]string{begin("0", ls), stop("0"), begin("1", pwd), stop("1")}, 0},
+		"an id on another tool":     {[]string{begin("0", ls), stop("0"), begin("1", read), stop("1")}, 0},
+		"a place with another call": {[]string{begin("0", ls), stop("0"), begin("0", other), stop("0")}, 0},
+		"a place with no id":        {[]string{begin("0", none), stop("0"), begin("0", none), stop("0")}, 0},
+		"a call that is still open": {[]string{begin("0", ls), begin("0", ls), stop("0")}, 0},
+		"a text after a call":       {[]string{begin("0", ls), stop("0"), begin("0", text), stop("0")}, 0},
+		"a text":                    {[]string{begin("0", text), stop("0"), begin("0", text), stop("0"), begin("1", ls), stop("1")}, 0},
+		"a text that is still open": {[]string{begin("0", text), begin("0", text), stop("0"), begin("1", ls), stop("1")}, 0},
+		"a thought":                 {[]string{begin("0", hm), stop("0"), begin("0", hm), stop("0"), begin("1", ls), stop("1")}, 0},
+	} {
+		events := slices.Concat(c.events, []string{`{"type":"message_delta","delta":{"stop_reason":"tool_use"}}`})
+		reply, err := ask(t, connect(t, fake.New(canned(events...))), bareRequest())
+		if c.calls == 0 {
+			if e, ok := errors.AsType[*api.Error](err); !ok || e.Kind != api.Broken || reply.Calls != nil || reply.Raw != nil {
+				t.Errorf("%s: got %+v, %v", name, reply, err)
+			}
+			continue
+		}
+		if err != nil || len(reply.Calls) != c.calls || strings.Count(string(reply.Raw), `"tool_use"`) != c.calls {
+			t.Errorf("%s: got %+v, %s, %v", name, reply, reply.Raw, err)
+		}
 	}
 }
 

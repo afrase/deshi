@@ -2,6 +2,9 @@ package deshi
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -113,5 +116,38 @@ func TestAToolThatIsNotThere(t *testing.T) {
 	}
 	if last := string(posts[4].Body); strings.Count(last, `"name":"functions_bash"`) != 2 {
 		t.Errorf("the odd names go back in %s", last)
+	}
+}
+
+// Some servers count the calls of each reply from the start. The same id and command
+// in a later reply is another call, though one that a reply has twice is one.
+func TestAnIDThatALaterReplyHasToo(t *testing.T) {
+	const (
+		call = `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_0","function":{"name":"bash","arguments":"{\"command\":\"printf x >>tally\"}"}}]}}]}
+
+`
+		end = `data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: [DONE]
+
+`
+	)
+	replies := make(chan string, 3)
+	replies <- call + call + end
+	replies <- call + end
+	replies <- `data: {"choices":[{"index":0,"delta":{"content":"Done"},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, <-replies)
+	}))
+	t.Cleanup(web.Close)
+	b := newBakery(t, nil) // its server wants each id only once
+	b.edit(func(c *Connection) { c.API, c.BaseURL = APIChat, web.URL })
+	b.must(b.SetKey("work", []byte(secret)))
+	c := b.create()
+	c.asks("Count")
+	tally, err := os.ReadFile(filepath.Join(b.folder, "tally"))
+	if b.must(err); string(tally) != "xx" {
+		t.Errorf("the tally is %q after two calls", tally)
 	}
 }

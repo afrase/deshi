@@ -244,13 +244,17 @@ func (r *reader) call(p callPiece) *madeCall {
 }
 
 func (c *madeCall) add(p callPiece, raw json.RawMessage) {
-	c.id, c.name = cmp.Or(c.id, p.ID), cmp.Or(c.name, p.Function.Name)
 	var text string
-	if json.Unmarshal(p.Function.Arguments, &text) == nil {
-		c.arguments.WriteString(text)
-	} else {
-		c.arguments.Write(p.Function.Arguments)
+	if json.Unmarshal(p.Function.Arguments, &text) != nil {
+		text = string(p.Function.Arguments)
 	}
+	if p.ID != "" && p.ID == c.id && p.Function.Name == c.name && text == c.arguments.String() {
+		if _, err := api.ParseObject([]byte(text)); err == nil {
+			return // the whole call once more, and nothing can follow a whole object
+		}
+	}
+	c.id, c.name = cmp.Or(c.id, p.ID), cmp.Or(c.name, p.Function.Name)
+	c.arguments.WriteString(text)
 	var fields map[string]json.RawMessage
 	_ = json.Unmarshal(raw, &fields) // it was read before
 	merge(c.extra, unknown(fields, "index", "id", "type", "function"))
@@ -285,6 +289,8 @@ func (r *reader) whole() (log.Reply, error) {
 	}
 	var calls []api.Object
 	ids := map[string]bool{"": true}
+	type sent struct{ id, name, input string }
+	seen := map[sent]bool{}
 	for i, c := range r.calls {
 		input := json.RawMessage(cmp.Or(c.arguments.String(), "{}"))
 		_, bad := api.ParseObject(input)
@@ -292,6 +298,11 @@ func (r *reader) whole() (log.Reply, error) {
 			reply.Half = true
 			break
 		}
+		same := sent{c.id, c.name, string(input)}
+		if c.id != "" && seen[same] {
+			continue // one call that was sent twice, and each would be run
+		}
+		seen[same] = true
 		if ids[c.id] { // nine letters and digits, as some models want it
 			sum := sha256.Sum256(fmt.Append(nil, r.seed, i))
 			c.id = hex.EncodeToString(sum[:])[:9]

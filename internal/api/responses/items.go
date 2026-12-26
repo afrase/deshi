@@ -21,8 +21,9 @@ type output struct {
 // call is known by its id, though, and stays one call however often it comes,
 // since each would be run.
 type items struct {
-	all []*output
-	at  map[int]*output // the one that a place stands for now
+	all   []*output
+	at    map[int]*output // the one that a place stands for now
+	clash bool            // two different calls had one id
 }
 
 // begin takes in an item that is announced. More of it is to come.
@@ -37,6 +38,7 @@ func (s *items) begin(place int, raw json.RawMessage) {
 		o = s.add(place)
 	}
 	s.at[place] = o
+	s.clash = s.clash || differ(o.item.Name, i.Name)
 	if !o.done {
 		o.item, o.raw = i, raw
 	}
@@ -46,6 +48,13 @@ func (s *items) begin(place int, raw json.RawMessage) {
 func (s *items) end(place int, raw json.RawMessage) {
 	i := read(raw)
 	o := s.call(i)
+	if o != nil && o.done {
+		s.clash = s.clash || differ(o.item.Name, i.Name) || differ(o.arguments(), i.arguments())
+		if i.arguments() == "" { // it has less than what is there
+			s.at[place] = o
+			return
+		}
+	}
 	if o == nil {
 		if o = s.at[place]; o == nil || o.done || !o.mayBe(i) {
 			o = s.add(place)
@@ -92,6 +101,12 @@ func (s *items) call(i item) *output {
 	}
 	return nil
 }
+
+// differ says whether two values are not the same. One that wasn't sent may be any.
+func differ(a, b string) bool { return a != "" && b != "" && a != b }
+
+// arguments gives those of a call, as far as they have come.
+func (o *output) arguments() string { return cmp.Or(o.item.arguments(), o.pieces.String()) }
 
 // mayBe says whether i can be the whole of what has begun as o. The ids of the
 // items say nothing: some servers give each event another one.

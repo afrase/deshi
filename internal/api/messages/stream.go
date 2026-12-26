@@ -1,6 +1,7 @@
 package messages
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -159,10 +160,21 @@ func (r *reader) start(e event) error {
 		return r.events.Broken("the server began a block of an unknown form")
 	}
 	b.raw = raw
+	if old := r.blocks[e.Index]; old != nil && !old.mayRepeat(b) {
+		return r.events.Broken("the server began a block anew that it had sent before")
+	}
 	r.blocks[e.Index] = b
 	r.order = append(r.order, b)
 	r.add(b, delta{Text: b.begin.Text, Thinking: b.begin.Thinking}) // some servers begin with the first piece
 	return nil
+}
+
+// mayRepeat says whether again can be the same call as b, sent once more. Its
+// arguments are still to come. Of a text nobody could tell, and its words have
+// been passed on.
+func (b *block) mayRepeat(again *block) bool {
+	return b.closed && b.begin.Type == "tool_use" && again.begin.Type == "tool_use" &&
+		b.begin.ID != "" && b.begin.ID == again.begin.ID
 }
 
 func (r *reader) add(b *block, d delta) {
@@ -229,6 +241,7 @@ func (r *reader) part() log.Reply {
 func (r *reader) whole() (log.Reply, error) {
 	reply := r.part()
 	raws := []api.Object{}
+	seen := map[string]log.Call{} // by their ids; each call would be run
 	for _, b := range r.order {
 		// The API wants a call that never ended to be left out, and half
 		// a thought has no signature.
@@ -243,6 +256,15 @@ func (r *reader) whole() (log.Reply, error) {
 		raw, call, err := b.finish()
 		if err != nil {
 			return r.part(), err
+		}
+		if call != nil && call.ID != "" {
+			if old, ok := seen[call.ID]; ok {
+				if old.Tool != call.Tool || !bytes.Equal(old.Input, call.Input) {
+					return r.part(), r.events.Broken("the server gave two calls the same id")
+				}
+				continue
+			}
+			seen[call.ID] = *call
 		}
 		raws = append(raws, raw)
 		if call != nil {
