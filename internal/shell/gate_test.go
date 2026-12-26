@@ -115,7 +115,9 @@ declare -f
 trap -p
 umask
 ulimit -a
-ls /dev/fd/
+for fd in /dev/fd/*; do
+	[[ -f $fd && -x $fd ]] || echo "$fd is open" # where Linux is emulated, each exec leaves the program's file open
+done
 for fd in 0 1 2; do [ -r /dev/fd/$fd ] && echo "$fd can be read"; [ -w /dev/fd/$fd ] && echo "$fd can be written"; done
 if [ -d /proc/self ]; then
 	grep -E '^(Sig[^Q]|Shd|Cap|NoNewPrivs)' /proc/$$/status
