@@ -119,6 +119,38 @@ Most servers need nothing in the file for a sign-in. For one that registers no p
 
 `"scopes"`, with spaces between them, names what to ask for in place of what the server says, and `"authServerMetadataUrl"` where its authorization server describes itself.
 
+## Skills
+
+A skill is a folder with instructions for a certain task, in the format of [agentskills.io](https://agentskills.io). Its file `SKILL.md` says in the front matter what it is for:
+
+```markdown
+---
+name: proof
+description: Checks a recipe page for wrong amounts. Use before a page is published.
+---
+
+1. Weigh the flour ...
+```
+
+The model gets the name, the description and the folder of each skill with the first message, and reads the file when a step of its work calls for it. A prompt that begins with the name gives it the text at once:
+
+```sh
+deshi -p "/proof the rye page" --model work/MODEL
+deshi skills               # what there is for this folder, and what can't be used and why
+deshi skills off proof     # turns every skill of that name off for you, in all folders
+deshi skills on proof
+```
+
+deshi looks in `.agents/skills` and `.claude/skills`, in the chat's folder and in each one above it up to the top of its repository, and then in the same two in your home folder. Of two skills with one name the first counts. If the top of a worktree has no such folder, that of the main worktree stands in. There is no folder for deshi alone.
+
+- A skill that comes, changes or goes is told with the next message, in chats that are open too. When a chat has been made shorter, the model gets the whole list again and is told to read a skill again before it goes on by it.
+- The list takes 16 KB at most, and less for a model with a small window. If there are too many skills, descriptions are cut first, then some skills have only their names, and then some are left out. The nearest folder is cut last. `deshi skills` says which ones a model with a large window gets by name only or not at all. One with a small window may get fewer. `/proof` works all the same.
+- `disable-model-invocation: true` in the front matter keeps a skill from the model until you name it, and `user-invocable: false` keeps it from you. `when_to_use` is added to the description. Other fields, such as `allowed-tools`, do nothing.
+- Nothing in a skill runs by itself, and its text goes to the model as it stands. If it has `${CLAUDE_SKILL_DIR}`, `$ARGUMENTS` or a command to fill in, the model is told what that stands for.
+- What you turn off is in `~/.deshi/skills.json`. No skill's file is changed.
+
+**A project's skills count without asking**, as its `AGENTS.md` does. The model may do what they say.
+
 ## As a library
 
 ```go
@@ -149,6 +181,14 @@ The user's MCP servers are there without any of that. `harness.MCPServers` lists
 
 For the `.mcp.json` of a project there are `SaveProjectMCPEntry` and `DeleteProjectMCPServer`, which change the file that counts for a folder or make one at the top of its repository. Other agents read it too, so the timeout in an entry is in milliseconds there. `TurnProjectMCPServer` turns one of its servers on or off for the user alone: that is in the user's own file, holds in all worktrees of the repository, and never gets into the project's. `MCPState.Project` tells these servers from the user's own. `Config.ProjectServers` says whether the `.mcp.json` of a folder counts: without it, always. It can call `harness.ProjectMCPServers` to see what is in there. A server that you serve comes before one of the user's with the same name, and `Config.ServerNames` keeps your names from being saved for others.
 
+Chats find the user's skills and those of the project by themselves. `harness.Skills` lists all for a folder, also those that can't be used and why, and `harness.SkillPlaces` says where it looked. The commands to offer for a chat are those where `ForUser` is true. `harness.TurnSkill` turns a name on or off for the user, which open chats have from their next message on. For `/name`, `Prompt.Slash` says which part of the text the user typed:
+
+```go
+err = chat.Send(ctx, deshi.Prompt{Text: quote + words, Slash: words}) // words: "/proof the rye page"
+```
+
+Without it a slash is only text. If the skill is off or broken, `Send` and `Steer` give a `*deshi.SkillError` and the chat doesn't change. The `deshi.Input` says in `Skill` which one was loaded.
+
 `Config.System` adds what the program has to say to the system prompt of each new chat. `Config.Prompt` replaces the prompt itself: `deshi.DefaultPrompt()` gives the text to show and to change, with `{folder}`, `{system}` and `{date}` where a chat's own facts go. A chat keeps the text it began with. On the command line `deshi prompt` prints the text and `--prompt FILE` uses another.
 
 `harness.Models` gives what is known of each model, without a request: its size, its efforts, the API it will be asked over, and who said so (`FromUser`, `FromServer`, `FromRefusal`, `FromCatalog`, or `FromNobody`). Efforts that are `FromOthers` are only what most models take, so show them as not confirmed. `Efforts` that are nil are unknown, and empty ones mean that the model takes none. When a turn has shown something new, as another API or an effort that is refused, a `deshi.OptionsChanged` says so.
@@ -157,7 +197,7 @@ For the `.mcp.json` of a project there are `SaveProjectMCPEntry` and `DeleteProj
 
 A chat that gets too full is made shorter by itself: the model writes a summary and goes on from that. Of a request that the server refuses, half of the old images and outputs are taken out before it is tried again, or all old images if the server says that it takes none. `chat.Compact` asks for a summary at any time, with a hint of what to keep. Called with `plain` it asks nobody and sends nothing, so it gets a chat going again whatever the server refuses. The log keeps everything.
 
-`chat.Rewind` goes back to an earlier event: to before a message, whose text and images it returns, or to after a step with all its commands. Called with the `deshi.Rewound` event it undoes that. Files are not changed back and commands go on running, and the model is told so. After a `deshi.Rewound`, read `chat.History` again: it has the chat as it stands, while `chat.Events` has all that ever happened. `chat.Fork` makes a second chat from the same points, in another folder if you like, also while a turn runs. `chat.Ask` puts one question on top of the chat and leaves no trace in it.
+`chat.Rewind` goes back to an earlier event: to before a message, whose text, images and skill it returns, or to after a step with all its commands. Called with the `deshi.Rewound` event it undoes that. Files are not changed back and commands go on running, and the model is told so. After a `deshi.Rewound`, read `chat.History` again: it has the chat as it stands, while `chat.Events` has all that ever happened. `chat.Fork` makes a second chat from the same points, in another folder if you like, also while a turn runs. `chat.Ask` puts one question on top of the chat and leaves no trace in it.
 
 `harness.Close` ends what runs. After a crash, opening the chat again ends what was left running and writes down where the turn stopped. No command and no call to a tool is ever run twice. Several programs may use the same folder of chats, but only one at a time works in a chat: the others get a `*deshi.BusyError`.
 

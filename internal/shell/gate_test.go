@@ -120,7 +120,10 @@ for fd in /dev/fd/*; do
 done
 for fd in 0 1 2; do [ -r /dev/fd/$fd ] && echo "$fd can be read"; [ -w /dev/fd/$fd ] && echo "$fd can be written"; done
 if [ -d /proc/self ]; then
-	grep -E '^(Sig[^Q]|Shd|Cap|NoNewPrivs)' /proc/$$/status
+	builtin mapfile -t status </proc/$$/status # another program may see it with the signals that a fork blocks
+	for line in "${status[@]}"; do
+		case $line in Sig[!Q]* | Shd* | Cap* | NoNewPrivs*) echo "$line" ;; esac
+	done
 	tr '\0' ' ' </proc/$$/cmdline
 	cat /proc/$$/comm
 else

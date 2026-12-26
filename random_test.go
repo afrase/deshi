@@ -61,6 +61,8 @@ type player struct {
 	taken   map[log.By][]string // the same of those that got a reply
 	running []string            // commands in the background
 	offers  []offer             // of the servers
+	skills  *skillsSeen         // nil: nobody has looked
+	space   int                 // for the list of skills, in bytes
 	turns   int
 	images  int
 }
@@ -84,6 +86,7 @@ func newPlayer(t *testing.T, seed uint64) *player {
 	p := &player{
 		t: t, server: fake.New(), log: l,
 		rng:    rand.New(rand.NewPCG(seed, 0)), //nolint:gosec // it has to give the same again
+		space:  maxSkillList,
 		before: map[int64]past{}, sent: map[log.By][]string{}, taken: map[log.By][]string{},
 	}
 	t.Cleanup(func() {
@@ -157,6 +160,10 @@ func (p *player) input() log.Input {
 	if p.chance(20) {
 		in.Notes = []string{view.Note("continue", nil, "Go on.")}
 	}
+	if p.chance(20) {
+		in.Skill = &log.Skill{Name: fmt.Sprintf("loaf%d", p.rng.IntN(5))}
+		in.Notes = append(in.Notes, view.Note("skill", [][2]string{{"name", in.Skill.Name}}, p.words()))
+	}
 	if p.chance(30) {
 		p.offers = nil
 	}
@@ -166,6 +173,8 @@ func (p *player) input() log.Input {
 			p.offers = append(p.offers, o)
 		}
 	}
+	p.changeSkills()
+	p.tellSkills(&in)
 	p.tell(&in)
 	return in
 }
@@ -178,7 +187,10 @@ func (p *player) tell(in *log.Input) {
 	if note == "" {
 		return
 	}
-	in.Notes, in.Told = append([]string{note}, in.Notes...), &log.Told{Servers: told}
+	if in.Told == nil {
+		in.Told = &log.Told{}
+	}
+	in.Notes, in.Told.Servers = append([]string{note}, in.Notes...), told
 	known := knownOn(with(p.records, *in)).servers
 	for _, o := range p.offers {
 		if state, ok := known[o.name]; !ok || state.Entry != o.entry || o.listed && (!o.kept || state.Tools == "") && state != o.told() {

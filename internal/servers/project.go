@@ -12,8 +12,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/afrase/deshi/internal/instructions"
+	"github.com/afrase/deshi/internal/files"
 	"github.com/afrase/deshi/internal/orderedjson"
+	"github.com/afrase/deshi/internal/project"
 )
 
 const projectName = ".mcp.json"
@@ -72,13 +73,13 @@ func locate(folder, home string) (*projectFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	top := instructions.Repository(folder)
+	top := project.Repository(folder)
 	root, err := os.OpenRoot(top)
 	if err != nil {
 		return nil, err
 	}
 	f := &projectFile{root: root}
-	for dir := folder; !holds(dir, home); dir = filepath.Dir(dir) {
+	for dir := folder; !project.Holds(dir, home); dir = filepath.Dir(dir) {
 		f.path = filepath.Join(dir, projectName)
 		_, err := os.Lstat(f.path)
 		if err == nil {
@@ -96,31 +97,10 @@ func locate(folder, home string) (*projectFile, error) {
 	}
 	// The top is the home folder or above it, where a file counts for nobody.
 	f.path = ""
-	if !holds(folder, home) {
+	if !project.Holds(folder, home) {
 		f.path = filepath.Join(folder, projectName)
 	}
 	return f, nil
-}
-
-// holds says whether dir is the home folder or one above it.
-func holds(dir, home string) bool {
-	is, err := os.Stat(dir)
-	if err != nil || home == "" {
-		return false
-	}
-	if to, err := filepath.EvalSymlinks(home); err == nil {
-		home = to
-	}
-	for {
-		// The names may differ in their case.
-		if info, err := os.Stat(home); err == nil && os.SameFile(is, info) {
-			return true
-		}
-		if home == filepath.Dir(home) {
-			return false
-		}
-		home = filepath.Dir(home)
-	}
 }
 
 // read gives the object in the file, the servers in that, and the text.
@@ -137,7 +117,7 @@ func (f *projectFile) read() (whole, entries orderedjson.Object, text []byte, er
 	// Opening a pipe would else wait for somebody to write to it.
 	file, err := f.root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil, errDeadLink
+		return nil, nil, nil, files.ErrDeadLink
 	}
 	if err != nil {
 		return nil, nil, nil, err
@@ -148,6 +128,11 @@ func (f *projectFile) read() (whole, entries orderedjson.Object, text []byte, er
 		return nil, nil, nil, cmp.Or(err, errors.New("it is not a plain file"))
 	}
 	var read bytes.Buffer
-	whole, entries, err = parse(io.TeeReader(file, &read), maxProject)
-	return whole, entries, read.Bytes(), err
+	if whole, err = files.ParseObject(io.TeeReader(file, &read), maxProject); err != nil {
+		return nil, nil, nil, err
+	}
+	if entries, err = entriesIn(whole); err != nil {
+		return nil, nil, nil, err
+	}
+	return whole, entries, read.Bytes(), nil
 }

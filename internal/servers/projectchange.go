@@ -97,7 +97,7 @@ var indentForm = regexp.MustCompile(`^\s*\{[ \t]*\r?\n([ \t]+)"`)
 // is indented as before was, so that a repository shows a small change.
 func (f *projectFile) write(raw json.RawMessage, before []byte) error {
 	indent := "  "
-	if m := indentForm.FindSubmatch(bytes.TrimPrefix(before, []byte(byteOrder))); m != nil {
+	if m := indentForm.FindSubmatch(bytes.TrimPrefix(before, []byte(files.ByteOrder))); m != nil {
 		indent = string(m[1])
 	}
 	var b bytes.Buffer

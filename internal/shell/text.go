@@ -15,7 +15,7 @@ import (
 const MaxText = 32 << 10
 
 const (
-	maxLine  = 2000      // a longer line is cut inside
+	maxLine  = 2000      // a longer line of an output that is too long is cut inside
 	readSpan = 256 << 10 // how much of a large file is read at each end
 )
 
@@ -131,7 +131,8 @@ func Cut(text, shown string, limit int) string {
 	return cutter{shown: shown, line: limit}.middle([]byte(text), nil, int64(len(text)), limit)
 }
 
-// cutFile is Cut for a file. It cuts long lines in any case.
+// cutFile is Cut for a file. If it has more than limit bytes its long lines are cut
+// first, which may be enough.
 func cutFile(path, shown string, limit int) (string, error) {
 	head, tail, size, err := readEnds(path)
 	if err != nil {
@@ -146,6 +147,9 @@ func (c cutter) middle(head, tail []byte, size int64, limit int) string {
 
 	cut := c
 	if whole {
+		if text, used := front(head, limit); used == len(head) {
+			return text
+		}
 		if text, used := cut.fromStart(head, limit, true); used == len(head) {
 			return text
 		}

@@ -140,8 +140,19 @@ func TestCutLines(t *testing.T) {
 	}
 }
 
+// A line is only cut if the output as a whole is too long.
 func TestLongLine(t *testing.T) {
-	for _, size := range []int{2001, 50_000, 10 << 20} {
+	line := "START" + strings.Repeat("x", 5000) + "END"
+	fits := line + "\n" + strings.Repeat("y", MaxText-len(line)-1)
+	for _, output := range []string{line, line + "\n", "one\n" + line + "\nthree\n", fits} {
+		if got, err := cutFile(written(t, output), shown, MaxText); got != output || err != nil {
+			t.Errorf("of %d bytes there are %d, %v", len(output), len(got), err)
+		}
+	}
+	if got, err := cutFile(written(t, fits+"y"), shown, MaxText); err != nil || len(got) > 2*maxLine+200 {
+		t.Errorf("one byte more gives %d, %v", len(got), err)
+	}
+	for _, size := range []int{MaxText + 1, 50_000, 10 << 20} {
 		line := "START" + strings.Repeat("x", size-8) + "END"
 		for _, output := range []string{line, line + "\n", "one\n" + line + "\nthree\n"} {
 			got, err := cutFile(written(t, output), shown, MaxText)
@@ -183,8 +194,15 @@ func TestCutAnything(t *testing.T) {
 		if !utf8.ValidString(got) || strings.ContainsRune(got, 0) {
 			t.Fatalf("not readable: %q", got)
 		}
-		if n, _ := leftOut(t, got); n > b.Len() {
+		n, marks := leftOut(t, got)
+		if n > b.Len() {
 			t.Fatalf("says %d left out of %d", n, b.Len())
+		}
+		if marks == 0 {
+			if whole, _ := front([]byte(b.String()), 3*b.Len()); !strings.HasPrefix(got, whole) {
+				t.Fatalf("something of %d bytes is missing, and nothing says so", b.Len())
+			}
+			continue
 		}
 		for line := range strings.Lines(got) {
 			if len(line) > maxLine+1 {

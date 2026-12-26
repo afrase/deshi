@@ -17,6 +17,7 @@ func (p *player) check() {
 	if got := view.Path(p.records); !reflect.DeepEqual(got, p.path) {
 		p.t.Fatalf("the path is\n%+v\nwant\n%+v", got, p.path)
 	}
+	p.checkSkills()
 	started, shown := map[string]int{}, map[int64]bool{}
 	var options OptionsChanged
 	for _, e := range history(p.records) {

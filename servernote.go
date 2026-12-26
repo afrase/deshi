@@ -16,41 +16,62 @@ import (
 // What the note on the servers may take, in bytes. A server whose lines take
 // more than maxWhole has only the names of its tools there.
 const (
-	maxWhole = 8 << 10
+	maxWhole = 10 << 10
 	maxNote  = 16 << 10
 )
 
 const serversText = "For the tool mcp. An argument with ? may be left out, and one without a type is a string. " +
 	"Where only names stand, ask for a tool's explanation before its first use."
 
-// speak is ask for what goes on to the model. Before that it looks which servers
-// there are and asks the host's what they have, in the caller's own goroutine: a
-// slow host holds up neither the chat nor a Stop.
-func (s *Session) speak(ctx context.Context, f func() error) error {
-	var offers []offer
-	if has(s.first.Offered(), mcp) {
-		offers = []offer{}
-		open, cancel := s.whileOpen(ctx)
-		defer cancel()
-		s.look(open)
-		if open.Err() != nil {
-			return cmp.Or(ctx.Err(), ErrClosed)
-		}
-		for _, server := range s.serving() {
-			o, err := s.offerOf(open, server)
-			if open.Err() != nil {
-				return cmp.Or(ctx.Err(), ErrClosed)
-			}
-			if err != nil {
-				s.h.config.Log.Warn("a tool server gave no list of its tools", "chat", s.id, "server", server.name, "error", err)
-			}
-			offers = append(offers, o)
-		}
+// speak is ask for what goes on to the model. Before that it looks which skills and
+// servers there are and asks the host's what they have, not in the chat's goroutine:
+// a slow disk or host holds up neither the chat nor a Stop.
+//
+// words are those of the user that may begin with /name. f gets the skill of that
+// name, or nil.
+func (s *Session) speak(ctx context.Context, words string, f func(*namedSkill) error) error {
+	open, cancel := s.whileOpen(ctx)
+	defer cancel()
+	seen := s.lookForSkills(open)
+	named := seen.namedIn(words)
+	if err := named.refused(); err != nil {
+		return err
+	}
+	offers := s.lookForServers(open)
+	if open.Err() != nil {
+		return cmp.Or(ctx.Err(), ErrClosed)
+	}
+	if seen != nil {
+		seen.withoutTexts()
 	}
 	return s.ask(ctx, func() error {
 		s.offers = offers
-		return f()
+		if seen != nil { // else a fault has kept it from looking
+			s.skills = seen
+		}
+		return f(named)
 	})
+}
+
+// lookForServers gives what the servers have now, nil in a chat without the tool for
+// them. It returns early when ctx is done.
+func (s *Session) lookForServers(ctx context.Context) []offer {
+	if !has(s.first.Offered(), mcp) {
+		return nil
+	}
+	offers := []offer{}
+	s.look(ctx)
+	for _, server := range s.serving() {
+		if ctx.Err() != nil {
+			break
+		}
+		o, err := s.offerOf(ctx, server)
+		if err != nil && ctx.Err() == nil {
+			s.h.config.Log.Warn("a tool server gave no list of its tools", "chat", s.id, "server", server.name, "error", err)
+		}
+		offers = append(offers, o)
+	}
+	return offers
 }
 
 // look sees which of the user's servers there are now. It returns early when ctx
@@ -94,23 +115,34 @@ func (o *offer) isNews(before log.Server) bool {
 // news is due with what has changed at the servers since the model was told,
 // which is all of it for one that forgets the rest. Their note comes first: of
 // too many notes a compaction keeps the last ones, and those on commands matter
-// more. room is what one thing may fill, in bytes.
-func (s *Session) news(anew bool, room int) news {
+// more. share is what one thing may fill, in bytes.
+//
+// The same goes for the skills, whose note is the second. But one that forgets the
+// rest is told of them only with the next message or request, so they take no room
+// from the summary.
+func (s *Session) news(anew bool, share int) news {
 	n := due(s.records, anew)
-	known := map[string]log.Server{}
+	var k known
 	if !anew {
-		known = knownOn(s.records).servers
+		k = knownOn(s.records)
+		picked, _ := lastOptions(s.records)
+		if note, told := skillsNote(k, s.skills, min(maxSkillList, room(s.records, picked.Window)/8)); note != "" {
+			n.tell(note).Skills = told
+		}
 	}
-	note, told := serversNote(known, s.offers, min(maxNote, room/8))
-	if note == "" {
-		return n
+	if note, told := serversNote(k.servers, s.offers, min(maxNote, share/8)); note != "" {
+		n.tell(note).Servers = told
 	}
+	return n
+}
+
+// tell puts a note in front of the others, and gives what the log says of them.
+func (n *news) tell(note string) *log.Told {
 	if n.told == nil {
 		n.told = &log.Told{}
 	}
-	n.told.Servers = told
 	n.notes = slices.Insert(n.notes, 0, note)
-	return n
+	return n.told
 }
 
 // serversNote tells of the servers that are not as the model knows them, in

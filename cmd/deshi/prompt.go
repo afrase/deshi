@@ -150,8 +150,8 @@ func (r request) play(ctx context.Context, s *deshi.Session, std streams) error 
 		}
 	}
 	id := rand.Text()
-	if err := s.Send(ctx, deshi.Prompt{ID: id, Text: r.prompt}); err != nil {
-		return err
+	if err := s.Send(ctx, deshi.Prompt{ID: id, Text: r.prompt, Slash: r.prompt}); err != nil {
+		return withWayOut(err)
 	}
 	events := s.Events(ctx, seen+1)
 	if r.resume != "" { // nobody else knows of a new one
@@ -189,6 +189,19 @@ func (r request) play(ctx context.Context, s *deshi.Session, std streams) error 
 		}
 	}
 	return errors.New("the chat was closed")
+}
+
+// withWayOut says what helps if the prompt names a skill that can't be used.
+func withWayOut(err error) error {
+	refused, ok := errors.AsType[*deshi.SkillError](err)
+	switch {
+	case !ok:
+		return err
+	case refused.Off:
+		return fmt.Errorf("%w. This turns it on: deshi skills on %s", err, refused.Name)
+	default:
+		return fmt.Errorf("%w. The skill is in %s", err, refused.File)
+	}
 }
 
 // turnWith leaves out what comes before the turn that began with the message id.

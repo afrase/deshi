@@ -19,6 +19,7 @@ import (
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/keys"
 	"github.com/afrase/deshi/internal/mcp/mcptest"
+	"github.com/afrase/deshi/internal/testhome"
 )
 
 // secret is a key as a vendor might write one.
@@ -26,6 +27,8 @@ const secret = "sk-" + "rye-0123456789abcdef"
 
 func TestMain(m *testing.M) {
 	mcptest.Main()
+	remove := testhome.Use()
+	defer remove()
 	m.Run()
 }
 

@@ -43,10 +43,11 @@ type Session struct {
 	lock     *log.Lock
 	log      *log.Log
 	records  []log.Record
-	owed     []log.Body // records that could not be written yet
-	turn     *turn      // nil in a quiet chat
-	commands []*command // left running, or what they left behind
-	offers   []offer    // of the servers, when somebody last spoke to the chat; nil: not since it was opened
+	owed     []log.Body  // records that could not be written yet
+	turn     *turn       // nil in a quiet chat
+	commands []*command  // left running, or what they left behind
+	offers   []offer     // of the servers, when somebody last spoke to the chat; nil: not since it was opened
+	skills   *skillsSeen // the same for the skills
 	closing  bool
 	quit     bool
 }
@@ -122,9 +123,10 @@ func (s *Session) SetOptions(ctx context.Context, o Options) error {
 
 // Send starts a turn. It returns once the message is in the log, or with an
 // error if the chat did not take it: ErrRunning while a turn runs, a
-// *BusyError while another program works in the chat.
+// *BusyError while another program works in the chat, a *SkillError if
+// Prompt.Slash names a skill that is turned off or broken.
 func (s *Session) Send(ctx context.Context, p Prompt) error {
-	return s.speak(ctx, func() error {
+	return s.speak(ctx, p.Slash, func(named *namedSkill) error {
 		if s.turn != nil {
 			return ErrRunning
 		}
@@ -132,7 +134,7 @@ func (s *Session) Send(ctx context.Context, p Prompt) error {
 			return err
 		}
 		defer s.unload()
-		in, err := p.input(s.dir)
+		in, err := s.input(p, named)
 		if err != nil {
 			return err
 		}
@@ -145,7 +147,7 @@ func (s *Session) Send(ctx context.Context, p Prompt) error {
 // had the last word a note that it should go on. If that turn was to make the
 // chat shorter, it is begun again. The errors are those of Send.
 func (s *Session) Continue(ctx context.Context) error {
-	return s.speak(ctx, func() error {
+	return s.speak(ctx, "", func(*namedSkill) error {
 		if s.turn != nil {
 			return ErrRunning
 		}

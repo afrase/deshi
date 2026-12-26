@@ -79,6 +79,13 @@ type Input struct {
 	Images  []InputImage `json:"images,omitempty"`
 	Notes   []string     `json:"notes,omitempty"`   // what the host and the harness add, with their tags
 	Steered bool         `json:"steered,omitempty"` // it went into a turn that was running
+	Skill   *InputSkill  `json:"skill,omitempty"`   // that the user named with /name; its text is the last of Notes
+}
+
+// InputSkill is a skill as it was when a message named it.
+type InputSkill struct {
+	Name string `json:"name"`
+	File string `json:"file"` // its SKILL.md
 }
 
 // InputImage is an image to the model as it is kept.

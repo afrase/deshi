@@ -21,6 +21,10 @@ var (
 		SignsIn() bool
 		Secrets() []string
 	} = deshi.MCPServer{}
+	_ interface {
+		ForUser() bool
+		ForModel() bool
+	} = deshi.Skill{}
 )
 
 func TestConfigurationAsAnEmbedder(t *testing.T) {

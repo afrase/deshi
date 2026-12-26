@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/afrase/deshi/internal/project"
 )
 
 // The most that is read, in bytes.
@@ -47,7 +49,7 @@ func Read(folder string, limit int) ([]File, error) {
 	if err != nil {
 		return nil, err
 	}
-	top := Repository(folder)
+	top := project.Repository(folder)
 	root, err := os.OpenRoot(top) // it opens no link that leads out
 	if err != nil {
 		return nil, err
@@ -92,19 +94,6 @@ func Read(folder string, limit int) ([]File, error) {
 		}
 	}
 	return files, errors.Join(bad...)
-}
-
-// Repository is the nearest folder with a .git in it, which is a file in a
-// worktree and in a submodule. Without one it is folder.
-func Repository(folder string) string {
-	for dir := folder; ; dir = filepath.Dir(dir) {
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			return dir
-		}
-		if dir == filepath.Dir(dir) {
-			return folder
-		}
-	}
 }
 
 // open gives the instruction file of a folder. A name that can't be used

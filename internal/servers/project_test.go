@@ -28,9 +28,9 @@ func tree(t *testing.T, files map[string]string) string {
 	return top
 }
 
-// project gives the names of a project's servers, and checks where they are
+// namesIn gives the names of a project's servers, and checks where they are
 // from.
-func project(t *testing.T, folder, home, from string) []string {
+func namesIn(t *testing.T, folder, home, from string) []string {
 	t.Helper()
 	servers, err := newStore(t).Project(folder, home)
 	must(t, err)
@@ -60,13 +60,13 @@ func TestNearest(t *testing.T) {
 		if from != "" {
 			want = []string{filepath.Base(from)}
 		}
-		if got := project(t, filepath.Join(top, folder), "", filepath.Join(top, from, projectName)); !slices.Equal(got, want) {
+		if got := namesIn(t, filepath.Join(top, folder), "", filepath.Join(top, from, projectName)); !slices.Equal(got, want) {
 			t.Errorf("%s: got %q, want %q", folder, got, want)
 		}
 	}
 	// A chat's folder can be a link.
 	must(t, os.Symlink("shop/oven/door", filepath.Join(top, "link")))
-	if got := project(t, top+"/link", "", top+"/shop/oven/.mcp.json"); !slices.Equal(got, []string{"oven"}) {
+	if got := namesIn(t, top+"/link", "", top+"/shop/oven/.mcp.json"); !slices.Equal(got, []string{"oven"}) {
 		t.Errorf("got %q", got)
 	}
 	for _, folder := range []string{filepath.Join(top, "gone"), "shop"} {
@@ -87,14 +87,14 @@ func TestNotTheHomeFolder(t *testing.T) {
 	for _, home := range []string{"users/me", "home"} {
 		home = filepath.Join(top, home)
 		for _, folder := range []string{"users/me/a/b", "users/me", "users", "."} {
-			if got := project(t, filepath.Join(top, folder), home, ""); got != nil {
+			if got := namesIn(t, filepath.Join(top, folder), home, ""); got != nil {
 				t.Errorf("%s: got %q", folder, got)
 			}
 		}
-		if got := project(t, top+"/users/me/c/d", home, top+"/users/me/c/.mcp.json"); !slices.Equal(got, []string{"c"}) {
+		if got := namesIn(t, top+"/users/me/c/d", home, top+"/users/me/c/.mcp.json"); !slices.Equal(got, []string{"c"}) {
 			t.Errorf("got %q", got)
 		}
-		if got := project(t, filepath.Join(top, "work"), home, ""); got != nil {
+		if got := namesIn(t, filepath.Join(top, "work"), home, ""); got != nil {
 			t.Errorf("a folder that has the home folder in it: got %q", got)
 		}
 	}
@@ -128,7 +128,7 @@ func TestBadProjectFile(t *testing.T) {
 	top := tree(t, map[string]string{"shop/.git/": "", "shop/real.json": "shop"})
 	path := filepath.Join(top, "shop", projectName)
 	must(t, os.Symlink("real.json", path))
-	if got := project(t, filepath.Dir(path), "", path); !slices.Equal(got, []string{"shop"}) {
+	if got := namesIn(t, filepath.Dir(path), "", path); !slices.Equal(got, []string{"shop"}) {
 		t.Errorf("a link that stays inside gave %q", got)
 	}
 }

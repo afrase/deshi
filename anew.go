@@ -182,11 +182,7 @@ func again(now []log.Input, known []string, limit, images int) (told, text strin
 	named := max(0, len(all)-images)
 	seen := 0
 	for _, in := range now {
-		before := in.Notes
-		if in.Told != nil && in.Told.Servers != nil {
-			before = before[1:] // that on the servers, which are told anew
-		}
-		for _, note := range before {
+		for _, note := range withoutLists(in) {
 			if !slices.Contains(known, note) {
 				notes = append(notes, note)
 			}
@@ -201,6 +197,23 @@ func again(now []log.Input, known []string, limit, images int) (told, text strin
 	}
 	told, _ = fitting(notes, limit/2) // the file has all of them, in their messages
 	return told, shell.Cut(joined("\n\n", texts...), chatFile, limit-len(told)), all[named:]
+}
+
+// withoutLists gives the notes of a message but for those on the servers and the
+// skills, which are told anew, and the text of a skill, which is so long that it would
+// push out the others. The first ones are the lists, and that text is the last.
+func withoutLists(in log.Input) []string {
+	notes := in.Notes
+	if in.Told != nil && in.Told.Servers != nil {
+		notes = notes[1:]
+	}
+	if in.Told != nil && in.Told.Skills != nil {
+		notes = notes[1:]
+	}
+	if in.Skill != nil {
+		notes = notes[:len(notes)-1]
+	}
+	return notes
 }
 
 // filled is how much of its room a compaction took.

@@ -23,6 +23,7 @@ import (
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/mcp/signin"
 	"github.com/afrase/deshi/internal/servers"
+	"github.com/afrase/deshi/internal/skills"
 )
 
 // Config is what a Harness needs of the program around it.
@@ -83,6 +84,7 @@ type Harness struct {
 	config      Config
 	connections *connect.Store
 	servers     *servers.Store
+	skills      *skills.Store
 	user        string // the user's home folder, where no project is; "" if nobody knows it
 	clock       clock
 	refused     refusals
@@ -129,7 +131,7 @@ func newHarness(c Config, kept *keys.Store) (*Harness, error) {
 	user, _ := os.UserHomeDir()
 	h := &Harness{
 		user: user, config: c, catalog: public, keys: kept, connections: connect.New(c.Home, kept),
-		servers: servers.New(c.Home, c.ServerNames...), clock: realClock, over: make(chan struct{}),
+		servers: servers.New(c.Home, c.ServerNames...), skills: skills.New(c.Home, user), clock: realClock, over: make(chan struct{}),
 		open: map[string]*Session{}, accounts: map[string]*signin.Account{},
 	}
 	if err := log.RemoveHalfDone(h.sessions(), halfDoneAge); err != nil {

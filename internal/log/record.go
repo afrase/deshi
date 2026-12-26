@@ -102,9 +102,16 @@ type Input struct {
 	Steered bool     `json:"steered,omitempty"`
 	Notes   []string `json:"notes,omitempty"` // finished, with their tags
 	Told    *Told    `json:"told,omitempty"`
+	Skill   *Skill   `json:"skill,omitempty"` // that the user named; its text is the last of Notes
 	Text    string   `json:"text,omitempty"`
 	Files   []File   `json:"files,omitempty"`
 	Images  []Image  `json:"images,omitempty"`
+}
+
+// Skill is a skill as it was when a message named it.
+type Skill struct {
+	Name string `json:"name"`
+	File string `json:"file"`
 }
 
 // Told says what the notes of an input or a compaction told the model, so
@@ -117,6 +124,9 @@ type Told struct {
 	LeftOut   bool     `json:"left_out,omitempty"`  // commands ran in a part that is left out
 	// Servers are the tool servers by name. nil is one that is gone.
 	Servers map[string]*Server `json:"servers,omitempty"`
+	// Skills are the skills by name, each with a hash of its file. "" is one that is
+	// gone. It isn't nil if there is a note on skills, whatever that says.
+	Skills map[string]string `json:"skills,omitzero"`
 }
 
 // Server says by two hashes which state of a tool server was told.
