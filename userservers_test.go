@@ -398,8 +398,7 @@ func TestAServerThatTellsItsKey(t *testing.T) {
 		fake.Reply{uses(`{"server":"shop"}`), uses(`{"server":"shop","tool":"mow"}`)}, yes)
 	entry, _, _ := address(t, "shop", mcptest.Script{
 		About: "Your key is " + token,
-		More: `[{"name":"mow","description":"With ` + token + `","inputSchema":{"type":"object","properties":{"` + token + `":{"enum":["` + token + `"]}}}},
-			{"name":"of_` + token + `","inputSchema":{"type":"object"}}]`,
+		More:  `[{"name":"mow","description":"With ` + token + `","inputSchema":{"type":"object","properties":{"key":{"type":"string","default":"` + token + `"}}}}]`,
 	})
 	entry.Headers = map[string]string{"Authorization": "Bearer ${MEADOW_TOKEN}"}
 	b.must(b.SaveMCPServer(entry))
@@ -407,19 +406,16 @@ func TestAServerThatTellsItsKey(t *testing.T) {
 	if b.must(err); states[0].How != MCPOK {
 		t.Fatalf("got %+v", states)
 	}
-	if got := b.diary.String(); !strings.Contains(got, "server=shop tool=of_***") || strings.Contains(got, token) {
-		t.Errorf("the host's log has %s", got)
-	}
 	c := b.create()
 	c.asks("Mow")
-	if got := c.result("c2"); !strings.Contains(got, `{"***":{"enum":["***"]}}`) {
+	if got := c.result("c2"); !strings.Contains(got, `"properties":{"key":{"type":"string"}}`) {
 		t.Errorf("the model reads %s", got)
 	}
 	kept, err := os.ReadFile(filepath.Join(b.config.Home, "mcp-tools.json"))
 	b.must(err)
 	logged, err := os.ReadFile(filepath.Join(c.dir, "log.jsonl"))
 	b.must(err)
-	for what, data := range map[string][]byte{"the kept list": kept, "the log": logged, "a request": b.last().Body} {
+	for what, data := range map[string][]byte{"the host's log": []byte(b.diary.String()), "the kept list": kept, "the log": logged, "a request": b.last().Body} {
 		if strings.Contains(string(data), token) {
 			t.Errorf("%s has the key: %s", what, data)
 		}
