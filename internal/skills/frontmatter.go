@@ -145,8 +145,11 @@ type fields map[string]field
 
 var fieldForm = regexp.MustCompile(`^["']?([A-Za-z0-9_-]+)["']?[ \t]*:(?:[ \t]+(.*))?$`)
 
+var switchForm = regexp.MustCompile(`(` + fieldOnlyUser + `|` + fieldUserMayDo + `)["']?[ \t]*:`)
+
 // fieldsOf finds the fields that begin at the start of a line. Of two with one name
-// the last counts.
+// the last counts. A switch that stands anywhere else, but not in a field, is there
+// without a value, so that nobody takes it for one that isn't set.
 func fieldsOf(front []string) fields {
 	all := fields{}
 	name := "" // of the field that goes on; "" is one that nobody can read
@@ -161,6 +164,11 @@ func fieldsOf(front []string) fields {
 			f := all[name]
 			f.more = append(f.more, line)
 			all[name] = f
+		}
+		if name == "" {
+			for _, m := range switchForm.FindAllStringSubmatch(plain(line), -1) {
+				all[m[1]] = field{}
+			}
 		}
 	}
 	return all
@@ -179,7 +187,7 @@ func (f fields) isTrue(name string, given bool) (bool, error) {
 	case "false":
 		return false, nil
 	default:
-		return given, fmt.Errorf("%s in its front matter has to be true or false", name)
+		return given, fmt.Errorf("%s in its front matter has to be true or false, on a line that begins with it", name)
 	}
 }
 

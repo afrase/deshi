@@ -91,7 +91,7 @@ func TestFilesThatCantBeUsed(t *testing.T) {
 		"b: home/.agents/skills/b, its SKILL.md is not a plain file",
 		"c: home/.agents/skills/c",
 		"d: home/.agents/skills/d, its SKILL.md is larger than 1 MB",
-		"e: home/.agents/skills/e, user-invocable in its front matter has to be true or false",
+		"e: home/.agents/skills/e, user-invocable in its front matter has to be true or false, on a line that begins with it",
 	}, locked...), "no-front: home/.agents/skills/no-front", "not-text: home/.agents/skills/not-text", "oat: home/.agents/skills/Page Oat")...)
 	if got := all[len(all)-2]; got.Description != "a\uFFFDb\uFFFDc" || got.Text != "\uFFFD" {
 		t.Errorf("of what is no text there is %q, %q", got.Description, got.Text)

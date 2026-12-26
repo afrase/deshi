@@ -99,6 +99,26 @@ func TestSwitchesThatNobodyCanRead(t *testing.T) {
 	}
 }
 
+// Nor may a switch go unseen that stands in another form of YAML, or in none.
+func TestSwitchesThatNobodySees(t *testing.T) {
+	for _, front := range []string{
+		"  name: a\n  NAME: true", "{description: Bakes., NAME: true}", "{\n  NAME: true\n}", "{\"NAME\" : true}",
+		"NAME:true", "NAME: false\n- NAME: true",
+	} {
+		for _, name := range []string{fieldOnlyUser, fieldUserMayDo} {
+			_, err := parse("---\n" + strings.ReplaceAll(front, "NAME", name) + "\n---\n")
+			wantError(t, err, name+" in its front matter has to be true or false")
+		}
+	}
+	for _, front := range []string{
+		"# disable-model-invocation: true", "metadata:\n  user-invocable: false", "tags:\n- user-invocable", "description: >\n  Sets user-invocable: false.",
+	} {
+		if a, err := parse("---\n" + front + "\n---\n"); err != nil || a.onlyUser || a.onlyModel {
+			t.Errorf("%q: got %+v, %v", front, a, err)
+		}
+	}
+}
+
 func TestShorten(t *testing.T) {
 	for _, c := range []struct {
 		text string
