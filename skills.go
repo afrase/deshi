@@ -25,7 +25,8 @@ type (
 	Skill = skills.Skill
 	// SkillPlace is a folder with skills: a Project's, or else the user's own. A Shared
 	// one is .agents/skills, which many agents read. Err says why it can't be read, and
-	// is nil also if it isn't there.
+	// is nil also if it isn't there. One that a worktree lacks has an error too while the
+	// main checkout, which may have it, can't be reached.
 	SkillPlace = skills.Place
 )
 
