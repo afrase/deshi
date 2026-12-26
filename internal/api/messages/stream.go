@@ -1,6 +1,7 @@
 package messages
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -145,6 +146,8 @@ type block struct {
 	pieces strings.Builder // of its text, its thinking or its arguments
 	signed strings.Builder
 	closed bool
+	before *block // that had its place; nil if there was none
+	whole  []byte // as it goes back
 }
 
 // start has the fields of a block that is only beginning.
@@ -159,6 +162,12 @@ func (r *reader) start(e event) error {
 		return r.events.Broken("the server began a block of an unknown form")
 	}
 	b.raw = raw
+	// Not every server counts them, and then all have the same place. So one that
+	// begins where another has ended is the next one.
+	b.before = r.blocks[e.Index]
+	if b.before != nil && !b.before.closed {
+		return r.events.Broken("the server began a block in the place of one that had not ended")
+	}
 	r.blocks[e.Index] = b
 	r.order = append(r.order, b)
 	r.add(b, delta{Text: b.begin.Text, Thinking: b.begin.Thinking}) // some servers begin with the first piece
@@ -229,6 +238,7 @@ func (r *reader) part() log.Reply {
 func (r *reader) whole() (log.Reply, error) {
 	reply := r.part()
 	raws := []api.Object{}
+	seen := map[string]log.Call{} // by their ids; each call would be run
 	for _, b := range r.order {
 		// The API wants a call that never ended to be left out, and half
 		// a thought has no signature.
@@ -243,6 +253,18 @@ func (r *reader) whole() (log.Reply, error) {
 		raw, call, err := b.finish()
 		if err != nil {
 			return r.part(), err
+		}
+		if call != nil && call.ID != "" {
+			if old, ok := seen[call.ID]; ok {
+				if old.Tool != call.Tool || !bytes.Equal(old.Input, call.Input) {
+					return r.part(), r.events.Broken("the server gave two calls the same id")
+				}
+				continue
+			}
+			seen[call.ID] = *call
+		}
+		if b.repeats(raw) {
+			return r.part(), r.events.Broken("the server sent a block again")
 		}
 		raws = append(raws, raw)
 		if call != nil {
@@ -260,6 +282,14 @@ func (r *reader) whole() (log.Reply, error) {
 	var err error
 	reply.Raw, err = api.Encode(raws)
 	return reply, err
+}
+
+// repeats says whether raw, which is b as it goes back, is the same as the block
+// that had its place. Of a call without an id nobody can tell if it is meant twice,
+// and the words of a text have been passed on.
+func (b *block) repeats(raw api.Object) bool {
+	b.whole, _ = api.Encode(raw) // if it can't be written, the reply can't be either
+	return b.before != nil && bytes.Equal(b.before.whole, b.whole)
 }
 
 // finish gives a block as it has to go back, and the call if it is one.

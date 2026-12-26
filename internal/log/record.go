@@ -224,11 +224,13 @@ type Usage struct {
 	Cost       float64 `json:"cost,omitempty"` // only if the server said one
 }
 
-// Command is a started command. Start and PID together name its process
-// after a restart.
+// Command is a command that is about to run. Its process is there already, but
+// waits until this is written. Start and PID together name it after a restart.
 //
 // Or it is a call that is about to go to a tool server. That one has no
 // process here, and it is written before the server is asked.
+//
+// So a call without this record did nothing.
 type Command struct {
 	Call    string    `json:"call"`
 	Command string    `json:"command,omitempty"`

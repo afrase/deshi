@@ -408,7 +408,7 @@ func TestSyncsWhatMustNotBeLost(t *testing.T) {
 		{Request{}, 0},
 		{Reply{Text: "Hello"}, 0},
 		{Reply{Calls: []Call{{Call: "c3"}}}, 1},
-		{Command{Call: "c3"}, 0},
+		{Command{Call: "c3"}, 1},
 		{Command{Call: "c4", Server: "oven"}, 1},
 		{Result{Call: "c3"}, 0},
 		{Rewind{To: 1}, 1},

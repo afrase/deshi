@@ -22,7 +22,7 @@ const (
 	toolsName = "mcp-tools.json"
 	saltName  = "mcp.salt"
 	saltSize  = 32
-	toolsForm = 1 // of the file; one of another form is made anew
+	toolsForm = 2 // of the file; one of another form is made anew. In the first one a server's words may have a key
 )
 
 // What is kept at most. Projects come and go, and their servers with them.

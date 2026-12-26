@@ -188,7 +188,11 @@ func (r *reader) whole() (log.Reply, error) {
 	refused := false
 	raws := []json.RawMessage{}
 	keep := 0 // reasoning at the end belongs to something that never came, and is refused alone
-	for n, o := range r.outputs() {
+	outputs := r.outputs()
+	if r.items.clash {
+		return r.part(), r.events.Broken("the server gave two calls the same id")
+	}
+	for n, o := range outputs {
 		var i item
 		if json.Unmarshal(o.raw, &i) != nil {
 			return r.part(), r.events.Broken("the server sent an item of an unknown form")
@@ -222,11 +226,11 @@ func (r *reader) outputs() []*output {
 	all := r.items.inOrder()
 	unfinished := slices.ContainsFunc(all, func(o *output) bool { return !o.done })
 	if last := r.end.Output; unfinished && len(last) >= len(all) || len(all) == 0 {
-		var anew items
+		r.items = items{clash: r.items.clash}
 		for n, raw := range last {
-			anew.end(n, raw)
+			r.items.end(n, raw)
 		}
-		all = anew.all
+		all = r.items.all
 	}
 	said, thought := r.text.all.Len() == 0, r.thinking.all.Len() == 0
 	for n, o := range all {
@@ -279,13 +283,9 @@ func (r *reader) finish(o *output, i item, n int) (json.RawMessage, *log.Call, e
 		if i.Status == "incomplete" || !o.done && r.end.Status != "completed" || o.done && i.Status == "in_progress" {
 			return nil, nil, nil
 		}
-		input := o.pieces.String()
-		if i.Arguments != nil {
-			input = cmp.Or(*i.Arguments, input)
-		}
 		c := log.Call{
 			ID: cmp.Or(i.CallID, i.ID, fmt.Sprintf("call_%s_%d", r.end.ID, n)), Tool: api.ToolName(i.Name),
-			Input: json.RawMessage(cmp.Or(input, "{}")),
+			Input: json.RawMessage(cmp.Or(o.arguments(), "{}")),
 		}
 		sent := string(c.Input)
 		if _, err := api.ParseObject(c.Input); err != nil {

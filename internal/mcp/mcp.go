@@ -84,6 +84,7 @@ type server interface {
 type Client struct {
 	config  Config
 	clean   blank
+	own     blank // for what the server says of itself
 	server  server
 	session *sdk.ClientSession
 	about   string
@@ -110,7 +111,7 @@ var errSlow = errors.New("too slow")
 // of what was started then.
 func Connect(ctx context.Context, config Config) (*Client, error) {
 	clean := newBlank(config)
-	c := &Client{config: config, clean: clean, begun: make(chan struct{}), ended: make(chan struct{}), alive: map[string]func(){}}
+	c := &Client{config: config, clean: clean, own: newOwn(config), begun: make(chan struct{}), ended: make(chan struct{}), alive: map[string]func(){}}
 	c.ctx, c.over = context.WithCancelCause(context.Background()) //nolint:contextcheck // it outlives the call
 	if err := c.reach(); err != nil {
 		c.over(err)
@@ -187,7 +188,7 @@ func (c *Client) begin(ctx context.Context) *Error {
 		}
 	}
 	if about := c.session.InitializeResult(); about != nil {
-		c.about = strings.TrimSpace(about.Instructions)
+		c.about = strings.TrimSpace(c.own.Replace(about.Instructions))
 	}
 	tools, err := c.list(ctx)
 	if err != nil {

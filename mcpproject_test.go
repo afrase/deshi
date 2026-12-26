@@ -186,3 +186,99 @@ func TestTheSignInToAProjectsServer(t *testing.T) {
 	signed("a project that isn't allowed keeps none", false)
 	b.noCrumbs()
 }
+
+// As long as nobody knows what the user has turned off, no server of the project is
+// called. It isn't ended for that, and the user's own go on.
+func TestNobodyKnowsIfAProjectsServerIsOff(t *testing.T) {
+	for name, broken := range map[string]func(whole string) string{
+		"half a file": func(whole string) string { return whole[:len(whole)/2] },
+		"a wrong form": func(whole string) string {
+			return strings.TrimSuffix(strings.TrimSpace(whole), "}") + `, "projectServers": []}`
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := fake.Reply{echoes("shop", "rye"), echoes("own", "oat")}
+			b := larder(t, nil, calls, yes, calls, yes, calls, yes)
+			shop, journal := program(t, "shop", mcptest.Script{})
+			own, _ := program(t, "own", mcptest.Script{})
+			b.must(b.SaveMCPServer(own))
+			b.must(b.SaveProjectMCPEntry(b.folder, "shop", entryOf(t, shop)))
+			c := b.create()
+			c.asks("Bake")
+
+			whole, err := os.ReadFile(b.servers.Path())
+			b.must(err)
+			b.must(os.WriteFile(b.servers.Path(), []byte(broken(string(whole))), 0o600))
+			c.asks("Again")
+			got := c.result("c3")
+			if !strings.HasPrefix(got, "[not run: shop can't be called until it is known again if the user has turned it off: "+b.servers.Path()) {
+				t.Errorf("got %q", got)
+			}
+			if got := c.result("c4"); got != "oat\n[done in T s]" {
+				t.Errorf("the user's own: %q", got)
+			}
+			// With the project's file broken too nobody knows more.
+			project, err := os.ReadFile(filepath.Join(b.folder, ".mcp.json"))
+			b.must(err)
+			b.must(os.WriteFile(filepath.Join(b.folder, ".mcp.json"), project[:9], 0o600))
+			c.look(t.Context())
+			if err := c.user.barred((*c.user.shown.Load())[1].ToolServer.(*userServer)); err == nil {
+				t.Error("it can be called while neither file can be read")
+			}
+
+			b.must(os.WriteFile(filepath.Join(b.folder, ".mcp.json"), project, 0o600))
+			b.must(os.WriteFile(b.servers.Path(), whole, 0o600))
+			c.asks("And now?")
+			if got := c.result("c5"); got != "rye\n[done in T s]" { // and not that it was started anew
+				t.Errorf("in the end: %q", got)
+			}
+			if n := journal.Count("start"); n != 1 {
+				t.Errorf("it was started %d times", n)
+			}
+			// The second message tells of their tools, and that is all.
+			if notes := c.serverNotes(); strings.Contains(notes[1], left) || notes[2] != "" {
+				t.Errorf("the model was told %q", notes)
+			}
+			b.checkPrefixes()
+		})
+	}
+}
+
+// While the project's file is broken, what the user has turned off by hand in their
+// own can't be matched with it.
+func TestAProjectsServerIsTurnedOffWhileItsFileIsBroken(t *testing.T) {
+	calls := fake.Reply{echoes("shop", "rye"), echoes("own", "oat")}
+	b := larder(t, nil, calls, yes, calls, yes, calls, yes)
+	shop, journal := program(t, "shop", mcptest.Script{})
+	own, _ := program(t, "own", mcptest.Script{})
+	b.must(b.SaveMCPServer(own))
+	b.must(b.SaveProjectMCPEntry(b.folder, "shop", entryOf(t, shop)))
+	b.must(b.TurnProjectMCPServer(b.folder, "shop", false))
+	off, err := os.ReadFile(b.servers.Path())
+	b.must(err)
+	b.must(b.TurnProjectMCPServer(b.folder, "shop", true))
+	c := b.create()
+	c.asks("Bake")
+
+	file := filepath.Join(b.folder, ".mcp.json")
+	whole, err := os.ReadFile(file)
+	b.must(err)
+	b.must(os.WriteFile(file, append([]byte("<<<<<<< HEAD\n"), whole...), 0o600))
+	b.must(os.WriteFile(b.servers.Path(), off, 0o600))
+	c.asks("Again")
+	if got := c.result("c3"); !strings.HasPrefix(got, "[not run: shop can't be called until it is known again if the user has turned it off: ") || !strings.Contains(got, ".mcp.json can't be read") {
+		t.Errorf("got %q", got)
+	}
+	if got := c.result("c4"); got != "oat\n[done in T s]" {
+		t.Errorf("the user's own: %q", got)
+	}
+	if n := journal.Count("call echo"); n != 1 {
+		t.Errorf("it was called %d times", n)
+	}
+
+	b.must(os.WriteFile(file, whole, 0o600))
+	c.asks("And now?")
+	if got := c.result("c5"); !strings.HasPrefix(got, `[not run: there is no server "shop"`) {
+		t.Errorf("in the end: %q", got)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -197,7 +198,9 @@ func TestCalls(t *testing.T) {
 		"all with the same number":     {[]string{calls(one(first, "a", `"name":"bash",`+args)), calls(one(first, "b", `"name":"bash",`+args)), over("stop"), end}, "a b", log.StopToolUse, false},
 		"without an id":                {[]string{calls(one(first, "", `"name":"bash",`+args), one(second, "", `"name":"bash",`+args)), over("stop"), end}, "* *", log.StopToolUse, false},
 		"without either":               {[]string{calls(one("", "", `"name":"bash",`+args), one("", "", `"name":"bash",`+args)), over("stop"), end}, "* *", log.StopToolUse, false},
-		"two with one id":              {[]string{calls(one(first, "a", `"name":"bash",`+args), one(second, "a", `"name":"bash",`+args)), over("stop"), end}, "a *", log.StopToolUse, false},
+		"one that is sent twice":       {[]string{calls(one(first, "a", `"name":"bash",`+args), one(second, "a", `"name":"bash",`+args)), over("stop"), end}, "a", log.StopToolUse, false},
+		"twice with the same number":   {[]string{calls(one(first, "a", `"name":"bash",`+args)), calls(one(first, "a", `"name":"bash",`+args)), over("stop"), end}, "a", log.StopToolUse, false},
+		"twice without a number":       {[]string{calls(one("", "a", `"name":"bash",`+args)), calls(one("", "a", `"name":"bash",`+args)), over("stop"), end}, "a", log.StopToolUse, false},
 		"an object":                    {[]string{calls(one(first, "a", `"name":"bash","arguments":{"command":"ls"}`)), over("stop"), end}, "a", log.StopToolUse, false},
 		"cut after it":                 {[]string{calls(one(first, "a", `"name":"bash",`+args)), over("length"), end}, "a", log.StopLength, false},
 		"cut inside the second":        {[]string{calls(one(first, "a", `"name":"bash",`+args), one(second, "b", `"name":"bash","arguments":"{\"comm"`)), over("length"), end}, "a", log.StopLength, true},
@@ -238,6 +241,28 @@ func TestCalls(t *testing.T) {
 				t.Errorf("the text is %q", reply.Text)
 			}
 		})
+	}
+}
+
+// Some servers give all calls of a reply one id. Then each but the first gets
+// another, and one that comes again is still only one.
+func TestDifferentCallsWithOneID(t *testing.T) {
+	call := func(place, name, arguments string) string {
+		return piece(`{"tool_calls":[{"index":` + place + `,"id":"a","function":{"name":"` + name + `","arguments":"{\"command\":\"` + arguments + `\"}"}}]}`)
+	}
+	reply, err := ask(t, connect(t, fake.New(canned(
+		call("0", "bash", "ls"), call("1", "bash", "pwd"), call("2", "read", "ls"), call("3", "bash", "pwd"), over("stop"), end,
+	))), bareRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range reply.Calls {
+		got = append(got, made.ReplaceAllString(c.ID, "*")+" "+c.Tool+" "+string(c.Input))
+	}
+	want := []string{`a bash {"command":"ls"}`, `* bash {"command":"pwd"}`, `* read {"command":"ls"}`}
+	if !slices.Equal(got, want) || strings.Count(string(reply.Raw), `"id"`) != len(want) {
+		t.Errorf("got %q, and back go %s", got, reply.Raw)
 	}
 }
 

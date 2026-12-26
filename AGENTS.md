@@ -4,9 +4,9 @@ A coding agent as a Go library (`deshi`) and a command (`cmd/deshi`), for macOS 
 
 ## Rules of the code
 
-- **The log is the only truth.** A record is written before anything acts on it, and what the model is sent is built from the log alone. A request must have the same bytes when it is built again.
+- **The log is the only truth.** A record is written before anything acts on it, and what the model is sent is built from the log alone. A request has the same bytes when it is built again from the same log and the same connection.
 - **Nothing the model was sent changes later.** Only a compaction, a halving and a rewind change it, and each is a record.
-- **A command is never run twice** by the harness, whatever crashed. Nor is a tool of a server ever called twice.
+- **A command is never run twice** by the harness, whatever crashed. Nor is a tool of a server ever called twice. The process of a command waits behind a gate (`internal/shell/gate.go`) until its record is on the disk, so what the log doesn't know never ran.
 - **The tools of a chat never change**: a change would make earlier reasoning invalid. What comes and goes is told in notes.
 - **No model names, price tables or lists of servers** in the code. What differs comes from the server's model list or the connection's settings, and where those are silent from a public list (`Config.Catalog`) that is fetched, never built in.
 - **One goroutine owns a session.** Others report to it, and each recovers from a panic, also in the code of the host.

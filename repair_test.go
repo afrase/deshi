@@ -64,7 +64,7 @@ func TestTheBooksOfCallsToServers(t *testing.T) {
 		"after it was asked":          {calls, []log.Body{asked}, "result c1 unknown " + shell.CutOff + "\nresult c2 " + closed + "result c3 " + closed},
 		"after it had answered":       {calls, []log.Body{asked, log.Result{Call: "c1", How: log.HowEnded, Text: "[done]"}}, "result c2 " + closed + "result c3 " + closed},
 		"after nobody could say what became of one": {
-			[]log.Call{calls[0], calls[2]}, []log.Body{asked, log.Result{Call: "c1", How: log.HowUnknown, Text: "[broke off]"}}, "result c3 unknown " + shell.CutOff + "\n",
+			[]log.Call{calls[0], calls[2]}, []log.Body{asked, log.Result{Call: "c1", How: log.HowUnknown, Text: "[broke off]"}}, "result c3 " + closed,
 		},
 		"behind a question": {
 			calls, []log.Body{asked, log.Result{Call: "c1", How: log.HowEnded, Text: "No.", Asks: true}}, "result c2 " + behind + "result c3 " + behind,
@@ -77,7 +77,7 @@ func TestTheBooksOfCallsToServers(t *testing.T) {
 		},
 		"what can't run is no call that ran": {
 			made, nil, "result c1 not run [not run: there is no tool \"show\". For a server's tool call mcp]\nresult c2 not run [not run: the arguments were not valid JSON: []\n" +
-				"result c3 unknown " + shell.CutOff + "\n",
+				"result c3 " + closed,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -155,7 +155,7 @@ func TestTheBooksAreClosed(t *testing.T) {
 		},
 		"a command was about to run": {
 			[]log.Body{asks(log.StopToolUse, log.Call{Bad: "{"}, bake)},
-			"result c1 not run [not run: the arguments were not valid JSON: {]\nresult c2 unknown " + cutOff + closing,
+			"result c1 not run [not run: the arguments were not valid JSON: {]\nresult c2 not run [not run: the program was closed]" + closing,
 		},
 		"a command ran in the background": {
 			[]log.Body{asks(log.StopToolUse, bake, slice), runs, log.Result{Call: "c1", How: log.HowRunning}},
@@ -304,7 +304,7 @@ func (b *bakery) cutAnywhere(c *chat, first int64) {
 		b.server.Add(fake.Reply{fake.Thinking("Again"), fake.Text("Here.")})
 		s, err := b.Open(t.Context(), c.id)
 		b.must(err)
-		seen := s.live.n
+		seen := s.live.last()
 		again := b.watch(s)
 		if _, err := view.Answered(readLog(t, c.dir)); i%2 == 0 || err != nil { // nothing to go on from
 			again.say("Go on")
@@ -341,7 +341,12 @@ func TestCrashHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := New(Config{Home: filepath.Join(folder, "home"), Program: "the bakery"})
+	c := Config{Home: filepath.Join(folder, "home"), Program: "the bakery"}
+	sessions := make(chan *Session, 1)
+	if point := os.Getenv(crashEnv); point == beforeRecord || point == afterRecord {
+		c.Env = holdsAt(point, sessions)
+	}
+	h, err := New(c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,6 +354,7 @@ func TestCrashHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sessions <- s
 	if err := s.Send(t.Context(), Prompt{Text: "Start two servers"}); err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +387,7 @@ func (b *bakery) tellKey(variable string) {
 }
 
 // crashes runs TestCrashHelper in a folder until an event has come: "output c2",
-// or "command". It gives its chat, what kills it, and its process.
+// or "command", or until it is held at beforeRecord or afterRecord. It gives its chat, what kills it, and its process.
 func (b *bakery) crashes(folder, until string) (id string, crash func(), pid int) {
 	b.t.Helper()
 	helper := exec.Command(os.Args[0], "-test.run=^TestCrashHelper$", "-test.v", "-test.timeout=60s")

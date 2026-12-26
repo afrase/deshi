@@ -4,6 +4,7 @@
 package mcptest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"strconv"
@@ -23,6 +24,7 @@ type Script struct {
 	Extra   int    // how many tools it has besides its own: extra_1 and so on
 	Page    int    // how many of them it gives at a time; 0 is all
 	About   string // its instructions
+	More    string // a JSON list of tools that stand before its own and do nothing
 	Mute    string // a method that it never answers
 	Endless bool   // its list of tools has no last page
 	Restive bool   // it says with each list that its tools have changed
@@ -230,7 +232,8 @@ func (c *core) list(m message, back line) {
 	c.mu.Lock()
 	extra := c.script.Extra + c.grown
 	c.mu.Unlock()
-	var tools []object
+	var tools []any
+	_ = json.Unmarshal([]byte(cmp.Or(c.script.More, "[]")), &tools) // a test sees that they are missing
 	for _, name := range Tools {
 		tools = append(tools, object{"name": name, "description": "It does " + name + ".", "inputSchema": schemaOf(name)})
 	}

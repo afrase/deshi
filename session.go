@@ -88,6 +88,7 @@ func (s *Session) Info() Info {
 
 // Options gives the picked model.
 func (s *Session) Options() Options {
+	_ = s.catchUp() // what was known before will do
 	s.live.mu.Lock()
 	defer s.live.mu.Unlock()
 	return s.live.options
@@ -364,7 +365,7 @@ func (s *Session) read() error {
 	}
 	s.log, s.records = l, records
 	s.live.set(func() {
-		s.live.n = int64(len(records))
+		s.live.n, s.live.ours = int64(len(records)), true
 		s.live.options = pickOf(records)
 	})
 	return nil
@@ -399,6 +400,12 @@ func (s *Session) release() {
 	if s.lock == nil {
 		return
 	}
+	size, _ := s.logSize() // 0 only has the next one who looks read it all
+	s.live.set(func() {
+		if s.live.ours { // else the log could not be read, and what is in it still has to be counted
+			s.live.ours, s.live.size = false, size
+		}
+	})
 	if err := s.lock.Release(); err != nil {
 		s.h.config.Log.Warn("a chat's lock could not be let go of", "chat", s.id, "error", err)
 	}

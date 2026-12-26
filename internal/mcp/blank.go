@@ -25,16 +25,53 @@ func (b blank) Replace(text string) string {
 	return b.known.Replace(text)
 }
 
-func newBlank(config Config) blank {
+func newBlank(config Config) blank { return blankOf(config.Hidden(), config.Clean) }
+
+// minOwn is the size from which on a value is taken out of what a server says of
+// itself. There a shorter one is most likely a word that it means: one that is set to
+// "postgres" speaks of it.
+const minOwn = 16
+
+// newOwn makes the blank for what a server says of itself.
+func newOwn(config Config) blank {
+	return blankOf(slices.DeleteFunc(config.Hidden(), func(secret string) bool { return len(secret) < minOwn }), config.Clean)
+}
+
+func blankOf(secrets []string, later func(string) string) blank {
 	var pairs []string
-	for _, secret := range config.Hidden() {
+	for _, secret := range secrets {
 		// In JSON a quote or a backslash in it looks different.
 		if typed := string(encode(secret)); len(typed) > 2 && typed[1:len(typed)-1] != secret {
 			pairs = append(pairs, typed[1:len(typed)-1], "***")
 		}
 		pairs = append(pairs, secret, "***")
 	}
-	return blank{strings.NewReplacer(pairs...), config.Clean}
+	return blank{strings.NewReplacer(pairs...), later}
+}
+
+// unkeyed takes secrets out of a schema: out of its descriptions, and with each
+// default that has one, as that of an argument for the key. The server knows it
+// without being told. Names stay as they are, or nobody could call the tool.
+func (c *Client) unkeyed(schema any) any {
+	switch v := schema.(type) {
+	case []any:
+		for i := range v {
+			v[i] = c.unkeyed(v[i])
+		}
+	case map[string]any:
+		for name, value := range v {
+			text, ok := value.(string)
+			switch {
+			case !ok:
+				v[name] = c.unkeyed(value)
+			case name == "description" || name == "title":
+				v[name] = c.own.Replace(text)
+			case name == "default" && c.clean.Replace(text) != text:
+				delete(v, name)
+			}
+		}
+	}
+	return schema
 }
 
 // minSecret is the size from which on a value is taken for a secret. A shorter

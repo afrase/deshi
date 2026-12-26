@@ -93,7 +93,10 @@ func TestBrokenTools(t *testing.T) {
 	s := newStore(t)
 	must(t, s.Save(Server{Name: "oven", Kind: Local, Command: "a"}))
 	oven := listed(t, s)[0]
-	for _, text := range []string{"{", `{"form": 2, "lists": 5}`, `{"form": 2, "lists": []}`, "[]"} {
+	// The first form was kept as the server said it, and may have a key in it.
+	must(t, s.KeepTools(oven, tools("of "+madeUp)))
+	first := strings.Replace(read(t, filepath.Join(s.home, toolsName)), `{"form":2,`, `{"form":1,`, 1)
+	for _, text := range []string{"{", `{"form": 3, "lists": 5}`, `{"form": 3, "lists": []}`, "[]", first} {
 		write(t, filepath.Join(s.home, toolsName), text)
 		if got := kept(t, s, oven); got != nil {
 			t.Errorf("%s gave %+v", text, got)

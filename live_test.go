@@ -3,11 +3,15 @@ package deshi
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/afrase/deshi/fake"
+	"github.com/afrase/deshi/internal/log"
 )
 
 // A reader that takes its time holds nobody up. It misses pieces, and no
@@ -67,6 +71,107 @@ func TestEventsEnd(t *testing.T) {
 				t.Errorf("the %s of a closed chat: %v", name, err)
 			}
 		}
+	}
+}
+
+// other opens the chat in another program, one that shares nothing but the files.
+func (c *chat) other() *chat {
+	t := c.b.t
+	t.Helper()
+	h, err := New(c.b.config)
+	c.b.must(err)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := h.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	s, err := h.Open(t.Context(), c.id)
+	c.b.must(err)
+	return (&bakery{Harness: h, t: t}).watch(s)
+}
+
+func highest(events []Event) int64 { return events[len(events)-1].N }
+
+// What another program has added since the chat was opened belongs to it. Whoever
+// goes on from there gets each event once.
+func TestAnotherProgramWorksInTheChat(t *testing.T) {
+	never := make(chan struct{})
+	b := newBakery(t, nil, yes, yes, fake.Reply{fake.Command{Command: "echo rye"}}, fake.Reply{fake.Text("Half"), fake.Silence(never)}, yes)
+	c := b.create()
+	c.asks("One")
+	other := c.other()
+	c.asks("Two")
+	if got, want := script(other.history()), script(c.history()); got != want || strings.Count(got, "end done") != 2 {
+		t.Errorf("after a turn it has\n%s\nnot\n%s", got, want)
+	}
+	b.must(c.SetOptions(t.Context(), Options{Connection: "work", Model: "gardener-1"}))
+	if o := other.Options(); o.Model != "gardener-1" {
+		t.Errorf("the options are %+v", o)
+	}
+
+	// In the middle of a turn, and of a line that is being written.
+	c.say("Three")
+	c.wait("piece", func(events []Event) bool {
+		return count[Text](events, func(p Text) bool { return p.Text == "Half" }) > 0
+	})
+	file, err := os.OpenFile(filepath.Join(c.dir, "log.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
+	b.must(err)
+	whole, err := file.Stat()
+	b.must(err)
+	_, err = file.WriteString(`{"n":`)
+	b.must(err)
+	seen := other.history()
+	if got, want := script(seen), script(c.history()); got != want || !strings.HasSuffix(got, "\nrequest") {
+		t.Errorf("in a turn it has\n%s\nnot\n%s", got, want)
+	}
+	b.must(errors.Join(file.Truncate(whole.Size()), file.Close()))
+
+	late := &bakery{Harness: other.b.Harness, t: t}
+	rest := late.watchFrom(other.Session, highest(seen)+1)
+	b.must(c.Stop(t.Context()))
+	c.ends(3)
+	other.asks("Four")
+	rest.ends(4)
+	if got, want := script(append(seen, rest.events()...)), script(c.history()); got != want {
+		t.Errorf("one after the other they are\n%s\nnot\n%s", got, want)
+	}
+	if got, want := script(other.events()), script(c.history()); got != want {
+		t.Errorf("a reader from the start got\n%s\nnot\n%s", got, want)
+	}
+}
+
+// A message that fails because the log can't be read has not counted what is in it.
+func TestALogThatCouldNotBeRead(t *testing.T) {
+	b := newBakery(t, nil, yes, yes)
+	c := b.create()
+	c.asks("One")
+	c.other().asks("Two")
+	file := filepath.Join(c.dir, "log.jsonl")
+	b.must(os.Chmod(file, 0))
+	if err := c.Send(t.Context(), Prompt{Text: "Three"}); err == nil {
+		t.Fatal("the message was taken")
+	}
+	b.must(os.Chmod(file, 0o600))
+	if got := script(c.history()); strings.Count(got, "end done") != 2 {
+		t.Errorf("it has\n%s", got)
+	}
+}
+
+// A write of this program may still fail and be taken back. So nobody is shown a
+// record before it is passed on.
+func TestARecordThatIsNotPassedOnYet(t *testing.T) {
+	b := newBakery(t, nil, fake.Reply{fake.Command{Command: "sleep 60", Wait: 1}}, yes)
+	c := b.create()
+	c.asks("Bake") // the command runs on, so the chat is still in use
+	seen := c.history()
+	l, _, err := log.Open(c.dir)
+	b.must(err)
+	_, err = l.Append(log.Options{Connection: "work", Model: "baker-2"})
+	b.must(errors.Join(err, l.Close()))
+	if got := c.history(); highest(got) != highest(seen) || c.Options().Model != "baker-1" {
+		t.Errorf("it has\n%s", script(got))
 	}
 }
 

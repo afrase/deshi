@@ -127,11 +127,23 @@ func (s *Session) launch(call log.Call) {
 			Live: func(p shell.Piece) { s.live.pass(Output{Call: call.Call, Offset: p.Offset, Data: p.Data}) },
 		})
 		if err != nil {
-			s.report(t, func() { s.ran(nil, log.Result{Call: call.Call, How: log.HowNotRun, Text: shell.NotStarted(err)}) })
+			s.report(t, func() { s.notStarted(call, err) })
 			return
 		}
 		c := &command{Command: started, call: call, out: out}
-		s.report(t, func() { s.started(c) })
+		err = errNotBegun // unless started comes to its end
+		s.report(t, func() { err = s.started(c) })
+		if err != nil {
+			c.Drop()
+			s.report(t, func() {
+				if t.end != nil {
+					s.calledOff()
+					return
+				}
+				s.notStarted(call, err)
+			})
+			return
+		}
 		wait := shell.DefaultWait
 		if call.Wait > 0 {
 			wait = time.Duration(call.Wait) * time.Second
@@ -194,18 +206,29 @@ func (s *Session) calledOff() {
 	s.next()
 }
 
-// started logs a command that has just begun.
-func (s *Session) started(c *command) {
+// started logs a command and lets it begin, in this order: whatever happens
+// between the two, no command runs that the log doesn't know. An error says
+// that it has not begun, as when the turn was halted meanwhile.
+func (s *Session) started(c *command) error {
 	t := s.turn
-	t.command = c
+	if t.end != nil {
+		return errNotBegun
+	}
 	err := s.add(log.Command{Call: c.call.Call, Command: c.call.Command, PID: c.PID, Start: c.Started, Out: c.out})
 	if err != nil {
 		s.halt(log.EndFailed, notWritten(err))
-		return
+		return err
 	}
-	if t.end != nil {
-		s.kill()
+	if err := c.Begin(); err != nil {
+		return err
 	}
+	t.command = c
+	return nil
+}
+
+// notStarted takes in that the command in front could not be run.
+func (s *Session) notStarted(call log.Call, err error) {
+	s.ran(nil, log.Result{Call: call.Call, How: log.HowNotRun, Text: shell.NotStarted(err)})
 }
 
 // ran takes in the result of the command in front. c is nil if it did not

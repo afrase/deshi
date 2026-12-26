@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"iter"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -146,13 +149,18 @@ func (r request) play(ctx context.Context, s *deshi.Session, std streams) error 
 			seen = max(seen, e.N)
 		}
 	}
-	if err := s.Send(ctx, deshi.Prompt{Text: r.prompt}); err != nil {
+	id := rand.Text()
+	if err := s.Send(ctx, deshi.Prompt{ID: id, Text: r.prompt}); err != nil {
 		return err
+	}
+	events := s.Events(ctx, seen+1)
+	if r.resume != "" { // nobody else knows of a new one
+		events = turnWith(events, id)
 	}
 	lines := json.NewEncoder(std.out)
 	lines.SetEscapeHTML(false)
 	last := ""
-	for e, err := range s.Events(ctx, seen+1) {
+	for e, err := range events {
 		if err != nil {
 			return err
 		}
@@ -181,6 +189,46 @@ func (r request) play(ctx context.Context, s *deshi.Session, std streams) error 
 		}
 	}
 	return errors.New("the chat was closed")
+}
+
+// turnWith leaves out what comes before the turn that began with the message id.
+// Another program may have had a turn of its own just now. Only what has changed in
+// the options stays, since that holds for this turn too.
+func turnWith(events iter.Seq2[deshi.Event, error], id string) iter.Seq2[deshi.Event, error] {
+	return func(yield func(deshi.Event, error) bool) {
+		var before []deshi.Event
+		found := false
+		for e, err := range events {
+			if found || err != nil {
+				if !yield(e, err) {
+					return
+				}
+				continue
+			}
+			switch b := e.Body.(type) {
+			case deshi.TurnStarted:
+				before = slices.DeleteFunc(before, func(e deshi.Event) bool {
+					_, stays := e.Body.(deshi.OptionsChanged)
+					return !stays
+				})
+			case deshi.TurnEnded:
+				before = nil
+				continue
+			case deshi.Input:
+				found = b.ID == id
+			default:
+			}
+			before = append(before, e)
+			if !found {
+				continue
+			}
+			for _, e := range before {
+				if !yield(e, nil) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // tellChanged says what the server didn't take.

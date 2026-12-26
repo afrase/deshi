@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -39,8 +38,11 @@ type Piece struct {
 	Data   []byte
 }
 
-// Start runs the command in a session of its own. An error reads as the end
-// of "could not start: " and holds nothing internal.
+// Start makes the process of the command, in a session of its own. The command
+// itself runs only after Begin, so that the caller can write down first which
+// process it is: if this program dies before, it never runs. Either Begin or
+// Drop has to follow, and before Begin nothing else may be called. An error
+// reads as the end of "could not start: " and holds nothing internal.
 func Start(spec Spec) (*Command, error) {
 	if strings.ContainsRune(spec.Command, 0) {
 		return nil, errors.New("the command has a NUL byte in it")
@@ -57,31 +59,38 @@ func Start(spec Spec) (*Command, error) {
 	if err != nil {
 		return nil, fmt.Errorf("its output file could not be made: %s", plain(err))
 	}
+	wait, gate, err := os.Pipe()
+	if err != nil {
+		_ = in.Close()
+		out.discard()
+		return nil, fmt.Errorf("no pipe could be made: %s", plain(err))
+	}
 
-	cmd := exec.Command(bash, "-c", spec.Command) //nolint:gosec,noctx // running the model's command is the point, and it outlives the call
+	env := environment(spec.Env, spec.Dir)
+	cmd := exec.Command(bash, gated(bash, spec.Command, env)...) //nolint:gosec,noctx // running the model's command is the point, and it outlives the call
 	cmd.Dir = spec.Dir
-	cmd.Env = environment(spec.Env, spec.Dir)
+	cmd.Env = env
+	cmd.Stdin = wait
 	cmd.Stdout = in
-	cmd.Stderr = in
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	began := time.Now()
 
 	err = cmd.Start()
 	_ = in.Close()
-	if err == nil {
-		self, ok := readProcess(cmd.Process.Pid)
-		if ok {
-			return watch(spec, cmd, out, self, began), nil
-		}
-		_ = unix.Kill(-cmd.Process.Pid, unix.SIGKILL)
-		_ = cmd.Wait()
-		err = errors.New("the system's process table can't be read")
-	} else {
-		err = whyNot(err, spec)
+	_ = wait.Close()
+	if err != nil {
+		_ = gate.Close()
+		out.discard()
+		return nil, whyNot(err, spec)
 	}
-	out.discard()
+	c := newCommand(spec, cmd, out, gate)
+	self, ok := readProcess(c.PID)
+	if !ok {
+		c.Drop()
+		return nil, errors.New("the system's process table can't be read")
+	}
+	c.Started, c.seen = self.start, self
 
-	return nil, err
+	return c, nil
 }
 
 func checkDir(dir string) error {

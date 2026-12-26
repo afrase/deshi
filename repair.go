@@ -167,6 +167,7 @@ func (s *Session) results(b *books, stuck [][]int) []log.Body {
 	var results []log.Body
 	for _, c := range b.open {
 		r := log.Result{Call: c.Call, How: log.HowNotRun}
+		i := slices.IndexFunc(b.started, func(started log.Command) bool { return started.Call == c.Call })
 		switch {
 		case b.reply.Stop == log.StopLength || b.reply.Stop == log.StopWindow:
 			r.Text = shell.NotRunCut
@@ -180,11 +181,10 @@ func (s *Session) results(b *books, stuck [][]int) []log.Body {
 			r.Text = notRunAsked
 		case b.crashed || c.Call != b.firstRun():
 			r.Text = notRun(log.EndInterrupted)
-		case c.Tool != "" && c.Call != b.asked: // the record comes before the server is asked
+		case i < 0 && c.Call != b.asked: // the record comes before a command begins or a server is asked
 			r.Text = notRun(log.EndInterrupted)
 		default:
 			r.How, r.Text = log.HowUnknown, shell.CutOff
-			i := slices.IndexFunc(b.started, func(started log.Command) bool { return started.Call == c.Call })
 			if i < 0 {
 				break
 			}

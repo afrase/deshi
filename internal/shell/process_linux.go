@@ -53,7 +53,7 @@ func readProcesses() ([]process, error) {
 }
 
 func readStat(pid int, boot time.Time) (process, bool) {
-	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat") //nolint:gosec // the path is made of a number
 	if err != nil {
 		return process{}, false
 	}

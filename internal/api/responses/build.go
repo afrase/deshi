@@ -270,6 +270,14 @@ type part struct{ Type, Text, Refusal string }
 // be done.
 func (i *item) carries() bool { return i.Encrypted != "" || len(i.Content) > 0 }
 
+// arguments gives those of a call; "" if none came.
+func (i *item) arguments() string {
+	if i.Arguments == nil {
+		return ""
+	}
+	return *i.Arguments
+}
+
 // texts gives what an item says to people.
 func (i *item) texts() (said, thought []string) {
 	all := i.Content
