@@ -16,32 +16,49 @@ func (e noAnswerError) Error() string { return "no answer after " + span(time.Du
 
 // watch gives a context for a call that somebody may give up on: it ends with
 // a noAnswerError when nothing was heard for so long, or when the call takes too
-// long at all. alive says that something was heard.
+// long at all. alive reports progress. Call stop when the call returns.
 //
 // That is for the servers that the harness reaches for the user: nobody can say
 // whether one of those still works on a call. The host's own have no limit, since
 // a tool of theirs may wait for a person.
-func (c clock) watch(ctx context.Context, silence time.Duration) (within context.Context, alive func()) {
+func (c clock) watch(ctx context.Context, silence time.Duration) (within context.Context, alive, stop func()) {
 	within, giveUp := context.WithCancelCause(ctx)
 	var mu sync.Mutex
 	last, heard := time.Now(), false
-	var check func()
 	// One wait at a time, however often there is a sign.
-	check = func() {
+	var quiet timer
+	mu.Lock()
+	quiet = c.after(silence, func() {
 		mu.Lock()
 		defer mu.Unlock()
+		if within.Err() != nil {
+			return
+		}
 		if !heard {
 			giveUp(noAnswerError(silence))
 			return
 		}
 		heard = false
-		c.after(silence-time.Since(last), check)
+		quiet.Reset(silence - time.Since(last))
+	})
+	mu.Unlock()
+	limit := c.after(maxCall, func() { giveUp(noAnswerError(maxCall)) })
+	clearTimers := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		quiet.Stop()
+		limit.Stop()
 	}
-	c.after(silence, check)
-	c.after(maxCall, func() { giveUp(noAnswerError(maxCall)) })
-	return within, func() {
+	unregister := context.AfterFunc(within, clearTimers)
+	stop = func() {
+		unregister()
+		giveUp(nil)
+		clearTimers()
+	}
+	alive = func() {
 		mu.Lock()
 		defer mu.Unlock()
 		last, heard = time.Now(), true
 	}
+	return within, alive, stop
 }

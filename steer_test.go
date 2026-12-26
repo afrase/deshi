@@ -153,14 +153,12 @@ func TestAMessageThatWasTakenBackHurriesNothing(t *testing.T) {
 		}, answer
 	}
 	takeBack, _ := steer("Use rye.")
+	first := b.time.take(0) // already firing when the message is taken back
 	takeBack()
 	takeBack, _ = steer("Use oat.")
 	_, taken := steer("Use corn.")
 	handed := false
 	c.do(func() { c.turn.handOver = func() { handed = true } })
-	b.time.mu.Lock()
-	first := b.time.due[0]
-	b.time.mu.Unlock()
 	first()
 	if handed {
 		t.Error("the first message still hurried the command")

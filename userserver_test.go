@@ -303,7 +303,7 @@ func TestTheTimeoutOfAServer(t *testing.T) {
 		if waits := b.time.asked(); !slices.Equal(waits, []time.Duration{maxIdle, want, time.Hour}) {
 			t.Fatalf("it waits %s", waits)
 		}
-		b.time.over(1)
+		b.time.over(0)
 		c.ends(1)
 		if got := c.result("c1"); got != fmt.Sprintf("[no answer after %d min. It may or may not have been done]", int(want.Minutes())) {
 			t.Errorf("got %q", got)
@@ -320,14 +320,8 @@ func TestAnIdleServer(t *testing.T) {
 	c := b.create()
 	c.asks("Bake")
 	child := numberIn(t, c.result("c1"))
-	idle := 0
-	for i, wait := range b.time.asked() {
-		if wait == maxIdle {
-			idle = i
-		}
-	}
-	for range idle {
-		b.time.over(0) // those before the last use, and the limits of the call
+	if got := len(b.time.pending()); got != 1 {
+		t.Fatalf("%d timers pending, want just the idle timer", got)
 	}
 	if err := syscall.Kill(child, 0); err != nil {
 		t.Fatalf("it was ended too early: %v", err)
@@ -615,5 +609,38 @@ func TestAServerThatIsGivenUp(t *testing.T) {
 	}
 	if lines := journal.Lines(); lines != nil {
 		t.Errorf("it was asked %q", lines)
+	}
+}
+
+func TestAnIdleTimerAlreadyFiring(t *testing.T) {
+	b := larder(t, nil, fake.Reply{echoes("shop", "one")}, yes, fake.Reply{echoes("shop", "two")}, yes)
+	entry, journal := program(t, "shop", mcptest.Script{})
+	b.must(b.SaveMCPServer(entry))
+	c := b.create()
+	c.asks("Bake")
+	u, ok := c.serving()[0].ToolServer.(*userServer)
+	if !ok {
+		t.Fatal("no user server")
+	}
+	first := b.time.pending()[0]
+	done := u.use()
+	if len(b.time.pending()) != 0 {
+		t.Fatal("the timer is still running during use")
+	}
+	done()
+	if timers := b.time.pending(); len(timers) != 1 || timers[0] != first {
+		t.Fatal("the idle timer was not reset")
+	}
+	late := b.time.take(0)
+	done = u.use()
+	done()
+	late() // a new idle period has already begun
+	c.asks("Again")
+	if journal.Count("start") != 1 || journal.Count("echo two") != 1 {
+		t.Errorf("the server was asked %q", journal.Lines())
+	}
+	b.must(c.Close(t.Context()))
+	if n := len(b.time.pending()); n != 0 {
+		t.Errorf("close left %d timers", n)
 	}
 }

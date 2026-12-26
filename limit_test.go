@@ -3,6 +3,7 @@ package deshi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,8 @@ type farOven struct {
 }
 
 func (f farOven) Call(ctx context.Context, _ string, _ json.RawMessage) (ToolResult, error) {
-	ctx, alive := f.clock.watch(ctx, 5*time.Minute)
+	ctx, alive, stop := f.clock.watch(ctx, 5*time.Minute)
+	defer stop()
 	f.alive <- alive
 	<-ctx.Done()
 	return ToolResult{Text: "Too late."}, context.Cause(ctx)
@@ -71,5 +73,27 @@ func TestACallIsGivenUp(t *testing.T) {
 				t.Errorf("it waited %d times", n)
 			}
 		})
+	}
+}
+
+func TestCallTimersStop(t *testing.T) {
+	for _, cancelFirst := range []bool{false, true} {
+		w := &stopwatch{stands: true}
+		ctx, cancel := context.WithCancelCause(t.Context())
+		within, alive, stop := w.clock().watch(ctx, time.Minute)
+		alive()
+		late := w.take(0)
+		want := context.Canceled
+		if cancelFirst {
+			want = noAnswerError(time.Second)
+			cancel(want)
+		}
+		stop()
+		cancel(nil)
+		alive()
+		late() // must not start another silence timer
+		if !errors.Is(context.Cause(within), want) || len(w.pending()) != 0 {
+			t.Errorf("cause %v, want %v, %d timers left", context.Cause(within), want, len(w.pending()))
+		}
 	}
 }

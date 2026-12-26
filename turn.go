@@ -22,6 +22,7 @@ type turn struct {
 	number int
 	conn   Connection
 	over   chan struct{} // closed at its end
+	retry  timer         // until the next try, if any
 	cancel func()        // ends a request that is under way
 	attempt
 
@@ -420,7 +421,7 @@ func (s *Session) lost(reply log.Reply, err error) {
 	case easier != nil:
 		easier()
 	default:
-		s.h.clock.after(wait, func() { s.report(t, s.send) })
+		t.retry = s.h.clock.after(wait, func() { s.report(t, s.send) })
 	}
 }
 
@@ -518,7 +519,11 @@ func (s *Session) drop() {
 		return
 	}
 	s.turn = nil
+	if t.retry != nil {
+		t.retry.Stop()
+	}
 	for _, m := range t.steers {
+		m.stopWait()
 		m.taken <- false
 	}
 	close(t.over)

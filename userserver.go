@@ -40,10 +40,10 @@ type userServer struct {
 	conn   *client.Client // nil if there is none
 	ending *client.Client // the one before, which may not have ended yet
 	busy   int            // who uses it now
-	uses   int            // how often it was used
-	called bool           // the model has called it before the call that is under way
-	begun  bool           // a call was made over conn
-	forgot bool           // the model has to hear that what it held before conn is gone
+	idle   *idleTimer
+	called bool // the model has called it before the call that is under way
+	begun  bool // a call was made over conn
+	forgot bool // the model has to hear that what it held before conn is gone
 }
 
 func newUserServer(s *Session, entry servers.Server, mark string) *userServer {
@@ -84,8 +84,7 @@ func (u *userServer) Call(ctx context.Context, tool string, arguments json.RawMe
 		if err = conn.Ready(ctx); err == nil {
 			u.begin()
 			// The limits are for the server, not for what comes before it.
-			within, alive := u.s.h.clock.watch(ctx, u.silence())
-			result, err = conn.Call(within, tool, arguments, alive)
+			result, err = u.call(ctx, conn, tool, arguments)
 		}
 		if err == nil {
 			break
@@ -125,6 +124,12 @@ func (u *userServer) Call(ctx context.Context, tool string, arguments json.RawMe
 		}
 	}
 	return r, nil
+}
+
+func (u *userServer) call(ctx context.Context, conn *client.Client, tool string, arguments json.RawMessage) (client.Result, error) {
+	within, alive, stop := u.s.h.clock.watch(ctx, u.silence())
+	defer stop()
+	return conn.Call(within, tool, arguments, alive)
 }
 
 func (u *userServer) silence() time.Duration {
@@ -189,30 +194,43 @@ func (u *userServer) reach(ctx context.Context, tool string) (offer, error) {
 	return u.offers(), nil
 }
 
+// An expired timer may still be waiting for the lock. Only its own
+// callback may end the connection, even if it is idle again by then.
+type idleTimer struct{ timer }
+
 // use is to be called when the server is used, and what it gives when that is
 // over. If nobody uses it again for a while it is ended.
 func (u *userServer) use() (over func()) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if u.busy == 0 && u.idle != nil && !u.idle.Stop() {
+		u.idle = nil // the callback is already on its way
+	}
 	u.busy++
 	return func() {
 		u.mu.Lock()
 		defer u.mu.Unlock()
 		u.busy--
-		u.uses++
-		uses := u.uses
-		if u.conn != nil {
-			u.s.h.clock.after(maxIdle, func() { u.s.protect(func() { u.rest(uses) }) })
+		if u.busy > 0 || u.conn == nil || u.ctx.Err() != nil {
+			return
 		}
+		if u.idle != nil {
+			u.idle.Reset(maxIdle)
+			return
+		}
+		idle := &idleTimer{}
+		idle.timer = u.s.h.clock.after(maxIdle, func() { u.s.protect(func() { u.rest(idle) }) })
+		u.idle = idle
 	}
 }
 
 // rest ends the connection if the server wasn't used since.
-func (u *userServer) rest(uses int) {
+func (u *userServer) rest(wait *idleTimer) {
 	u.mu.Lock()
 	conn := u.conn
-	idle := conn != nil && u.busy == 0 && u.uses == uses
+	idle := conn != nil && u.busy == 0 && u.idle == wait
 	if idle {
+		u.idle = nil
 		u.conn, u.ending = nil, conn
 	}
 	u.mu.Unlock()
@@ -337,6 +355,10 @@ func (u *userServer) close() {
 	u.leave()
 	u.gate <- struct{}{} // for good; a start that is under way ends first
 	u.mu.Lock()
+	if u.idle != nil {
+		u.idle.Stop()
+		u.idle = nil
+	}
 	open := []*client.Client{u.conn, u.ending}
 	u.mu.Unlock()
 	for _, conn := range open {

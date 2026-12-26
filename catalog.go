@@ -80,9 +80,10 @@ func (h *Harness) startFetch() (done, late <-chan struct{}) {
 	ctx, cancel := context.WithTimeout(context.Background(), catalogTime)
 	over, long := make(chan struct{}), make(chan struct{})
 	f.done, f.late, f.cancel = over, long, cancel
-	h.clock.after(catalogWait, func() { close(long) })
+	timer := h.clock.after(catalogWait, func() { close(long) })
 	go func() {
 		defer close(over)
+		defer timer.Stop()
 		err := errors.New("it broke")
 		defer func() { f.over(err) }()
 		h.protect("", func() {

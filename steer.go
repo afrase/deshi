@@ -15,6 +15,7 @@ const steerWait = 10 * time.Second
 // steer is a message that waits for the next step of the turn.
 type steer struct {
 	in    log.Input
+	wait  timer     // until the command goes to the background
 	taken chan bool // gets one answer
 }
 
@@ -40,7 +41,7 @@ func (s *Session) Steer(ctx context.Context, p Prompt) (taken bool, err error) {
 			return err
 		}
 		in.Steered = true
-		m = &steer{in, make(chan bool, 1)}
+		m = &steer{in: in, taken: make(chan bool, 1)}
 		s.turn.steers = append(s.turn.steers, m)
 		if s.turn.busy {
 			s.hurry(m)
@@ -58,6 +59,7 @@ func (s *Session) Steer(ctx context.Context, p Prompt) (taken bool, err error) {
 	case <-ctx.Done():
 	}
 	s.do(func() {
+		m.stopWait()
 		if t := s.turn; t != nil {
 			t.steers = slices.DeleteFunc(t.steers, func(other *steer) bool { return other == m })
 		}
@@ -100,14 +102,23 @@ func (s *Session) take() bool {
 			return false
 		}
 		t.steers = t.steers[1:]
+		m.stopWait()
 		m.taken <- true
 	}
 	return n.told == nil || put(log.Input{Steered: true})
 }
 
+func (m *steer) stopWait() {
+	if m.wait != nil {
+		m.wait.Stop()
+		m.wait = nil
+	}
+}
+
 // hurry gives the command in front a last few seconds, unless m is taken
 // back meanwhile. A question to the user has none: the message is their answer.
 func (s *Session) hurry(m *steer) {
+	m.stopWait()
 	t := s.turn
 	if t.asks {
 		t.handOver()
@@ -117,7 +128,7 @@ func (s *Session) hurry(m *steer) {
 		return
 	}
 	call := t.calls[0].Call
-	s.h.clock.after(steerWait, func() {
+	m.wait = s.h.clock.after(steerWait, func() {
 		s.report(t, func() {
 			if slices.Contains(t.steers, m) && len(t.calls) > 0 && t.calls[0].Call == call {
 				t.handOver()
