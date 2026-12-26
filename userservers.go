@@ -1,6 +1,7 @@
 package deshi
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"sync"
@@ -19,6 +20,7 @@ type userServers struct {
 	mu           sync.Mutex
 	last         int64            // the look that the rest is from
 	own, project []servers.Server // as the files could last be read
+	unsure       error            // why nobody knows which of project the user has turned off; nil: it is known
 	all          []*userServer
 	gone         map[string]<-chan struct{} // by name: closed when the last one that left is gone
 	closed       bool
@@ -40,8 +42,9 @@ func (us *userServers) look() {
 	}
 	us.last = n
 	// A file that can't be read is most likely being changed, so all stays.
-	if own, err := h.servers.List(); err != nil {
-		h.config.Log.Warn("the user's tool servers could not be read", "chat", us.s.id, "error", err)
+	own, ownErr := h.servers.List()
+	if ownErr != nil {
+		h.config.Log.Warn("the user's tool servers could not be read", "chat", us.s.id, "error", ownErr)
 	} else {
 		us.own = own
 	}
@@ -49,12 +52,30 @@ func (us *userServers) look() {
 		us.project = nil
 	} else if project, err := h.servers.Project(folder, h.user); err != nil {
 		h.config.Log.Warn("a project's tool servers could not be read", "chat", us.s.id, "error", err)
+		// If there are some beside the error, it is the user's file that is broken. Its
+		// project's servers stay too, but none is called: see barred.
+		if project == nil {
+			err = cmp.Or(ownErr, us.unsure)
+		}
+		us.unsure = err
 	} else {
-		us.project = project
+		us.project, us.unsure = project, nil
 	}
 	us.have(slices.DeleteFunc(servers.Together(us.own, us.project), func(entry servers.Server) bool {
 		return entry.Off || entry.Err != nil || us.s.hosts(entry.Name)
 	}))
+}
+
+// barred says why a server of the project can't be called now: the user may have
+// turned it off. It isn't ended for that, or an editor that saves the file in two
+// steps would cost it all that it holds.
+func (us *userServers) barred(u *userServer) error {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+	if us.unsure == nil || u.s.h.projectFolder(u.entry) == "" {
+		return nil
+	}
+	return &serverError{u.entry.Name, " can't be called until it is known again if the user has turned it off: " + us.unsure.Error(), us.unsure}
 }
 
 // have makes these the servers of the chat. The caller holds the lock.

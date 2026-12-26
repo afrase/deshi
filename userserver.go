@@ -169,6 +169,9 @@ func (u *userServer) lost() string {
 // reach gives the tools as the server has them now. One that isn't known may be
 // new, so the server is asked once more for it. "" is for none in particular.
 func (u *userServer) reach(ctx context.Context, tool string) (offer, error) {
+	if err := u.s.user.barred(u); err != nil {
+		return u.offers(), err
+	}
 	over := u.use()
 	defer over()
 	conn, err := u.connect(ctx)
