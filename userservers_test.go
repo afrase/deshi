@@ -415,7 +415,7 @@ func TestAServerThatTellsItsKey(t *testing.T) {
 	b.must(err)
 	logged, err := os.ReadFile(filepath.Join(c.dir, "log.jsonl"))
 	b.must(err)
-	for what, data := range map[string][]byte{"the host's log": []byte(b.diary.String()), "the kept list": kept, "the log": logged, "a request": b.last().Body} {
+	for what, data := range map[string][]byte{"the host's log": b.diary.Bytes(), "the kept list": kept, "the log": logged, "a request": b.last().Body} {
 		if strings.Contains(string(data), token) {
 			t.Errorf("%s has the key: %s", what, data)
 		}
