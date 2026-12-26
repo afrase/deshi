@@ -106,6 +106,10 @@ const halfDoneAge = 24 * time.Hour
 // New makes a harness. Of the home folder it touches only what a crash left
 // there long ago.
 func New(c Config) (*Harness, error) {
+	return newHarness(c, keys.ForHome(c.Home))
+}
+
+func newHarness(c Config, kept *keys.Store) (*Harness, error) {
 	if !filepath.IsAbs(c.Home) {
 		return nil, fmt.Errorf("the home folder %q is not an absolute path", c.Home)
 	}
@@ -123,7 +127,6 @@ func New(c Config) (*Harness, error) {
 		return nil, err
 	}
 	user, _ := os.UserHomeDir()
-	kept := keys.New()
 	h := &Harness{
 		user: user, config: c, catalog: public, keys: kept, connections: connect.New(c.Home, kept),
 		servers: servers.New(c.Home, c.ServerNames...), clock: realClock, over: make(chan struct{}),

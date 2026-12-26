@@ -320,7 +320,7 @@ func TestAForkOfABusyChat(t *testing.T) {
 	c := b.create()
 	c.say("Bake")
 	c.ends(1)
-	other, err := New(b.config)
+	other, err := newHarness(b.config, b.memory.Store())
 	b.must(err)
 	s, err := other.Open(t.Context(), c.id)
 	b.must(err)

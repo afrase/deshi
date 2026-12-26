@@ -25,11 +25,6 @@ import (
 	"github.com/afrase/deshi/internal/mcp/mcptest"
 )
 
-func TestMain(m *testing.M) {
-	keys.InMemory()
-	m.Run()
-}
-
 // bakery is a server that wants a sign-in, and a folder for what is kept.
 type bakery struct {
 	t       *testing.T
@@ -38,6 +33,7 @@ type bakery struct {
 	url     string // of the server
 	folder  string
 	diary   *bytes.Buffer
+	memory  keys.Memory
 	running sync.WaitGroup // what the accounts do in the background
 }
 
@@ -94,7 +90,7 @@ func (b *bakery) program(change func(*Server)) *Account {
 	transport := &http.Transport{}
 	b.t.Cleanup(transport.CloseIdleConnections)
 	return NewAccount(Host{
-		Keys: keys.New(), Folder: b.folder, HTTP: &http.Client{Transport: transport},
+		Keys: b.memory.Store(), Folder: b.folder, HTTP: &http.Client{Transport: transport},
 		Log: slog.New(slog.NewTextHandler(b.diary, nil)),
 		Run: func(f func()) bool { b.running.Go(f); return true },
 	}, "mcp bakery "+b.t.Name()+b.folder, s)

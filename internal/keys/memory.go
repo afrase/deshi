@@ -7,41 +7,102 @@ import (
 	"sync"
 )
 
-// InMemory puts all keys in this program's memory from now on, in place of
-// the system's store. It is for the tests of the packages above: none may
-// touch the keys of whoever runs it.
-func InMemory() {
-	var kept sync.Map // the key by service and account
-	get = func(_ context.Context, service, account string) ([]byte, error) {
-		key, ok := kept.Load([2]string{service, account})
-		if !ok {
-			return nil, ErrNotFound
-		}
-		return bytes.Clone(key.([]byte)), nil //nolint:forcetypeassert // set puts in nothing else
-	}
-	set = func(_ context.Context, service, account string, key []byte) error {
-		kept.Store([2]string{service, account}, bytes.Clone(key))
-		return nil
-	}
-	remove = func(_ context.Context, service, account string) error {
-		kept.Delete([2]string{service, account})
-		return nil
-	}
+// Memory is a key store for tests. Programs that share it have separate caches.
+type Memory struct {
+	mu             sync.Mutex
+	kept           map[string][]byte
+	broken, locked bool
 }
 
-// Broken takes the store away until a test ends, after InMemory.
-func Broken(t interface{ Cleanup(f func()) }) {
-	oldGet, oldSet, oldRemove := get, set, remove
-	t.Cleanup(func() { get, set, remove = oldGet, oldSet, oldRemove })
-	gone := errors.New("there is no key store")
-	get = func(context.Context, string, string) ([]byte, error) { return nil, gone }
-	set = func(context.Context, string, string, []byte) error { return gone }
-	remove = func(context.Context, string, string) error { return gone }
+// Store gives one program access to m.
+func (m *Memory) Store() *Store { return newStore(m) }
+
+var errBroken = errors.New("there is no key store")
+
+// Get reads an account from memory.
+func (m *Memory) Get(_ context.Context, name string) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case m.broken:
+		return nil, errBroken
+	case m.locked:
+		return nil, ErrLocked
+	}
+	key, ok := m.kept[name]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return bytes.Clone(key), nil
 }
 
-// Locked lets nobody read until a test ends, after InMemory.
-func Locked(t interface{ Cleanup(f func()) }) {
-	old := get
-	t.Cleanup(func() { get = old })
-	get = func(context.Context, string, string) ([]byte, error) { return nil, ErrLocked }
+// Set keeps a copy of the key.
+func (m *Memory) Set(_ context.Context, name string, key []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.broken {
+		return errBroken
+	}
+	if m.kept == nil {
+		m.kept = make(map[string][]byte)
+	}
+	m.kept[name] = bytes.Clone(key)
+	return nil
+}
+
+// Delete forgets the key.
+func (m *Memory) Delete(_ context.Context, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.broken {
+		return errBroken
+	}
+	delete(m.kept, name)
+	return nil
+}
+
+// Broken takes this store away until the test ends.
+func (m *Memory) Broken(t interface{ Cleanup(func()) }) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	before := m.broken
+	m.broken = true
+	t.Cleanup(func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.broken = before
+	})
+}
+
+// Locked prevents reads until the test ends.
+func (m *Memory) Locked(t interface{ Cleanup(func()) }) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	before := m.locked
+	m.locked = true
+	t.Cleanup(func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.locked = before
+	})
+}
+
+// The command opens harnesses through the public API, which takes no key
+// store. Only its tests register a private home, for the life of that test.
+var testHomes sync.Map // absolute path to *Memory
+
+// UseForHome shares m among the command's invocations in a temporary home.
+func (m *Memory) UseForHome(home string) (release func()) {
+	if _, loaded := testHomes.LoadOrStore(home, m); loaded {
+		panic("the test home already has a key store")
+	}
+	return func() { testHomes.Delete(home) }
+}
+
+// ForHome opens the system store unless a test owns this exact folder.
+func ForHome(home string) *Store {
+	if m, ok := testHomes.Load(home); ok {
+		return m.(*Memory).Store() //nolint:forcetypeassert // only UseForHome registers a store
+	}
+	return New()
 }

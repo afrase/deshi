@@ -26,7 +26,7 @@ func (s *Store) Fresh(ctx context.Context, account string) ([]byte, error) {
 
 func (s *Store) fresh(ctx context.Context, account string) (key []byte, unkept bool, err error) {
 	err = s.call(ctx, func(ctx context.Context) error {
-		read, err := get(ctx, s.service, account)
+		read, err := s.backend.Get(ctx, account)
 		answered := err == nil || errors.Is(err, ErrNotFound) // else read is nil, and says nothing
 		if was, ours := s.unkept[account]; ours && (!answered || bytes.Equal(read, was)) {
 			key, unkept = s.knows(account), true
@@ -53,11 +53,11 @@ func (s *Store) Keep(ctx context.Context, account string, key []byte) error {
 		before := s.knows(account)
 		s.drop(account)
 		s.know(account, key)
-		err := set(ctx, s.service, account, key)
+		err := s.backend.Set(ctx, account, key)
 		if err == nil {
 			return nil
 		}
-		has, readErr := get(ctx, s.service, account)
+		has, readErr := s.backend.Get(ctx, account)
 		if readErr != nil && !errors.Is(readErr, ErrNotFound) {
 			has = before
 		}

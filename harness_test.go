@@ -26,7 +26,6 @@ const secret = "sk-" + "rye-0123456789abcdef"
 
 func TestMain(m *testing.M) {
 	mcptest.Main()
-	keys.InMemory()
 	m.Run()
 }
 
@@ -39,6 +38,7 @@ type bakery struct {
 	folder string // of the chats
 	diary  *bytes.Buffer
 	time   *stopwatch
+	memory *keys.Memory
 }
 
 // stopwatch is a clock on which every wait is over at once, or when the test
@@ -145,7 +145,12 @@ func (w *stopwatch) asked() []time.Duration {
 // newBakery starts a server with a script. change may change the config.
 func newBakery(t *testing.T, change func(*Config), script ...fake.Step) *bakery {
 	t.Helper()
-	b := &bakery{t: t, server: fake.New(script...), folder: t.TempDir(), diary: &bytes.Buffer{}, time: &stopwatch{}}
+	return bakeryWithKeys(t, &keys.Memory{}, change, script...)
+}
+
+func bakeryWithKeys(t *testing.T, memory *keys.Memory, change func(*Config), script ...fake.Step) *bakery {
+	t.Helper()
+	b := &bakery{t: t, memory: memory, server: fake.New(script...), folder: t.TempDir(), diary: &bytes.Buffer{}, time: &stopwatch{}}
 	b.server.SetModels(fake.Model{ID: "baker-1", Window: 200_000, Output: 8000, Adaptive: true, Efforts: []string{"low", "high"}}, fake.Model{ID: "gardener-1"})
 	web := httptest.NewServer(b.server)
 	t.Cleanup(web.Close)
@@ -153,7 +158,7 @@ func newBakery(t *testing.T, change func(*Config), script ...fake.Step) *bakery 
 	if change != nil {
 		change(&c)
 	}
-	h, err := New(c)
+	h, err := newHarness(c, memory.Store())
 	if err != nil {
 		t.Fatal(err)
 	}

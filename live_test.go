@@ -78,7 +78,7 @@ func TestEventsEnd(t *testing.T) {
 func (c *chat) other() *chat {
 	t := c.b.t
 	t.Helper()
-	h, err := New(c.b.config)
+	h, err := newHarness(c.b.config, c.b.memory.Store())
 	c.b.must(err)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -89,7 +89,7 @@ func (c *chat) other() *chat {
 	})
 	s, err := h.Open(t.Context(), c.id)
 	c.b.must(err)
-	return (&bakery{Harness: h, t: t}).watch(s)
+	return (&bakery{Harness: h, t: t, memory: c.b.memory}).watch(s)
 }
 
 func highest(events []Event) int64 { return events[len(events)-1].N }

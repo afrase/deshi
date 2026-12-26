@@ -253,7 +253,7 @@ func TestSignOutWithoutTheServer(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 	b.clean(err.Error())
-	if _, err := keys.New().Get(t.Context(), a.name); a.SignedIn() || !errors.Is(err, keys.ErrNotFound) {
+	if _, err := b.memory.Get(t.Context(), a.name); a.SignedIn() || !errors.Is(err, keys.ErrNotFound) {
 		t.Errorf("it is still there: %v", err)
 	}
 }
@@ -261,8 +261,8 @@ func TestSignOutWithoutTheServer(t *testing.T) {
 // Without a key store it holds until the program ends, is renewed all the same,
 // and nobody else looks for it.
 func TestWithoutAKeyStore(t *testing.T) {
-	keys.Broken(t)
 	b := newBakery(t, mcptest.Rules{})
+	b.memory.Broken(t)
 	a := b.program(nil)
 	if err := a.SignIn(t.Context(), nil, opens); !errors.Is(err, keys.ErrNotKept) {
 		t.Fatalf("got %v", err)
@@ -307,7 +307,7 @@ func TestWithoutAMark(t *testing.T) {
 			t.Errorf("got %s", got)
 		}
 		must(t, a.SignOut(t.Context()))
-		if _, err := keys.New().Get(t.Context(), a.name); a.SignedIn() || !errors.Is(err, keys.ErrNotFound) {
+		if _, err := b.memory.Get(t.Context(), a.name); a.SignedIn() || !errors.Is(err, keys.ErrNotFound) {
 			t.Errorf("it is still there: %v", err)
 		}
 	})
@@ -315,7 +315,7 @@ func TestWithoutAMark(t *testing.T) {
 		b := newBakery(t, mcptest.Rules{})
 		a := b.program(nil)
 		t.Run("without a store", func(t *testing.T) {
-			keys.Broken(t)
+			b.memory.Broken(t)
 			if err := a.SignIn(t.Context(), nil, opens); !errors.Is(err, keys.ErrNotKept) {
 				t.Fatalf("got %v", err)
 			}
@@ -337,7 +337,7 @@ func TestSignOutOfALockedStore(t *testing.T) {
 	must(t, b.program(nil).SignIn(t.Context(), nil, opens))
 	a := b.program(nil)
 	t.Run("locked", func(t *testing.T) {
-		keys.Locked(t)
+		b.memory.Locked(t)
 		if err := a.SignOut(t.Context()); !errors.Is(err, keys.ErrLocked) || !a.SignedIn() {
 			t.Errorf("got %v", err)
 		}
@@ -347,7 +347,7 @@ func TestSignOutOfALockedStore(t *testing.T) {
 		t.Errorf("it was asked %q", b.journal.Lines())
 	}
 	must(t, b.program(nil).SignIn(t.Context(), nil, opens))
-	keys.Locked(t)
+	b.memory.Locked(t)
 	must(t, a.Forget(t.Context())) // the server is gone from the file, so nobody would ask again
 	if a.SignedIn() {
 		t.Error("it is still there")

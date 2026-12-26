@@ -147,7 +147,8 @@ func TestTwoHarnessesRenewAtOnce(t *testing.T) {
 	entry, gate, journal := guarded(t, "shop", mcptest.Rules{})
 	b.must(b.SaveMCPServer(entry))
 	b.must(b.SignIn(t.Context(), "", "shop", browser))
-	other := larder(t, func(c *Config) { c.Home = b.config.Home })
+	other := bakeryWithKeys(t, b.memory, func(c *Config) { c.Home = b.config.Home })
+	other.time.stop()
 	both := func(want MCPHow) {
 		t.Helper()
 		var all sync.WaitGroup
@@ -188,7 +189,7 @@ func TestTheAddressChanges(t *testing.T) {
 	b.must(b.SignIn(t.Context(), "", "shop", browser))
 	name, err := b.servers.Account(entry)
 	b.must(err)
-	if _, err := keys.New().Get(t.Context(), name); err != nil {
+	if _, err := b.memory.Get(t.Context(), name); err != nil {
 		t.Errorf("the key store has %v", err)
 	}
 	// The file may be changed by hand too, and a way back finds the sign-in.
@@ -211,7 +212,7 @@ func TestTheAddressChanges(t *testing.T) {
 			t.Error("the other server got a token")
 		}
 	}
-	if _, err := keys.New().Get(t.Context(), name); !errors.Is(err, keys.ErrNotFound) {
+	if _, err := b.memory.Get(t.Context(), name); !errors.Is(err, keys.ErrNotFound) {
 		t.Errorf("the key store still has it: %v", err)
 	}
 	b.must(b.SignIn(t.Context(), "", "shop", browser))
@@ -306,7 +307,7 @@ func TestSignOutWithAHeader(t *testing.T) {
 	entry.Headers = map[string]string{"X-Team": "bakers"}
 	b.must(b.SaveMCPServer(entry))
 	b.must(b.SignIn(t.Context(), "", "shop", browser))
-	other, err := New(b.config)
+	other, err := newHarness(b.config, b.memory.Store())
 	b.must(err)
 	defer func() { b.must(other.Close(context.Background())) }()
 	b.must(other.SignOut(t.Context(), "", "shop"))
@@ -442,7 +443,7 @@ func TestCloseEndsASignIn(t *testing.T) {
 
 func TestSignInWithoutAKeyStore(t *testing.T) {
 	b := larder(t, nil)
-	keys.Broken(t)
+	b.memory.Broken(t)
 	entry, _, _ := guarded(t, "shop", mcptest.Rules{})
 	b.must(b.SaveMCPServer(entry))
 	err := b.SignIn(t.Context(), "", "shop", browser)
