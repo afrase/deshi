@@ -80,9 +80,12 @@ func (c *Client) list(ctx context.Context) ([]Tool, *Error) {
 			return nil, wrong
 		}
 		for _, t := range page.Tools {
-			tool := Tool{Name: t.Name, Description: cmp.Or(t.Description, t.Title), Schema: schemaOf(t.InputSchema)}
+			tool := Tool{
+				Name: t.Name, Description: c.own.Replace(cmp.Or(t.Description, t.Title)), Schema: schemaOf(c.own.value(t.InputSchema)),
+			}
 			size += len(tool.Name) + len(tool.Description) + len(tool.Schema)
-			if t.Name != "" && !slices.ContainsFunc(tools, func(other Tool) bool { return other.Name == t.Name }) {
+			// One with a secret in its name can't be called by another.
+			if t.Name != "" && c.own.Replace(t.Name) == t.Name && !slices.ContainsFunc(tools, func(other Tool) bool { return other.Name == t.Name }) {
 				tools = append(tools, tool)
 			}
 		}

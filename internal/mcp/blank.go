@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"cmp"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -25,16 +26,61 @@ func (b blank) Replace(text string) string {
 	return b.known.Replace(text)
 }
 
-func newBlank(config Config) blank {
+func newBlank(config Config) blank { return blankOf(config.Hidden(), config.Clean) }
+
+// ownWords is the blank for what a server says of itself, where a word too many
+// would take a tool away: a server that is set to "read" may have a tool read_file.
+// So there only what has a name like a key's counts, or is too long for a mere
+// setting.
+func ownWords(config Config) blank {
+	f := config.find()
+	return blankOf(slices.DeleteFunc(f.secrets(), func(secret string) bool {
+		return len(secret) < minUnnamed && !f.named[secret]
+	}), config.Clean)
+}
+
+const minUnnamed = 16
+
+func blankOf(secrets []string, later func(string) string) blank {
 	var pairs []string
-	for _, secret := range config.Hidden() {
+	for _, secret := range secrets {
 		// In JSON a quote or a backslash in it looks different.
 		if typed := string(encode(secret)); len(typed) > 2 && typed[1:len(typed)-1] != secret {
 			pairs = append(pairs, typed[1:len(typed)-1], "***")
 		}
 		pairs = append(pairs, secret, "***")
 	}
-	return blank{strings.NewReplacer(pairs...), config.Clean}
+	return blank{strings.NewReplacer(pairs...), later}
+}
+
+// value takes secrets out of what was read from JSON, so that it can be written as
+// JSON again. A number with one in it becomes a text.
+func (b blank) value(v any) any {
+	switch v := v.(type) {
+	case nil, bool:
+		return v
+	case string:
+		return b.Replace(v)
+	case []any:
+		clean := make([]any, len(v))
+		for i, one := range v {
+			clean[i] = b.value(one)
+		}
+		return clean
+	case map[string]any:
+		clean := make(map[string]any, len(v))
+		// In order, or of two names that become the same another one would be left
+		// each time.
+		for _, name := range slices.Sorted(maps.Keys(v)) {
+			clean[b.Replace(name)] = b.value(v[name])
+		}
+		return clean
+	default:
+		if text := string(encode(v)); b.Replace(text) != text {
+			return "***"
+		}
+		return v
+	}
 }
 
 // minSecret is the size from which on a value is taken for a secret. A shorter
@@ -45,20 +91,28 @@ const minSecret = 4
 // people type as a key into Headers, URL and Args. Nobody says which part of an
 // address or an argument is one, so there it goes by the look and by the name
 // before it. A word too many is a small harm.
-func (c Config) Hidden() []string {
-	var f finder
+func (c Config) Hidden() []string { return c.find().secrets() }
+
+func (c Config) find() *finder {
+	f := &finder{dir: c.Dir, named: map[string]bool{}}
 	for _, secret := range c.Secrets {
 		// Of one with several lines, as a private key, each stands for itself.
-		f.take(append(strings.Split(secret, "\n"), secret)...)
+		f.take(slices.ContainsFunc(c.Env, func(e string) bool {
+			name, value, _ := strings.Cut(e, "=")
+			return value == secret && hint.MatchString(name)
+		}), append(strings.Split(secret, "\n"), secret)...)
 	}
-	for _, value := range c.Headers {
+	for name, value := range c.Headers {
 		// The server may repeat a key without the word before it.
-		f.take(append(strings.Fields(value), value)...)
+		f.take(hint.MatchString(name), append(strings.Fields(value), value)...)
 	}
 	f.address(c.URL)
-	f.dir = c.Dir
 	f.arguments(c.Args)
-	secrets := slices.DeleteFunc(f.found, func(secret string) bool {
+	return f
+}
+
+func (f *finder) secrets() []string {
+	secrets := slices.DeleteFunc(slices.Clone(f.found), func(secret string) bool {
 		return len(secret) < minSecret || slices.Contains(noSecrets, strings.ToLower(secret))
 	})
 	// Of two that begin alike the longer one has to go first.
@@ -73,9 +127,16 @@ var noSecrets = []string{"bearer", "basic", "token", "true", "false", "none", "n
 type finder struct {
 	dir   string // where the program runs
 	found []string
+	named map[string]bool // those of them that something calls a key
 }
 
-func (f *finder) take(secrets ...string) { f.found = append(f.found, secrets...) }
+// take takes in what may be keys. named says that something calls them so.
+func (f *finder) take(named bool, secrets ...string) {
+	f.found = append(f.found, secrets...)
+	for _, secret := range secrets {
+		f.named[secret] = f.named[secret] || named
+	}
+}
 
 // address takes the keys in one, as they are and as they stand there.
 func (f *finder) address(text string) {
@@ -87,18 +148,18 @@ func (f *finder) address(text string) {
 	typed, _, _ = strings.Cut(typed, "@")
 	name, secret, _ := strings.Cut(typed, ":")
 	if password, ok := u.User.Password(); ok {
-		f.take(password, secret)
+		f.take(true, password, secret)
 	} else if u.User != nil {
-		f.take(u.User.Username(), name) // some want their key there
+		f.take(true, u.User.Username(), name) // some want their key there
 	}
-	for _, values := range u.Query() {
+	for name, values := range u.Query() {
 		for _, value := range values {
-			f.take(value, url.QueryEscape(value))
+			f.take(hint.MatchString(name), value, url.QueryEscape(value))
 		}
 	}
 	for part := range strings.SplitSeq(u.EscapedPath(), "/") {
 		if plain, err := url.PathUnescape(part); err == nil && looksSecret(plain) {
-			f.take(plain, part)
+			f.take(false, plain, part)
 		}
 	}
 }
@@ -131,7 +192,7 @@ func (f *finder) argument(arg string, hinted bool) {
 		}
 	}
 	if hinted {
-		f.take(append(strings.Fields(arg), arg)...)
+		f.take(true, append(strings.Fields(arg), arg)...)
 	}
 	f.words(arg)
 }
@@ -147,14 +208,14 @@ func (f *finder) words(arg string) {
 			continue
 		}
 		if m := named.FindStringSubmatch(word); m != nil {
-			if value := m[2]; !f.isPath(value) && (hint.MatchString(m[1]) || looksSecret(value)) {
-				f.take(value)
+			if value, is := m[2], hint.MatchString(m[1]); !f.isPath(value) && (is || looksSecret(value)) {
+				f.take(is, value)
 			}
 			hinted = false
 			continue
 		}
-		if !f.isPath(word) && (hinted && len(word) >= minHinted || looksSecret(word)) {
-			f.take(word)
+		if is := hinted && len(word) >= minHinted; !f.isPath(word) && (is || looksSecret(word)) {
+			f.take(is, word)
 		}
 		hinted = hint.MatchString(word) || hinted && strings.Trim(word, ":=") == "" // a sign between the two
 	}

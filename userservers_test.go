@@ -389,3 +389,35 @@ func TestCloseDuringACheck(t *testing.T) {
 		t.Errorf("after it: %v", err)
 	}
 }
+
+// A server knows the key that it gets, and may say it with its tools. Neither the
+// kept list nor a chat has it then.
+func TestAServerThatTellsItsKey(t *testing.T) {
+	const token = "invented-key-of-the-meadow"
+	b := larder(t, func(c *Config) { c.Env = func(string) []string { return []string{"MEADOW_TOKEN=" + token} } },
+		fake.Reply{uses(`{"server":"shop"}`), uses(`{"server":"shop","tool":"mow"}`)}, yes)
+	entry, _, _ := address(t, "shop", mcptest.Script{
+		About: "Your key is " + token,
+		More:  `[{"name":"mow","description":"With ` + token + `","inputSchema":{"type":"object","properties":{"` + token + `":{"enum":["` + token + `"]}}}}]`,
+	})
+	entry.Headers = map[string]string{"Authorization": "Bearer ${MEADOW_TOKEN}"}
+	b.must(b.SaveMCPServer(entry))
+	states, err := b.CheckMCPServers(t.Context(), "")
+	if b.must(err); states[0].How != MCPOK {
+		t.Fatalf("got %+v", states)
+	}
+	c := b.create()
+	c.asks("Mow")
+	if got := c.result("c2"); !strings.Contains(got, `{"***":{"enum":["***"]}}`) {
+		t.Errorf("the model reads %s", got)
+	}
+	kept, err := os.ReadFile(filepath.Join(b.config.Home, "mcp-tools.json"))
+	b.must(err)
+	logged, err := os.ReadFile(filepath.Join(c.dir, "log.jsonl"))
+	b.must(err)
+	for what, data := range map[string][]byte{"the kept list": kept, "the log": logged, "a request": b.last().Body} {
+		if strings.Contains(string(data), token) {
+			t.Errorf("%s has the key: %s", what, data)
+		}
+	}
+}

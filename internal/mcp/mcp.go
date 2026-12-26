@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -52,7 +54,8 @@ type Config struct {
 	Wrap func(http.RoundTripper) http.RoundTripper
 
 	// Secrets are values that no error may show, as those of the variables that
-	// the user has set for the server. Hidden finds more by itself.
+	// the user has set for the server. Hidden finds more by itself. What the server
+	// says of itself has none of them either, unless one is only a setting.
 	Secrets []string
 	// Clean takes such values out of a text too, those that come up later, as a
 	// token that Wrap has got. nil if there are none. It may be called at any time.
@@ -84,6 +87,7 @@ type server interface {
 type Client struct {
 	config  Config
 	clean   blank
+	own     blank // for what the server says of itself
 	server  server
 	session *sdk.ClientSession
 	about   string
@@ -110,7 +114,7 @@ var errSlow = errors.New("too slow")
 // of what was started then.
 func Connect(ctx context.Context, config Config) (*Client, error) {
 	clean := newBlank(config)
-	c := &Client{config: config, clean: clean, begun: make(chan struct{}), ended: make(chan struct{}), alive: map[string]func(){}}
+	c := &Client{config: config, clean: clean, own: ownWords(config), begun: make(chan struct{}), ended: make(chan struct{}), alive: map[string]func(){}}
 	c.ctx, c.over = context.WithCancelCause(context.Background()) //nolint:contextcheck // it outlives the call
 	if err := c.reach(); err != nil {
 		c.over(err)
@@ -187,7 +191,7 @@ func (c *Client) begin(ctx context.Context) *Error {
 		}
 	}
 	if about := c.session.InitializeResult(); about != nil {
-		c.about = strings.TrimSpace(about.Instructions)
+		c.about = strings.TrimSpace(c.own.Replace(about.Instructions))
 	}
 	tools, err := c.list(ctx)
 	if err != nil {
@@ -197,10 +201,18 @@ func (c *Client) begin(ctx context.Context) *Error {
 	return nil
 }
 
+var scopes = regexp.MustCompile(`(?i)\bscope\s*=\s*"[^"]*"`)
+
 // told completes an error for the user: with the last words of a program, and
 // without secrets.
 func (c *Client) told(e *Error) *Error {
 	e.Text, e.Said = c.clean.Replace(e.Text), c.clean.Replace(e.Said)
+	// Of a challenge only the scopes are for people. An address in it has to stay.
+	challenge := slices.Clone(e.Challenge)
+	for i, text := range challenge {
+		challenge[i] = scopes.ReplaceAllStringFunc(text, c.own.Replace)
+	}
+	e.Challenge = challenge
 	if words := c.server.words(); words != "" {
 		e.Text += ". It last wrote: " + words
 	}
