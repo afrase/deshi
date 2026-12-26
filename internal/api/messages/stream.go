@@ -146,6 +146,8 @@ type block struct {
 	pieces strings.Builder // of its text, its thinking or its arguments
 	signed strings.Builder
 	closed bool
+	before *block // that had its place; nil if there was none
+	whole  []byte // as it goes back
 }
 
 // start has the fields of a block that is only beginning.
@@ -160,21 +162,16 @@ func (r *reader) start(e event) error {
 		return r.events.Broken("the server began a block of an unknown form")
 	}
 	b.raw = raw
-	if old := r.blocks[e.Index]; old != nil && !old.mayRepeat(b) {
-		return r.events.Broken("the server began a block anew that it had sent before")
+	// Not every server counts them, and then all have the same place. So one that
+	// begins where another has ended is the next one.
+	b.before = r.blocks[e.Index]
+	if b.before != nil && !b.before.closed {
+		return r.events.Broken("the server began a block in the place of one that had not ended")
 	}
 	r.blocks[e.Index] = b
 	r.order = append(r.order, b)
 	r.add(b, delta{Text: b.begin.Text, Thinking: b.begin.Thinking}) // some servers begin with the first piece
 	return nil
-}
-
-// mayRepeat says whether again can be the same call as b, sent once more. Its
-// arguments are still to come. Of a text nobody could tell, and its words have
-// been passed on.
-func (b *block) mayRepeat(again *block) bool {
-	return b.closed && b.begin.Type == "tool_use" && again.begin.Type == "tool_use" &&
-		b.begin.ID != "" && b.begin.ID == again.begin.ID
 }
 
 func (r *reader) add(b *block, d delta) {
@@ -266,6 +263,9 @@ func (r *reader) whole() (log.Reply, error) {
 			}
 			seen[call.ID] = *call
 		}
+		if b.repeats(raw) {
+			return r.part(), r.events.Broken("the server sent a block again")
+		}
 		raws = append(raws, raw)
 		if call != nil {
 			reply.Calls = append(reply.Calls, *call)
@@ -282,6 +282,14 @@ func (r *reader) whole() (log.Reply, error) {
 	var err error
 	reply.Raw, err = api.Encode(raws)
 	return reply, err
+}
+
+// repeats says whether raw, which is b as it goes back, is the same as the block
+// that had its place. Of a call without an id nobody can tell if it is meant twice,
+// and the words of a text have been passed on.
+func (b *block) repeats(raw api.Object) bool {
+	b.whole, _ = api.Encode(raw) // if it can't be written, the reply can't be either
+	return b.before != nil && bytes.Equal(b.before.whole, b.whole)
 }
 
 // finish gives a block as it has to go back, and the call if it is one.
