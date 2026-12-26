@@ -240,10 +240,10 @@ func (l *Log) Append(b Body) (Record, error) {
 }
 
 func (l *Log) write(line []byte, sync bool) error {
-	if err := markPending(l.f, l.lines.size); err != nil {
-		return err
+	marked := markPending(l.f, l.lines.size)
+	if marked {
+		defer unlock(l.f)
 	}
-	defer unlock(l.f)
 	tail, err := l.tail()
 	switch {
 	case err != nil:
@@ -261,11 +261,7 @@ func (l *Log) write(line []byte, sync bool) error {
 		return errChanged
 	}
 	l.failed = nil
-	_, err = l.f.WriteAt(line, l.lines.size)
-	if err == nil && sync {
-		err = l.f.Sync()
-	}
-	if err == nil {
+	if err = put(l.f, line, l.lines.size, sync, marked); err == nil {
 		return nil
 	}
 	if cut := l.f.Truncate(l.lines.size); cut != nil {
