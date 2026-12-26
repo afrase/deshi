@@ -129,6 +129,12 @@ func (c Connection) check() error {
 	if c.KeyEnv != "" && !variableForm.MatchString(c.KeyEnv) {
 		return errors.New("the key's variable has to be the name of an environment variable, not the key")
 	}
+	// A custom name must leave the assistant message intact, including
+	// fields passed back in the server's own JSON.
+	switch c.Reasoning {
+	case "role", "content", "name", "refusal", "tool_calls", "tool_call_id", "function_call", "audio", "annotations":
+		return errors.New("the reasoning field can't be a standard Chat Completions message field")
+	}
 	for api, extra := range c.Extra {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(extra, &fields); err != nil || fields == nil {

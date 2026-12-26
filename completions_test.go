@@ -1,6 +1,7 @@
 package deshi
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -234,5 +235,47 @@ func TestTheFieldForReasoning(t *testing.T) {
 		if got := looks(b.posts()); got != want {
 			t.Errorf("with %q the requests had %s", field, got)
 		}
+	}
+}
+
+func TestReasoningBesideAnAnswerAndACall(t *testing.T) {
+	for _, field := range []string{"", "none", "reasoning_content"} {
+		t.Run(field, func(t *testing.T) {
+			reply := fake.Reply{fake.Thinking("Checking."), fake.Text("Done."), fake.Command{Command: "echo rye"}}
+			b := newBakery(t, nil, reply, yes, yes)
+			b.over(APIChat)
+			b.edit(func(c *Connection) { c.Reasoning = field })
+			chat := b.create()
+			chat.asks("First")
+			chat.asks("Second")
+			// The first follow-up carries the result. The next turn keeps the same reply.
+			posts := b.posts()
+			if len(posts) != 3 {
+				t.Fatalf("got %d requests, want 3", len(posts))
+			}
+			for _, post := range posts[1:] {
+				var request struct{ Messages []map[string]json.RawMessage }
+				b.must(json.Unmarshal(post.Body, &request))
+				m := request.Messages[2]
+				if string(m["role"]) != `"assistant"` || string(m["content"]) != `"Done."` {
+					t.Fatalf("the earlier reply is %s", m)
+				}
+				var calls []struct {
+					ID       string
+					Function struct{ Name, Arguments string }
+				}
+				b.must(json.Unmarshal(m["tool_calls"], &calls))
+				if len(calls) != 1 || calls[0].ID != "call_01" || calls[0].Function.Name != "bash" || !strings.Contains(calls[0].Function.Arguments, "echo rye") {
+					t.Errorf("got calls %s", m["tool_calls"])
+				}
+				want := `"Checking."`
+				if field == "none" {
+					want = ""
+				}
+				if string(m["reasoning_content"]) != want || (m["reasoning_details"] != nil) != (field == "") {
+					t.Errorf("with %q the reply is %s", field, m)
+				}
+			}
+		})
 	}
 }

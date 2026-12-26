@@ -148,3 +148,31 @@ func TestBuildFails(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomReasoningField(t *testing.T) {
+	raw := view.Reply{Raw: json.RawMessage(`{"role":"assistant","content":"Done.","reasoning_content":"Checking.","tool_calls":[{"id":"a"}]}`)}
+	empty := view.Reply{Raw: json.RawMessage(`{"role":"assistant","content":"Done."}`)}
+	converted := view.Reply{Text: "Done.", Calls: []view.Call{{ID: "c1", Tool: "bash", Input: json.RawMessage("{}")}}}
+	for _, tc := range []struct {
+		reply view.Reply
+		want  string
+	}{
+		{raw, `{"role":"assistant","content":"Done.","tool_calls":[{"id":"a"}],"thoughts":"Checking."}`},
+		{empty, `{"role":"assistant","content":"Done.","thoughts":""}`},
+		{converted, `{"role":"assistant","content":"Done.","tool_calls":[{"id":"c00000001","type":"function","function":{"name":"bash","arguments":"{}"}}],"thoughts":""}`},
+	} {
+		r := bareRequest()
+		r.Chat.Messages = append(r.Chat.Messages, view.Message{Reply: &tc.reply})
+		body, err := New(api.Connection{Reasoning: "thoughts"}).Build(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var request struct{ Messages []json.RawMessage }
+		if err := json.Unmarshal(body, &request); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(request.Messages[2]); got != tc.want {
+			t.Errorf("got  %s\nwant %s", got, tc.want)
+		}
+	}
+}
