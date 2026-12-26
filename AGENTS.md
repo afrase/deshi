@@ -4,7 +4,7 @@ A coding agent as a Go library (`deshi`) and a command (`cmd/deshi`), for macOS 
 
 ## Rules of the code
 
-- **The log is the only truth.** A record is written before anything acts on it, and what the model is sent is built from the log alone. A request must have the same bytes when it is built again.
+- **The log is the only truth.** A record is written before anything acts on it, and what the model is sent is built from the log alone. A request has the same bytes when it is built again from the same log and the same connection.
 - **Nothing the model was sent changes later.** Only a compaction, a halving and a rewind change it, and each is a record.
 - **A command is never run twice** by the harness, whatever crashed. Nor is a tool of a server ever called twice.
 - **The tools of a chat never change**: a change would make earlier reasoning invalid. What comes and goes is told in notes.

@@ -41,7 +41,7 @@ type Connection struct {
 	// X-Session-Id already.
 	Headers map[string]string
 	// Extra has an object for an API, which is merged into the body of each of
-	// its requests. null removes a field.
+	// its requests. null removes a field. Those that carry the chat can't be there.
 	Extra     map[API]json.RawMessage
 	Reasoning string            // Chat Completions: the field to send reasoning back in; "" is where it came from, and "none" nowhere
 	Silence   time.Duration     // no byte for this long is a break; 0 is the default
@@ -98,6 +98,14 @@ const (
 // Address is where the API's paths begin, without a slash at its end.
 func (c Connection) Address() string { return strings.TrimRight(c.BaseURL, "/") }
 
+// chatFields are those of a request that carry the chat. The log alone says what is
+// in them, so no setting may.
+var chatFields = map[API][]string{
+	Messages:  {"model", "stream", "messages", "system", "tools"},
+	Responses: {"model", "stream", "input", "instructions", "tools"},
+	Chat:      {"model", "stream", "messages", "tools"},
+}
+
 // overMessages says whether nothing but Anthropic's API was or is used here.
 func (c Connection) overMessages() bool { return c.old || c.API == Messages }
 
@@ -128,6 +136,11 @@ func (c Connection) check() error {
 		}
 		if err := api.check(); err != nil || api == "" {
 			return errors.New("the extra fields are not given for a known API: messages, responses or chat")
+		}
+		for _, name := range chatFields[api] {
+			if _, ok := fields[name]; ok {
+				return fmt.Errorf("the extra fields for %s can't have %q, which only deshi itself may set", api, name)
+			}
 		}
 	}
 	if c.Silence < 0 {

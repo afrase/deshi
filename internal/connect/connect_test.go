@@ -166,6 +166,33 @@ func TestRefused(t *testing.T) {
 	must(t, s.Save(good))
 }
 
+// What the model is sent of a chat is not a setting's to change, nor to remove. So it
+// is said of an entry that somebody wrote by hand too.
+func TestExtraFieldsThatCarryTheChat(t *testing.T) {
+	s, _ := newStore(t)
+	for api, names := range map[API]string{
+		Messages: "messages system tools model stream", Responses: "input instructions tools model stream", Chat: "messages tools model stream",
+	} {
+		for name := range strings.FieldsSeq(names) {
+			for _, value := range []string{`[]`, `null`} {
+				extra := json.RawMessage(`{"metadata": {}, "` + name + `": ` + value + `}`)
+				err := s.Save(Connection{Name: "bakery", BaseURL: "https://oven.example", Extra: map[API]json.RawMessage{api: extra}})
+				want := `the extra fields for ` + string(api) + ` can't have "` + name + `"`
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("%s of %s: got %v", extra, api, err)
+				}
+				write(t, s, `{"connections": [{"name": "bakery", "url": "https://oven.example", "extras": {"`+string(api)+`": `+string(extra)+`}}]}`)
+				if _, err := s.Get("bakery"); err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("%s of %s in the file: got %v", extra, api, err)
+				}
+				write(t, s, `{}`)
+			}
+		}
+	}
+	// A field of one API is nothing to another.
+	must(t, s.Save(Connection{Name: "bakery", BaseURL: "https://oven.example", Extra: map[API]json.RawMessage{Chat: json.RawMessage(`{"system": "", "input": 1}`)}}))
+}
+
 // People write this part of the file by hand, and one mistake in it makes the
 // connection unusable. So each is named.
 func TestWhatIsWrongWithAModel(t *testing.T) {
