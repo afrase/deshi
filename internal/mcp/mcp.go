@@ -89,10 +89,10 @@ type Client struct {
 	session *sdk.ClientSession
 	about   string
 
-	ctx   context.Context //nolint:containedctx // it ends all that goes on when the connection is over
-	over  context.CancelCauseFunc
-	begun chan struct{} // closed when the start is over, well or not: session and about stay as they are then
-	ended chan struct{} // closed when nothing of the server is left
+	lifetime context.Context //nolint:containedctx // owned by the connection, independent of Connect and each call
+	over     context.CancelCauseFunc
+	begun    chan struct{} // closed when the start is over, well or not: session and about stay as they are then
+	ended    chan struct{} // closed when nothing of the server is left
 
 	mu       sync.Mutex
 	tools    []Tool
@@ -112,7 +112,7 @@ var errSlow = errors.New("too slow")
 func Connect(ctx context.Context, config Config) (*Client, error) {
 	clean := newBlank(config)
 	c := &Client{config: config, clean: clean, own: newOwn(config), begun: make(chan struct{}), ended: make(chan struct{}), alive: map[string]func(){}}
-	c.ctx, c.over = context.WithCancelCause(context.Background()) //nolint:contextcheck // it outlives the call
+	c.lifetime, c.over = context.WithCancelCause(context.Background()) //nolint:contextcheck // it outlives the call
 	if err := c.reach(); err != nil {
 		c.over(err)
 		return nil, &Error{Text: clean.Replace(err.Error()), NotRun: true}
@@ -213,7 +213,7 @@ func (c *Client) About() string { return c.about }
 
 // Done is closed when the connection is over, by Close or by itself. A call
 // after that is not run, and a new Client is needed.
-func (c *Client) Done() <-chan struct{} { return c.ctx.Done() }
+func (c *Client) Done() <-chan struct{} { return c.lifetime.Done() }
 
 // Close ends the connection, and a program with all that it has started. It
 // returns when nothing is left of it, which takes a few seconds if the program
@@ -232,7 +232,7 @@ func (c *Client) Ended() <-chan struct{} { return c.ended }
 // finish begins to end the connection. Only the first call does anything.
 func (c *Client) finish(why error) {
 	c.mu.Lock()
-	first := c.ctx.Err() == nil
+	first := c.lifetime.Err() == nil
 	c.over(why)
 	c.mu.Unlock()
 	if !first {
@@ -266,7 +266,10 @@ func soon(cancel context.CancelFunc) { time.AfterFunc(2*time.Second, cancel) }
 // during gives a context that ends with ctx and with the connection.
 func (c *Client) during(ctx context.Context) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	stop := context.AfterFunc(c.ctx, func() { cancel(context.Cause(c.ctx)) })
+	stop := context.AfterFunc(c.lifetime, func() { cancel(c.why()) })
+	if why := c.why(); why != nil { // AfterFunc runs in another goroutine
+		cancel(why)
+	}
 	return ctx, func() {
 		stop()
 		cancel(nil)

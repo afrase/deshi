@@ -27,32 +27,30 @@ type userServer struct {
 	mark  string          // of its entry, for the log
 	after <-chan struct{} // closed when the one whose place it takes is gone; nil: there was none
 
-	ctx   context.Context //nolint:containedctx // it ends a start when the server is given up
-	leave context.CancelFunc
-	gate  chan struct{} // holds a word while somebody connects
-	gone  chan struct{} // closed when nothing is left of it
+	closing chan struct{} // releases those waiting for the gate
+	gate    chan struct{} // holds a word while somebody connects
+	gone    chan struct{} // closed when nothing is left of it
 
 	learning sync.Mutex // held while a list is taken in and kept
 
-	mu     sync.Mutex
-	entry  servers.Server
-	offer  offer
-	conn   *client.Client // nil if there is none
-	ending *client.Client // the one before, which may not have ended yet
-	busy   int            // who uses it now
-	idle   *idleTimer
-	called bool // the model has called it before the call that is under way
-	begun  bool // a call was made over conn
-	forgot bool // the model has to hear that what it held before conn is gone
+	mu        sync.Mutex
+	stopStart context.CancelFunc // only the holder of the gate may be starting a connection
+	entry     servers.Server
+	offer     offer
+	conn      *client.Client // nil if there is none
+	ending    *client.Client // the one before, which may not have ended yet
+	busy      int            // who uses it now
+	idle      *idleTimer
+	called    bool // the model has called it before the call that is under way
+	begun     bool // a call was made over conn
+	forgot    bool // the model has to hear that what it held before conn is gone
 }
 
 func newUserServer(s *Session, entry servers.Server, mark string) *userServer {
-	u := &userServer{
+	return &userServer{
 		s: s, mark: mark, entry: entry, gate: make(chan struct{}, 1), gone: make(chan struct{}),
-		offer: offer{name: entry.Name, entry: mark},
+		closing: make(chan struct{}), offer: offer{name: entry.Name, entry: mark},
 	}
-	u.ctx, u.leave = context.WithCancel(context.Background())
-	return u
 }
 
 // Name is that of its entry.
@@ -211,7 +209,7 @@ func (u *userServer) use() (over func()) {
 		u.mu.Lock()
 		defer u.mu.Unlock()
 		u.busy--
-		if u.busy > 0 || u.conn == nil || u.ctx.Err() != nil {
+		if u.busy > 0 || u.conn == nil || u.closed() {
 			return
 		}
 		if u.idle != nil {
@@ -251,23 +249,33 @@ func (u *userServer) retire(conn *client.Client) {
 
 // connect gives the connection that there is, or makes one.
 func (u *userServer) connect(ctx context.Context) (*client.Client, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stop := context.AfterFunc(u.ctx, cancel) //nolint:contextcheck // that of the server is another one, and ends this too
-	defer stop()
 	select {
 	case u.gate <- struct{}{}:
+	case <-u.closing:
+		return nil, u.calledOff(ctx)
 	case <-ctx.Done():
 		return nil, u.calledOff(ctx)
 	}
 	defer func() { <-u.gate }()
-	if ctx.Err() != nil { // both may have come at once
+	if u.closed() || ctx.Err() != nil { // both may have come at once
 		return nil, u.calledOff(ctx)
 	}
 	if conn := u.current(); conn != nil {
 		return conn, nil
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	u.mu.Lock()
+	if u.closed() {
+		u.mu.Unlock()
+		return nil, u.calledOff(ctx)
+	}
+	u.stopStart = cancel
+	defer func() {
+		u.mu.Lock()
+		u.stopStart = nil
+		u.mu.Unlock()
+	}()
 	entry, before := u.entry, []<-chan struct{}{u.after}
 	if u.ending != nil {
 		u.ending.End()
@@ -296,11 +304,20 @@ func (u *userServer) connect(ctx context.Context) (*client.Client, error) {
 	return conn, nil
 }
 
+func (u *userServer) closed() bool {
+	select {
+	case <-u.closing:
+		return true
+	default:
+		return false
+	}
+}
+
 func (u *userServer) calledOff(ctx context.Context) error {
-	if u.ctx.Err() != nil {
+	if u.closed() {
 		return &serverError{server: u.Name(), what: " is no longer available"}
 	}
-	return ctx.Err()
+	return context.Cause(ctx)
 }
 
 // current gives the connection if it still holds.
@@ -343,7 +360,7 @@ func (u *userServer) learn(conn *client.Client) {
 	u.offer.kept = false
 	entry := u.entry
 	u.mu.Unlock()
-	if u.ctx.Err() == nil {
+	if !u.closed() {
 		u.s.h.keepTools(entry, conn)
 	}
 }
@@ -352,13 +369,18 @@ func (u *userServer) learn(conn *client.Client) {
 // once. Whoever wants to connect after that is told that it is gone.
 func (u *userServer) close() {
 	defer close(u.gone)
-	u.leave()
-	u.gate <- struct{}{} // for good; a start that is under way ends first
 	u.mu.Lock()
+	close(u.closing)
+	if u.stopStart != nil {
+		u.stopStart()
+	}
 	if u.idle != nil {
 		u.idle.Stop()
 		u.idle = nil
 	}
+	u.mu.Unlock()
+	u.gate <- struct{}{} // for good; a start that is under way ends first
+	u.mu.Lock()
 	open := []*client.Client{u.conn, u.ending}
 	u.mu.Unlock()
 	for _, conn := range open {

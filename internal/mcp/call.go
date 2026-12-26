@@ -100,7 +100,7 @@ func (c *Client) Call(ctx context.Context, tool string, arguments json.RawMessag
 	if ctx.Err() != nil {
 		wrong.Text, wrong.Said, wrong.cause = "it was called off", "", context.Cause(ctx)
 		if !wrong.NotRun {
-			c.check() //nolint:contextcheck // it goes on after the call
+			c.check(c.lifetime) //nolint:contextcheck // it goes on after the call
 		}
 		return Result{}, wrong
 	}
@@ -113,8 +113,8 @@ func (c *Client) Call(ctx context.Context, tool string, arguments json.RawMessag
 			Text: c.clean.Replace(answer.Message), Failed: true, BadArguments: answer.Code == jsonrpc.CodeInvalidParams,
 		}, nil
 	}
-	if c.ctx.Err() != nil && wrong.Text == context.Canceled.Error() {
-		wrong.Text = c.why().Error()
+	if why := c.why(); why != nil && wrong.Text == context.Canceled.Error() {
+		wrong.Text, wrong.cause = why.Error(), why
 	}
 	if wrong.NotRun && wrong.Status > 0 && errors.Is(c.why(), errLost) {
 		// It isn't sent again from here, as no call ever is. But it would work.
@@ -137,21 +137,21 @@ func (c *Client) Ready(ctx context.Context) error {
 			return &Error{Text: "it was called off", NotRun: true, cause: context.Cause(ctx)}
 		}
 	}
-	if c.ctx.Err() != nil {
-		return c.told(&Error{Text: c.why().Error(), NotRun: true})
+	if why := c.why(); why != nil {
+		return c.told(&Error{Text: why.Error(), NotRun: true, cause: why})
 	}
 	return nil
 }
 
 // why says what has ended the connection.
-func (c *Client) why() error { return context.Cause(c.ctx) }
+func (c *Client) why() error { return context.Cause(c.lifetime) }
 
 // afterCall is a good moment to ask again for a list that could not be had.
 func (c *Client) afterCall() {
 	c.mu.Lock()
 	stale := c.stale && !c.asking
 	c.mu.Unlock()
-	if stale && c.ctx.Err() == nil {
+	if stale && c.lifetime.Err() == nil {
 		c.noticed()
 	}
 }
