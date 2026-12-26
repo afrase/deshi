@@ -14,8 +14,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/files"
+	"github.com/afrase/deshi/internal/orderedjson"
 )
 
 const (
@@ -97,7 +97,7 @@ func (s *Store) KeepTools(server Server, tools Tools) error {
 		return err
 	}
 	now := keptList{server.Source, server.Name, mark, tools}
-	raw, err := api.Encode(now)
+	raw, err := orderedjson.Encode(now)
 	if err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ func (s *Store) KeepTools(server Server, tools Tools) error {
 	return files.Locked(s.lock(), func() error {
 		lists := s.readTools().Lists
 		if at := slices.IndexFunc(lists, func(k keptList) bool { return k.is(server.Source, server.Name) }); at >= 0 {
-			if old, err := api.Encode(lists[at]); err == nil && string(old) == string(raw) {
+			if old, err := orderedjson.Encode(lists[at]); err == nil && string(old) == string(raw) {
 				return nil
 			}
 			lists = slices.Delete(lists, at, at+1)
@@ -145,7 +145,7 @@ func (s *Store) writeTools(lists []keptList) error {
 		if _, err := os.Stat(k.Source); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		raw, err := api.Encode(k)
+		raw, err := orderedjson.Encode(k)
 		if err != nil {
 			return err
 		}
@@ -155,7 +155,7 @@ func (s *Store) writeTools(lists []keptList) error {
 		kept = append(kept, raw)
 	}
 	slices.Reverse(kept)
-	raw, err := api.Encode(struct {
+	raw, err := orderedjson.Encode(struct {
 		Form  int               `json:"form"`
 		Lists []json.RawMessage `json:"lists"`
 	}{toolsForm, append([]json.RawMessage{}, kept...)})
@@ -199,7 +199,7 @@ func (s *Store) mark(of ...any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := api.Encode(of)
+	data, err := orderedjson.Encode(of)
 	if err != nil {
 		return "", err
 	}

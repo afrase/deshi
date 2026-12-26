@@ -12,6 +12,7 @@ import (
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/orderedjson"
 	"github.com/afrase/deshi/internal/view"
 )
 
@@ -171,7 +172,7 @@ func (a *Adapter) Build(r api.Request) ([]byte, error) {
 		}
 		b.Messages = append(b.Messages, more...)
 	}
-	data, err := api.Encode(b)
+	data, err := orderedjson.Encode(b)
 	if extra := string(a.conn.Extra); err != nil || extra == "" || extra == "null" {
 		return data, err
 	}
@@ -254,7 +255,7 @@ func (a *Adapter) reply(r view.Reply, thoughts bool) (any, error) {
 			input = c.Input
 		default:
 			var err error
-			if input, err = api.Encode(arguments{c.Command, c.Wait}); err != nil {
+			if input, err = orderedjson.Encode(arguments{c.Command, c.Wait}); err != nil {
 				return nil, err
 			}
 		}
@@ -273,7 +274,7 @@ const noReasoning = "none"
 // API, and each server has made up its own. So it goes back under the name that it
 // came with, unless the user has said which it is.
 func (a *Adapter) raw(r view.Reply, thoughts bool) (any, error) {
-	m, err := api.ParseObject(r.Raw)
+	m, err := orderedjson.ParseObject(r.Raw)
 	if err != nil {
 		return nil, fmt.Errorf("a reply's own JSON: %w", err)
 	}
@@ -286,7 +287,7 @@ func (a *Adapter) raw(r view.Reply, thoughts bool) (any, error) {
 		}
 		_, text = thinkingIn(fields, "")
 	}
-	m = slices.DeleteFunc(m, func(f api.Field) bool {
+	m = slices.DeleteFunc(m, func(f orderedjson.Field) bool {
 		return view.IsThought(f.Name) && (name != "" || !thoughts || r.Forget || r.NoReasoning && view.IsBound(f.Name))
 	})
 	if string(m.Get("content")) == "null" && m.Get("tool_calls") == nil {
@@ -301,15 +302,15 @@ func (a *Adapter) raw(r view.Reply, thoughts bool) (any, error) {
 // withThought adds the reasoning of a reply in the field that the user has named.
 // It is there also if it is empty: a server that wants it misses it in any reply.
 func withThought(m any, name, text string) (any, error) {
-	raw, err := api.Encode(m)
+	raw, err := orderedjson.Encode(m)
 	if err != nil {
 		return nil, err
 	}
-	o, err := api.ParseObject(raw)
+	o, err := orderedjson.ParseObject(raw)
 	if err != nil {
 		return nil, err
 	}
-	value, err := api.Encode(text)
+	value, err := orderedjson.Encode(text)
 	if err != nil {
 		return nil, err
 	}

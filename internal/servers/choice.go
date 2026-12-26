@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/orderedjson"
 )
 
 // fieldProjects is where the user's own file says which servers of a project are
@@ -40,7 +40,7 @@ func (s *Store) TurnProject(folder, home, name string, on bool) error {
 		return noServer(name)
 	}
 	shared, _ := projectFormat.parse(entry)
-	return s.rewrite(func(whole, _ api.Object) (api.Object, error) {
+	return s.rewrite(func(whole, _ orderedjson.Object) (orderedjson.Object, error) {
 		projects, key, names, err := s.choices(whole, f.key())
 		if err != nil {
 			return nil, err
@@ -48,7 +48,7 @@ func (s *Store) TurnProject(folder, home, name string, on bool) error {
 		if on && !shared.Off { // as the file has it
 			names = drop(names, name)
 		} else {
-			raw, _ := api.Encode(on) // it can always be written
+			raw, _ := orderedjson.Encode(on) // it can always be written
 			names = names.With(name, raw)
 		}
 		if len(names) == 0 {
@@ -66,7 +66,7 @@ func (s *Store) TurnProject(folder, home, name string, on bool) error {
 // choose puts into the servers of a project what the user has said of them.
 func (s *Store) choose(project string, servers []Server) error {
 	whole, _, err := s.read()
-	var names api.Object
+	var names orderedjson.Object
 	if err == nil {
 		_, _, names, err = s.choices(whole, project)
 	}
@@ -85,13 +85,13 @@ func (s *Store) choose(project string, servers []Server) error {
 
 // choices gives what the user's file says of all projects, and of one: the name
 // that it has there, and what is on and off in it.
-func (s *Store) choices(whole api.Object, project string) (projects api.Object, key string, names api.Object, err error) {
+func (s *Store) choices(whole orderedjson.Object, project string) (projects orderedjson.Object, key string, names orderedjson.Object, err error) {
 	wrong := func(what string) error { return fmt.Errorf("%s can't be read: %s", s.Path(), what) }
-	object := func(raw json.RawMessage) (api.Object, error) {
+	object := func(raw json.RawMessage) (orderedjson.Object, error) {
 		if raw == nil || string(raw) == "null" {
 			return nil, nil
 		}
-		return api.ParseObject(raw)
+		return orderedjson.ParseObject(raw)
 	}
 	if projects, err = object(whole.Get(fieldProjects)); err != nil {
 		return nil, "", nil, wrong(fmt.Sprintf("%q in it is not a JSON object", fieldProjects))

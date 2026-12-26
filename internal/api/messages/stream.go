@@ -9,6 +9,7 @@ import (
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/orderedjson"
 )
 
 // Stream sends a body and reads the reply.
@@ -141,7 +142,7 @@ func (r *reader) count(raw json.RawMessage) {
 
 // block is one block of the reply.
 type block struct {
-	raw    api.Object // as it began
+	raw    orderedjson.Object // as it began
 	begin  start
 	pieces strings.Builder // of its text, its thinking or its arguments
 	signed strings.Builder
@@ -157,7 +158,7 @@ type start struct {
 
 func (r *reader) start(e event) error {
 	b := &block{}
-	raw, err := api.ParseObject(e.Block)
+	raw, err := orderedjson.ParseObject(e.Block)
 	if err != nil || json.Unmarshal(e.Block, &b.begin) != nil {
 		return r.events.Broken("the server began a block of an unknown form")
 	}
@@ -237,7 +238,7 @@ func (r *reader) part() log.Reply {
 // whole is the complete reply.
 func (r *reader) whole() (log.Reply, error) {
 	reply := r.part()
-	raws := []api.Object{}
+	raws := []orderedjson.Object{}
 	seen := map[string]log.Call{} // by their ids; each call would be run
 	for _, b := range r.order {
 		// The API wants a call that never ended to be left out, and half
@@ -280,23 +281,23 @@ func (r *reader) whole() (log.Reply, error) {
 		}
 	}
 	var err error
-	reply.Raw, err = api.Encode(raws)
+	reply.Raw, err = orderedjson.Encode(raws)
 	return reply, err
 }
 
 // repeats says whether raw, which is b as it goes back, is the same as the block
 // that had its place. Of a call without an id nobody can tell if it is meant twice,
 // and the words of a text have been passed on.
-func (b *block) repeats(raw api.Object) bool {
-	b.whole, _ = api.Encode(raw) // if it can't be written, the reply can't be either
+func (b *block) repeats(raw orderedjson.Object) bool {
+	b.whole, _ = orderedjson.Encode(raw) // if it can't be written, the reply can't be either
 	return b.before != nil && bytes.Equal(b.before.whole, b.whole)
 }
 
 // finish gives a block as it has to go back, and the call if it is one.
-func (b *block) finish() (api.Object, *log.Call, error) {
+func (b *block) finish() (orderedjson.Object, *log.Call, error) {
 	switch b.begin.Type {
 	case "text", "thinking": // which is also the name of the field
-		text, err := api.Encode(b.pieces.String())
+		text, err := orderedjson.Encode(b.pieces.String())
 		if err != nil {
 			return nil, nil, err
 		}
@@ -304,7 +305,7 @@ func (b *block) finish() (api.Object, *log.Call, error) {
 		if b.signed.Len() == 0 {
 			return b.raw, nil, nil
 		}
-		signature, err := api.Encode(b.signed.String())
+		signature, err := orderedjson.Encode(b.signed.String())
 		b.raw = b.raw.With("signature", signature)
 		return b.raw, nil, err
 	case "tool_use":
@@ -313,7 +314,7 @@ func (b *block) finish() (api.Object, *log.Call, error) {
 		if c.Tool != b.begin.Name {
 			b.raw = b.raw.With("name", json.RawMessage(`"`+c.Tool+`"`))
 		}
-		if _, err := api.ParseObject([]byte(input)); err != nil {
+		if _, err := orderedjson.ParseObject([]byte(input)); err != nil {
 			input = "{}" // the API takes nothing else, and c has what came
 		}
 		b.raw = b.raw.With("input", json.RawMessage(input))

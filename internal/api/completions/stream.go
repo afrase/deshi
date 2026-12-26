@@ -13,6 +13,7 @@ import (
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/orderedjson"
 	"github.com/afrase/deshi/internal/view"
 )
 
@@ -249,7 +250,7 @@ func (c *madeCall) add(p callPiece, raw json.RawMessage) {
 		text = string(p.Function.Arguments)
 	}
 	if p.ID != "" && p.ID == c.id && p.Function.Name == c.name && text == c.arguments.String() {
-		if _, err := api.ParseObject([]byte(text)); err == nil {
+		if _, err := orderedjson.ParseObject([]byte(text)); err == nil {
 			return // the whole call once more, and nothing can follow a whole object
 		}
 	}
@@ -274,10 +275,10 @@ func (r *reader) part() log.Reply {
 func (r *reader) whole() (log.Reply, error) {
 	reply := log.Reply{Text: r.text.String(), Thinking: r.thinking.String(), Usage: r.used}
 	cut := tooLong[r.reason]
-	back := api.Object{{Name: "role", Value: json.RawMessage(`"assistant"`)}, {Name: "content", Value: json.RawMessage("null")}}
+	back := orderedjson.Object{{Name: "role", Value: json.RawMessage(`"assistant"`)}, {Name: "content", Value: json.RawMessage("null")}}
 	var err error
-	add := func(o api.Object, name string, v any) api.Object {
-		raw, e := api.Encode(v)
+	add := func(o orderedjson.Object, name string, v any) orderedjson.Object {
+		raw, e := orderedjson.Encode(v)
 		err = cmp.Or(err, e)
 		return o.With(name, raw)
 	}
@@ -287,13 +288,13 @@ func (r *reader) whole() (log.Reply, error) {
 	for _, name := range sorted(r.extra) {
 		back = add(back, name, plain(r.extra[name]))
 	}
-	var calls []api.Object
+	var calls []orderedjson.Object
 	ids := map[string]bool{"": true}
 	type sent struct{ id, name, input string }
 	seen := map[sent]bool{}
 	for i, c := range r.calls {
 		input := json.RawMessage(cmp.Or(c.arguments.String(), "{}"))
-		_, bad := api.ParseObject(input)
+		_, bad := orderedjson.ParseObject(input)
 		if cut && i == len(r.calls)-1 && (bad != nil || c.arguments.Len() == 0) {
 			reply.Half = true
 			break
@@ -335,7 +336,7 @@ func (r *reader) whole() (log.Reply, error) {
 		reply.Stop = log.StopEnd
 	}
 	if err == nil {
-		reply.Raw, err = api.Encode(back)
+		reply.Raw, err = orderedjson.Encode(back)
 	}
 	return reply, err
 }

@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/files"
+	"github.com/afrase/deshi/internal/orderedjson"
 )
 
 // SaveProjectEntry is SaveEntry for the file that Project reads for folder. If
@@ -28,38 +28,38 @@ func (s *Store) SaveProjectEntry(folder, home, name string, entry json.RawMessag
 			return err
 		}
 	}
-	return s.changeProject(folder, home, func(_ string, entries api.Object) (api.Object, error) {
+	return s.changeProject(folder, home, func(_ string, entries orderedjson.Object) (orderedjson.Object, error) {
 		return entries.With(name, entry), nil
 	})
 }
 
 // typed gives the entry of a Remote server with its type, which it may have.
 func typed(entry json.RawMessage) (json.RawMessage, error) {
-	o, err := api.ParseObject(entry)
+	o, err := orderedjson.ParseObject(entry)
 	if err != nil {
 		return nil, err
 	}
 	if kind, err := text(o, fieldType); err != nil || kind != "" {
 		return entry, err
 	}
-	raw, err := api.Encode(Remote)
+	raw, err := orderedjson.Encode(Remote)
 	if err != nil {
 		return nil, err
 	}
-	return api.Encode(append(api.Object{{Name: fieldType, Value: raw}}, drop(o, fieldType)...))
+	return orderedjson.Encode(append(orderedjson.Object{{Name: fieldType, Value: raw}}, drop(o, fieldType)...))
 }
 
 // RemoveProject is Remove for the file that Project reads for folder. What the
 // user has said with TurnProject stays: other worktrees may still have the server.
 func (s *Store) RemoveProject(folder, home, name string) error {
-	return s.changeProject(folder, home, func(path string, entries api.Object) (api.Object, error) {
+	return s.changeProject(folder, home, func(path string, entries orderedjson.Object) (orderedjson.Object, error) {
 		return s.without(entries, path, name)
 	})
 }
 
 // changeProject is change for a project's file. The lock is that of the user's
 // own: a repository is no place for one, and other agents wouldn't look at it.
-func (s *Store) changeProject(folder, home string, do func(path string, entries api.Object) (api.Object, error)) error {
+func (s *Store) changeProject(folder, home string, do func(path string, entries orderedjson.Object) (orderedjson.Object, error)) error {
 	return files.Locked(s.lock(), func() error {
 		f, err := locate(folder, home)
 		if err != nil {
@@ -69,7 +69,7 @@ func (s *Store) changeProject(folder, home string, do func(path string, entries 
 		if f.path == "" {
 			return fmt.Errorf("%s is no project: your home folder is in it, or it is that folder", folder)
 		}
-		var whole, entries api.Object
+		var whole, entries orderedjson.Object
 		var before []byte
 		if f.there {
 			if whole, entries, before, err = f.read(); err != nil {
@@ -82,7 +82,7 @@ func (s *Store) changeProject(folder, home string, do func(path string, entries 
 		if whole, err = with(whole, fieldAll, entries); err != nil {
 			return err
 		}
-		raw, err := api.Encode(whole)
+		raw, err := orderedjson.Encode(whole)
 		if err != nil {
 			return err
 		}

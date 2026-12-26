@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/afrase/deshi/internal/orderedjson"
 )
 
 const (
@@ -111,7 +113,7 @@ func (l *Lock) Tell(command string) error {
 }
 
 func (l *Lock) write() error {
-	line, err := marshal(l.holder)
+	line, err := orderedjson.Encode(l.holder)
 	if err != nil {
 		return err
 	}
