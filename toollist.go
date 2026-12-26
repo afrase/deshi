@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/orderedjson"
 )
 
 // maxNames is how many bytes the names of a server's tools may take.
@@ -114,9 +114,9 @@ func signature(t Tool) string {
 
 // properties gives a schema's in the order they stand there. One that can't be
 // read has none.
-func properties(schema json.RawMessage) api.Object {
-	s, _ := api.ParseObject(schema)
-	all, _ := api.ParseObject(s.Get("properties"))
+func properties(schema json.RawMessage) orderedjson.Object {
+	s, _ := orderedjson.ParseObject(schema)
+	all, _ := orderedjson.ParseObject(s.Get("properties"))
 	return all
 }
 
@@ -128,7 +128,7 @@ func required(schema json.RawMessage) []string {
 
 // missing gives the arguments that a call lacks.
 func missing(schema, arguments json.RawMessage) []string {
-	given, _ := api.ParseObject(arguments)
+	given, _ := orderedjson.ParseObject(arguments)
 	return slices.DeleteFunc(required(schema), func(name string) bool { return given.Get(name) != nil })
 }
 

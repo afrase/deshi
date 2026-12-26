@@ -166,6 +166,28 @@ func TestRefused(t *testing.T) {
 	must(t, s.Save(good))
 }
 
+func TestReasoningCannotReplaceTheReply(t *testing.T) {
+	for _, field := range []string{"role", "content", "name", "refusal", "tool_calls", "tool_call_id", "function_call", "audio", "annotations"} {
+		t.Run(field, func(t *testing.T) {
+			s, _ := newStore(t)
+			c := Connection{Name: "bakery", BaseURL: "https://oven.example", Reasoning: "thoughts"}
+			must(t, s.Save(c))
+			before := read(t, s)
+			c.Reasoning = field
+			if err := s.Save(c); err == nil || !strings.Contains(err.Error(), "reasoning") {
+				t.Errorf("saving gave %v", err)
+			}
+			if read(t, s) != before || get(t, s, c.Name).Reasoning != "thoughts" {
+				t.Fatal("the failed save changed the connection")
+			}
+			write(t, s, strings.Replace(before, `"thoughts"`, `"`+field+`"`, 1))
+			if _, err := s.Get(c.Name); err == nil || !strings.Contains(err.Error(), "reasoning") {
+				t.Errorf("reading gave %v", err)
+			}
+		})
+	}
+}
+
 // What the model is sent of a chat is not a setting's to change, nor to remove. So it
 // is said of an entry that somebody wrote by hand too.
 func TestExtraFieldsThatCarryTheChat(t *testing.T) {

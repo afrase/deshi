@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/orderedjson"
 	"github.com/afrase/deshi/internal/shell"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -158,7 +158,7 @@ func argumentsOf(received json.RawMessage) (arguments json.RawMessage, given boo
 	if len(received) == 0 {
 		return nil, false
 	}
-	if _, err := api.ParseObject(received); err != nil {
+	if _, err := orderedjson.ParseObject(received); err != nil {
 		return nil, true
 	}
 	return received, true

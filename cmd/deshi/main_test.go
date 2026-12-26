@@ -31,8 +31,8 @@ const secret = "sk-" + "rye-0123456789abcdef"
 // so that the command runs as a process of its own.
 func TestMain(m *testing.M) {
 	mcptest.Main()
-	keys.InMemory()
 	if os.Getenv("DESHI_TEST_MAIN") != "" {
+		new(keys.Memory).UseForHome(os.Getenv("DESHI_HOME"))
 		main()
 	}
 	_ = os.Setenv("DESHI_CATALOG", "off") // no test asks the real one
@@ -51,6 +51,7 @@ type shop struct {
 func newShop(t *testing.T, script ...fake.Step) *shop {
 	t.Helper()
 	s := &shop{t: t, server: fake.New(script...), folder: t.TempDir(), home: filepath.Join(t.TempDir(), "home")}
+	t.Cleanup(new(keys.Memory).UseForHome(s.home))
 	s.server.SetModels(fake.Model{ID: "baker-1", Window: 200_000, Output: 8000, Adaptive: true, Efforts: []string{"high"}}, fake.Model{ID: "bakers/2"})
 	web := httptest.NewServer(s.server)
 	t.Cleanup(func() {

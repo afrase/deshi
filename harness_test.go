@@ -26,7 +26,6 @@ const secret = "sk-" + "rye-0123456789abcdef"
 
 func TestMain(m *testing.M) {
 	mcptest.Main()
-	keys.InMemory()
 	m.Run()
 }
 
@@ -39,6 +38,7 @@ type bakery struct {
 	folder string // of the chats
 	diary  *bytes.Buffer
 	time   *stopwatch
+	memory *keys.Memory
 }
 
 // stopwatch is a clock on which every wait is over at once, or when the test
@@ -47,21 +47,16 @@ type stopwatch struct {
 	mu     sync.Mutex
 	waits  []time.Duration // that were asked for
 	stands bool
-	due    []func()
+	due    []*alarm
 	asleep bool // the computer sleeps in each try
 }
 
 func (w *stopwatch) clock() clock {
 	return clock{
-		after: func(d time.Duration, f func()) {
-			w.mu.Lock()
-			defer w.mu.Unlock()
-			w.waits = append(w.waits, d)
-			if w.stands {
-				w.due = append(w.due, f)
-			} else {
-				go f()
-			}
+		after: func(d time.Duration, f func()) timer {
+			a := &alarm{w, f}
+			a.Reset(d)
+			return a
 		},
 		slept: func(time.Time) bool {
 			w.mu.Lock()
@@ -69,6 +64,47 @@ func (w *stopwatch) clock() clock {
 			return w.asleep
 		},
 	}
+}
+
+type alarm struct {
+	w *stopwatch
+	f func()
+}
+
+func (a *alarm) Stop() bool {
+	a.w.mu.Lock()
+	defer a.w.mu.Unlock()
+	return a.remove()
+}
+
+func (a *alarm) remove() bool {
+	w := a.w
+	i := slices.Index(w.due, a)
+	if i < 0 {
+		return false
+	}
+	w.due = slices.Delete(w.due, i, i+1)
+	return true
+}
+
+func (a *alarm) Reset(d time.Duration) bool {
+	w := a.w
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	active := a.remove()
+	w.waits = append(w.waits, d)
+	if w.stands {
+		w.due = append(w.due, a)
+	} else {
+		go a.f()
+	}
+	return active
+}
+
+func (w *stopwatch) pending() []*alarm {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.due)
 }
 
 // stop makes every wait last until run.
@@ -82,19 +118,22 @@ func (w *stopwatch) stop() {
 func (w *stopwatch) run() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for _, f := range w.due {
-		go f()
+	for _, a := range w.due {
+		go a.f()
 	}
 	w.due, w.stands = nil, false
 }
 
 // over ends one of the waits that stand, counted from the oldest.
-func (w *stopwatch) over(i int) {
+func (w *stopwatch) over(i int) { w.take(i)() }
+
+// take lets a test delay a callback that Stop can no longer prevent.
+func (w *stopwatch) take(i int) func() {
 	w.mu.Lock()
-	f := w.due[i]
+	f := w.due[i].f
 	w.due = slices.Delete(w.due, i, i+1)
 	w.mu.Unlock()
-	f()
+	return f
 }
 
 func (w *stopwatch) asked() []time.Duration {
@@ -106,7 +145,12 @@ func (w *stopwatch) asked() []time.Duration {
 // newBakery starts a server with a script. change may change the config.
 func newBakery(t *testing.T, change func(*Config), script ...fake.Step) *bakery {
 	t.Helper()
-	b := &bakery{t: t, server: fake.New(script...), folder: t.TempDir(), diary: &bytes.Buffer{}, time: &stopwatch{}}
+	return bakeryWithKeys(t, &keys.Memory{}, change, script...)
+}
+
+func bakeryWithKeys(t *testing.T, memory *keys.Memory, change func(*Config), script ...fake.Step) *bakery {
+	t.Helper()
+	b := &bakery{t: t, memory: memory, server: fake.New(script...), folder: t.TempDir(), diary: &bytes.Buffer{}, time: &stopwatch{}}
 	b.server.SetModels(fake.Model{ID: "baker-1", Window: 200_000, Output: 8000, Adaptive: true, Efforts: []string{"low", "high"}}, fake.Model{ID: "gardener-1"})
 	web := httptest.NewServer(b.server)
 	t.Cleanup(web.Close)
@@ -114,7 +158,7 @@ func newBakery(t *testing.T, change func(*Config), script ...fake.Step) *bakery 
 	if change != nil {
 		change(&c)
 	}
-	h, err := New(c)
+	h, err := newHarness(c, memory.Store())
 	if err != nil {
 		t.Fatal(err)
 	}

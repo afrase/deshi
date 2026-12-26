@@ -167,20 +167,20 @@ func (c *Client) noticed() {
 	c.stale = true
 	if !c.asking {
 		c.asking = true
-		c.guard(c.catchUp)
+		c.guard(func() { c.catchUp(c.lifetime) })
 	}
 }
 
 // catchUp asks for the list as long as the server says that it has changed. The
 // waits between get longer, since some say so each time that they are asked.
-func (c *Client) catchUp() {
+func (c *Client) catchUp(ctx context.Context) {
 	select {
 	case <-c.begun: // a server may say so before it has told its tools at all
-	case <-c.ctx.Done():
+	case <-ctx.Done():
 		return
 	}
 	for pause := firstPause; c.isStale(); pause = min(2*pause, maxPause) {
-		if err := c.Refresh(c.ctx); err != nil {
+		if err := c.Refresh(ctx); err != nil {
 			// The end of the next call is a better moment.
 			c.mu.Lock()
 			c.stale, c.asking = true, false
@@ -190,7 +190,7 @@ func (c *Client) catchUp() {
 		timer := time.NewTimer(pause)
 		select {
 		case <-timer.C:
-		case <-c.ctx.Done():
+		case <-ctx.Done():
 			timer.Stop()
 			return
 		}
@@ -212,10 +212,10 @@ var errHangs = errors.New("the server gave no answer after a call was given up")
 // check asks a server for its list after a call that was given up. One that
 // can't give it hangs, and is ended: the next call starts it anew. A call has to
 // wait for the outcome.
-func (c *Client) check() {
+func (c *Client) check(ctx context.Context) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.checking != nil || c.ctx.Err() != nil {
+	if c.checking != nil || ctx.Err() != nil {
 		return
 	}
 	done := make(chan struct{})
@@ -227,7 +227,7 @@ func (c *Client) check() {
 			c.mu.Unlock()
 			close(done)
 		}()
-		ctx, cancel := context.WithTimeout(c.ctx, checkLimit)
+		ctx, cancel := context.WithTimeout(ctx, checkLimit)
 		defer cancel()
 		switch tools, err := c.list(ctx); {
 		case err == nil:

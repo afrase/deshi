@@ -78,7 +78,7 @@ func TestEventsEnd(t *testing.T) {
 func (c *chat) other() *chat {
 	t := c.b.t
 	t.Helper()
-	h, err := New(c.b.config)
+	h, err := newHarness(c.b.config, c.b.memory.Store())
 	c.b.must(err)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -89,7 +89,7 @@ func (c *chat) other() *chat {
 	})
 	s, err := h.Open(t.Context(), c.id)
 	c.b.must(err)
-	return (&bakery{Harness: h, t: t}).watch(s)
+	return (&bakery{Harness: h, t: t, memory: c.b.memory}).watch(s)
 }
 
 func highest(events []Event) int64 { return events[len(events)-1].N }
@@ -196,5 +196,79 @@ func TestAConnectionMoves(t *testing.T) {
 	}
 	if got := script(c.closeAndCompare()); !strings.Contains(got, "end done\noptions\nturn") {
 		t.Errorf("got\n%s", got)
+	}
+}
+
+// A refresh can cross a whole local write, including a rollback. Seeing the
+// same count and a free log again is not enough to trust that read.
+func TestHistoryAfterAnInterveningWriter(t *testing.T) {
+	b := newBakery(t, nil, yes)
+	c := b.create()
+	before, err := c.recorded(t.Context())
+	b.must(err)
+	c.live.mu.Lock()
+	ownership := c.live.ownership
+	c.live.mu.Unlock()
+	c.asks("Bake")
+	c.do(func() {}) // the end is visible before the owner releases the log
+	after, err := c.recorded(t.Context())
+	b.must(err)
+	c.live.mu.Lock()
+	now := c.live.ownership
+	c.live.mu.Unlock()
+	if c.live.publish(before, 1, now) {
+		t.Fatal("a slower reader replaced the longer log")
+	}
+	unpublished := with(after, log.Options{Model: "discarded"})
+	if c.live.publish(unpublished, 1, ownership) {
+		t.Fatal("a refresh that crossed a local write was published")
+	}
+	if highest(c.history()) != int64(len(after)) || c.Options().Model == "discarded" {
+		t.Fatal("the discarded record was shown")
+	}
+}
+
+func TestCancelledHistoryRefresh(t *testing.T) {
+	b := newBakery(t, nil, yes)
+	c := b.create()
+	other := c.other()
+	c.asks("Bake")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if events, err := other.stands(ctx); !errors.Is(err, context.Canceled) || events != nil {
+		t.Errorf("a cancelled refresh gave %d events and %v", len(events), err)
+	}
+	if got := script(other.history()); got != script(c.history()) {
+		t.Errorf("the next refresh gave %s", got)
+	}
+}
+
+// The file can reach its final size before a new record is published.
+// Simulate that interval by holding back the newline at the same offset.
+func TestHistoryRefreshAtTheSameSize(t *testing.T) {
+	b := newBakery(t, nil)
+	c := b.create()
+	other := c.other()
+	other.wait("the initial options", func(events []Event) bool { return len(events) == 2 })
+
+	size, err := c.logSize()
+	b.must(err)
+	f, err := os.OpenFile(filepath.Join(c.dir, "log.jsonl"), os.O_WRONLY, 0)
+	b.must(err)
+	defer f.Close() //nolint:errcheck // each write is checked
+	const line = `{"n":3,"k":"options","connection":"work","model":"gardener-1"} `
+	_, err = f.WriteAt([]byte(line), size)
+	b.must(err)
+	if seen := other.history(); highest(seen) != 2 {
+		t.Fatalf("the unfinished line appeared in history: %s", script(seen))
+	}
+	_, err = f.WriteAt([]byte("\n"), size+int64(len(line))-1)
+	b.must(err)
+	if got := other.Options().Model; got != "gardener-1" {
+		t.Fatalf("the updated model is %q", got)
+	}
+	other.wait("the published options", func(events []Event) bool { return len(events) >= 3 })
+	if got, want := other.events(), other.history(); len(got) != 3 || !reflect.DeepEqual(got, want) {
+		t.Errorf("events gave %s, history gave %s", script(got), script(want))
 	}
 }

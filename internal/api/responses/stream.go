@@ -11,6 +11,7 @@ import (
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/orderedjson"
 )
 
 // Stream sends a body and reads the reply.
@@ -121,7 +122,7 @@ func (r *reader) take(data []byte) error {
 	case "response.output_item.added":
 		r.items.begin(e.Index, e.Item)
 	case "response.output_item.done":
-		if _, err := api.ParseObject(e.Item); err != nil {
+		if _, err := orderedjson.ParseObject(e.Item); err != nil {
 			return r.events.Broken("the server sent an item of an unknown form")
 		}
 		r.items.end(e.Index, e.Item)
@@ -216,7 +217,7 @@ func (r *reader) whole() (log.Reply, error) {
 	reply.Text, reply.Thinking, reply.Usage = r.text.all.String(), r.thinking.all.String(), r.usage()
 	reply.Stop = r.stop(refused, len(reply.Calls) > 0)
 	var err error
-	reply.Raw, err = api.Encode(raws[:keep])
+	reply.Raw, err = orderedjson.Encode(raws[:keep])
 	return reply, err
 }
 
@@ -288,7 +289,7 @@ func (r *reader) finish(o *output, i item, n int) (json.RawMessage, *log.Call, e
 			Input: json.RawMessage(cmp.Or(o.arguments(), "{}")),
 		}
 		sent := string(c.Input)
-		if _, err := api.ParseObject(c.Input); err != nil {
+		if _, err := orderedjson.ParseObject(c.Input); err != nil {
 			sent = "{}" // not every server takes back what it can't read, and c has what came
 		}
 		raw, err := o.raw, error(nil)
@@ -311,13 +312,13 @@ func (r *reader) finish(o *output, i item, n int) (json.RawMessage, *log.Call, e
 
 // with changes one field of an item and leaves the others as they came.
 func with(raw json.RawMessage, name string, value any) (json.RawMessage, error) {
-	o, err := api.ParseObject(raw)
+	o, err := orderedjson.ParseObject(raw)
 	if err != nil {
 		return nil, err
 	}
-	v, err := api.Encode(value)
+	v, err := orderedjson.Encode(value)
 	if err != nil {
 		return nil, err
 	}
-	return api.Encode(o.With(name, v))
+	return orderedjson.Encode(o.With(name, v))
 }

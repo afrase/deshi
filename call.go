@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/orderedjson"
 	"github.com/afrase/deshi/internal/shell"
 )
 
@@ -22,7 +22,7 @@ import (
 func meant(c log.Call) log.Call {
 	received := string(c.Input)
 	if c.Tool != "" && c.Tool != log.Bash {
-		if _, err := api.ParseObject(c.Input); err != nil {
+		if _, err := orderedjson.ParseObject(c.Input); err != nil {
 			c.Input, c.Bad = nil, received
 		}
 		return c

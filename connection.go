@@ -18,7 +18,10 @@ import (
 )
 
 type (
-	// Connection is a server and how to use it.
+	// Connection is a server and how to use it. Address returns the base URL
+	// without trailing slashes. For Chat Completions, Reasoning can name a
+	// custom field, "" to keep the original fields or "none" to omit them.
+	// Standard message fields such as content and tool_calls are reserved.
 	Connection = connect.Connection
 	// API is a way to speak to a server.
 	API = connect.API

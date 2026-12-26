@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/orderedjson"
 )
 
 // The fields of an entry. A file may have others, of a newer version or of
@@ -83,7 +83,7 @@ func (f format) read(name, source string, raw json.RawMessage) Server {
 
 func (f format) parse(raw json.RawMessage) (s Server, bad *faults) {
 	bad = &faults{}
-	o, err := api.ParseObject(raw)
+	o, err := orderedjson.ParseObject(raw)
 	if err != nil {
 		bad.add(errors.New("its entry is not a JSON object"))
 		return s, bad
@@ -141,7 +141,7 @@ func readOAuth(raw json.RawMessage, bad *faults) OAuth {
 	if raw == nil || string(raw) == "null" {
 		return a
 	}
-	o, err := api.ParseObject(raw)
+	o, err := orderedjson.ParseObject(raw)
 	if err != nil {
 		bad.add(fmt.Errorf("its %s has to be an object", fieldOAuth))
 		bad.lost = append(bad.lost, fieldOAuth)
@@ -164,14 +164,14 @@ func readOAuth(raw json.RawMessage, bad *faults) OAuth {
 }
 
 // writeOAuth puts it into the object that is there. nil is for an empty one.
-func writeOAuth(old json.RawMessage, a OAuth) api.Object {
-	o, _ := api.ParseObject(old) // there may be none
+func writeOAuth(old json.RawMessage, a OAuth) orderedjson.Object {
+	o, _ := orderedjson.ParseObject(old) // there may be none
 	put := func(name string, v any, there bool) {
 		if !there {
-			o = slices.DeleteFunc(o, func(f api.Field) bool { return f.Name == name })
+			o = slices.DeleteFunc(o, func(f orderedjson.Field) bool { return f.Name == name })
 			return
 		}
-		raw, _ := api.Encode(v) // a text or a number can always be written
+		raw, _ := orderedjson.Encode(v) // a text or a number can always be written
 		o = o.With(name, raw)
 	}
 	for _, f := range a.texts() {
@@ -199,7 +199,7 @@ func kindOf(kind string, s Server) (Kind, error) {
 	}
 }
 
-func (f format) timeout(o api.Object) (time.Duration, error) {
+func (f format) timeout(o orderedjson.Object) (time.Duration, error) {
 	n, err := value(o, fieldTimeout, 0.0, "a number")
 	switch {
 	case err != nil:
@@ -214,7 +214,7 @@ func (f format) timeout(o api.Object) (time.Duration, error) {
 
 // value reads a field, and gives or if there is none. The error of the JSON
 // package would quote what stands there, and that can be a key.
-func value[T any](o api.Object, name string, or T, what string) (T, error) {
+func value[T any](o orderedjson.Object, name string, or T, what string) (T, error) {
 	raw := o.Get(name)
 	if raw == nil || string(raw) == "null" {
 		return or, nil
@@ -226,7 +226,7 @@ func value[T any](o api.Object, name string, or T, what string) (T, error) {
 	return v, nil
 }
 
-func text(o api.Object, name string) (string, error) { return value(o, name, "", "a text") }
+func text(o orderedjson.Object, name string) (string, error) { return value(o, name, "", "a text") }
 
 // asText shows a value that has to be a text and is none, as the number of a port
 // in env.
@@ -237,7 +237,7 @@ func asText(raw json.RawMessage) string {
 	return string(raw)
 }
 
-func list(o api.Object, name string, bad *faults) []string {
+func list(o orderedjson.Object, name string, bad *faults) []string {
 	raws, err := value[[]json.RawMessage](o, name, nil, "a list of texts")
 	if err != nil {
 		bad.add(err)
@@ -260,12 +260,12 @@ func list(o api.Object, name string, bad *faults) []string {
 	return all
 }
 
-func texts(o api.Object, name string, bad *faults) map[string]string {
+func texts(o orderedjson.Object, name string, bad *faults) map[string]string {
 	raw := o.Get(name)
 	if raw == nil || string(raw) == "null" {
 		return nil
 	}
-	fields, err := api.ParseObject(raw)
+	fields, err := orderedjson.ParseObject(raw)
 	if err != nil {
 		bad.add(fmt.Errorf("its %s has to be an object with texts", name))
 		bad.lost = append(bad.lost, name)
@@ -290,20 +290,20 @@ func texts(o api.Object, name string, bad *faults) map[string]string {
 // doesn't know stays, and so does the order. What is of the other kind goes only
 // if the kind has changed: else a Server doesn't show that it is there.
 func (f format) write(old json.RawMessage, s Server) (json.RawMessage, error) {
-	o, err := api.ParseObject(old)
+	o, err := orderedjson.ParseObject(old)
 	if err != nil { // there is none, or nothing that could be kept
-		o = api.Object{}
+		o = orderedjson.Object{}
 	}
 	put := func(name string, v any, there bool) {
 		if err != nil {
 			return
 		}
 		if !there {
-			o = slices.DeleteFunc(o, func(f api.Field) bool { return f.Name == name })
+			o = slices.DeleteFunc(o, func(f orderedjson.Field) bool { return f.Name == name })
 			return
 		}
 		var raw json.RawMessage
-		raw, err = api.Encode(v)
+		raw, err = orderedjson.Encode(v)
 		o = o.With(name, raw)
 	}
 	err = nil
@@ -334,19 +334,19 @@ func (f format) write(old json.RawMessage, s Server) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.Encode(o)
+	return orderedjson.Encode(o)
 }
 
 // sameOrder gives values in the order that they had in old, and new ones after
 // them.
-func sameOrder(old json.RawMessage, values map[string]string) api.Object {
-	o, _ := api.ParseObject(old) // there may be none
-	o = slices.DeleteFunc(o, func(f api.Field) bool {
+func sameOrder(old json.RawMessage, values map[string]string) orderedjson.Object {
+	o, _ := orderedjson.ParseObject(old) // there may be none
+	o = slices.DeleteFunc(o, func(f orderedjson.Field) bool {
 		_, ok := values[f.Name]
 		return !ok
 	})
 	for _, name := range slices.Sorted(maps.Keys(values)) {
-		raw, _ := api.Encode(values[name]) // a text can always be written
+		raw, _ := orderedjson.Encode(values[name]) // a text can always be written
 		o = o.With(name, raw)
 	}
 	return o

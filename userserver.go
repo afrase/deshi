@@ -27,32 +27,30 @@ type userServer struct {
 	mark  string          // of its entry, for the log
 	after <-chan struct{} // closed when the one whose place it takes is gone; nil: there was none
 
-	ctx   context.Context //nolint:containedctx // it ends a start when the server is given up
-	leave context.CancelFunc
-	gate  chan struct{} // holds a word while somebody connects
-	gone  chan struct{} // closed when nothing is left of it
+	closing chan struct{} // releases those waiting for the gate
+	gate    chan struct{} // holds a word while somebody connects
+	gone    chan struct{} // closed when nothing is left of it
 
 	learning sync.Mutex // held while a list is taken in and kept
 
-	mu     sync.Mutex
-	entry  servers.Server
-	offer  offer
-	conn   *client.Client // nil if there is none
-	ending *client.Client // the one before, which may not have ended yet
-	busy   int            // who uses it now
-	uses   int            // how often it was used
-	called bool           // the model has called it before the call that is under way
-	begun  bool           // a call was made over conn
-	forgot bool           // the model has to hear that what it held before conn is gone
+	mu        sync.Mutex
+	stopStart context.CancelFunc // only the holder of the gate may be starting a connection
+	entry     servers.Server
+	offer     offer
+	conn      *client.Client // nil if there is none
+	ending    *client.Client // the one before, which may not have ended yet
+	busy      int            // who uses it now
+	idle      *idleTimer
+	called    bool // the model has called it before the call that is under way
+	begun     bool // a call was made over conn
+	forgot    bool // the model has to hear that what it held before conn is gone
 }
 
 func newUserServer(s *Session, entry servers.Server, mark string) *userServer {
-	u := &userServer{
+	return &userServer{
 		s: s, mark: mark, entry: entry, gate: make(chan struct{}, 1), gone: make(chan struct{}),
-		offer: offer{name: entry.Name, entry: mark},
+		closing: make(chan struct{}), offer: offer{name: entry.Name, entry: mark},
 	}
-	u.ctx, u.leave = context.WithCancel(context.Background())
-	return u
 }
 
 // Name is that of its entry.
@@ -84,8 +82,7 @@ func (u *userServer) Call(ctx context.Context, tool string, arguments json.RawMe
 		if err = conn.Ready(ctx); err == nil {
 			u.begin()
 			// The limits are for the server, not for what comes before it.
-			within, alive := u.s.h.clock.watch(ctx, u.silence())
-			result, err = conn.Call(within, tool, arguments, alive)
+			result, err = u.call(ctx, conn, tool, arguments)
 		}
 		if err == nil {
 			break
@@ -125,6 +122,12 @@ func (u *userServer) Call(ctx context.Context, tool string, arguments json.RawMe
 		}
 	}
 	return r, nil
+}
+
+func (u *userServer) call(ctx context.Context, conn *client.Client, tool string, arguments json.RawMessage) (client.Result, error) {
+	within, alive, stop := u.s.h.clock.watch(ctx, u.silence())
+	defer stop()
+	return conn.Call(within, tool, arguments, alive)
 }
 
 func (u *userServer) silence() time.Duration {
@@ -189,30 +192,43 @@ func (u *userServer) reach(ctx context.Context, tool string) (offer, error) {
 	return u.offers(), nil
 }
 
+// An expired timer may still be waiting for the lock. Only its own
+// callback may end the connection, even if it is idle again by then.
+type idleTimer struct{ timer }
+
 // use is to be called when the server is used, and what it gives when that is
 // over. If nobody uses it again for a while it is ended.
 func (u *userServer) use() (over func()) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if u.busy == 0 && u.idle != nil && !u.idle.Stop() {
+		u.idle = nil // the callback is already on its way
+	}
 	u.busy++
 	return func() {
 		u.mu.Lock()
 		defer u.mu.Unlock()
 		u.busy--
-		u.uses++
-		uses := u.uses
-		if u.conn != nil {
-			u.s.h.clock.after(maxIdle, func() { u.s.protect(func() { u.rest(uses) }) })
+		if u.busy > 0 || u.conn == nil || u.closed() {
+			return
 		}
+		if u.idle != nil {
+			u.idle.Reset(maxIdle)
+			return
+		}
+		idle := &idleTimer{}
+		idle.timer = u.s.h.clock.after(maxIdle, func() { u.s.protect(func() { u.rest(idle) }) })
+		u.idle = idle
 	}
 }
 
 // rest ends the connection if the server wasn't used since.
-func (u *userServer) rest(uses int) {
+func (u *userServer) rest(wait *idleTimer) {
 	u.mu.Lock()
 	conn := u.conn
-	idle := conn != nil && u.busy == 0 && u.uses == uses
+	idle := conn != nil && u.busy == 0 && u.idle == wait
 	if idle {
+		u.idle = nil
 		u.conn, u.ending = nil, conn
 	}
 	u.mu.Unlock()
@@ -233,23 +249,33 @@ func (u *userServer) retire(conn *client.Client) {
 
 // connect gives the connection that there is, or makes one.
 func (u *userServer) connect(ctx context.Context) (*client.Client, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stop := context.AfterFunc(u.ctx, cancel) //nolint:contextcheck // that of the server is another one, and ends this too
-	defer stop()
 	select {
 	case u.gate <- struct{}{}:
+	case <-u.closing:
+		return nil, u.calledOff(ctx)
 	case <-ctx.Done():
 		return nil, u.calledOff(ctx)
 	}
 	defer func() { <-u.gate }()
-	if ctx.Err() != nil { // both may have come at once
+	if u.closed() || ctx.Err() != nil { // both may have come at once
 		return nil, u.calledOff(ctx)
 	}
 	if conn := u.current(); conn != nil {
 		return conn, nil
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	u.mu.Lock()
+	if u.closed() {
+		u.mu.Unlock()
+		return nil, u.calledOff(ctx)
+	}
+	u.stopStart = cancel
+	defer func() {
+		u.mu.Lock()
+		u.stopStart = nil
+		u.mu.Unlock()
+	}()
 	entry, before := u.entry, []<-chan struct{}{u.after}
 	if u.ending != nil {
 		u.ending.End()
@@ -278,11 +304,20 @@ func (u *userServer) connect(ctx context.Context) (*client.Client, error) {
 	return conn, nil
 }
 
+func (u *userServer) closed() bool {
+	select {
+	case <-u.closing:
+		return true
+	default:
+		return false
+	}
+}
+
 func (u *userServer) calledOff(ctx context.Context) error {
-	if u.ctx.Err() != nil {
+	if u.closed() {
 		return &serverError{server: u.Name(), what: " is no longer available"}
 	}
-	return ctx.Err()
+	return context.Cause(ctx)
 }
 
 // current gives the connection if it still holds.
@@ -325,7 +360,7 @@ func (u *userServer) learn(conn *client.Client) {
 	u.offer.kept = false
 	entry := u.entry
 	u.mu.Unlock()
-	if u.ctx.Err() == nil {
+	if !u.closed() {
 		u.s.h.keepTools(entry, conn)
 	}
 }
@@ -334,7 +369,16 @@ func (u *userServer) learn(conn *client.Client) {
 // once. Whoever wants to connect after that is told that it is gone.
 func (u *userServer) close() {
 	defer close(u.gone)
-	u.leave()
+	u.mu.Lock()
+	close(u.closing)
+	if u.stopStart != nil {
+		u.stopStart()
+	}
+	if u.idle != nil {
+		u.idle.Stop()
+		u.idle = nil
+	}
+	u.mu.Unlock()
 	u.gate <- struct{}{} // for good; a start that is under way ends first
 	u.mu.Lock()
 	open := []*client.Client{u.conn, u.ending}

@@ -11,27 +11,24 @@ import (
 	"time"
 )
 
-// trouble is what the system's store answers instead, if it isn't nil.
-type trouble struct{ reading, writing error }
+// trouble fails just this store's reads or writes.
+type trouble struct {
+	backend
+	reading, writing error
+}
 
-func breaks(t *testing.T) *trouble {
-	t.Helper()
-	fail := &trouble{}
-	oldGet, oldSet := get, set
-	t.Cleanup(func() { get, set = oldGet, oldSet })
-	get = func(ctx context.Context, service, account string) ([]byte, error) {
-		if fail.reading != nil {
-			return nil, fail.reading
-		}
-		return oldGet(ctx, service, account)
+func (f *trouble) Get(ctx context.Context, name string) ([]byte, error) {
+	if f.reading != nil {
+		return nil, f.reading
 	}
-	set = func(ctx context.Context, service, account string, key []byte) error {
-		if fail.writing != nil {
-			return fail.writing
-		}
-		return oldSet(ctx, service, account, key)
+	return f.backend.Get(ctx, name)
+}
+
+func (f *trouble) Set(ctx context.Context, name string, key []byte) error {
+	if f.writing != nil {
+		return f.writing
 	}
-	return fail
+	return f.backend.Set(ctx, name, key)
 }
 
 func wantFresh(t *testing.T, s *Store, want string) {
@@ -67,10 +64,10 @@ func TestFresh(t *testing.T) {
 // What the system can't keep is known until the program ends, unless another
 // program has something newer.
 func TestNotKept(t *testing.T) {
-	newFake(t)
-	fail := breaks(t)
+	memory := &Memory{}
+	fail := &trouble{backend: memory}
 	burnt := errors.New("burnt")
-	s, theirs := New(), New()
+	s, theirs := newStore(fail), memory.Store()
 	keep := func(key string) {
 		t.Helper()
 		err := s.Keep(t.Context(), "bakery", []byte(key))
@@ -123,20 +120,20 @@ func TestNotKept(t *testing.T) {
 }
 
 // A store that hangs has not kept it either.
+type stalled struct{ backend }
+
+func (stalled) Set(ctx context.Context, _ string, _ []byte) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
 func TestNotKeptInTime(t *testing.T) {
-	newFake(t)
-	was, oldSet := limit, set
-	t.Cleanup(func() { limit, set = was, oldSet })
-	limit = 10 * time.Millisecond
-	set = func(ctx context.Context, _, _ string, _ []byte) error {
-		<-ctx.Done()
-		return ctx.Err()
-	}
-	s := New()
+	s := newStore(stalled{&Memory{}})
+	s.limit = 10 * time.Millisecond
 	if err := s.Keep(t.Context(), "bakery", []byte("first")); !errors.Is(err, ErrNotKept) {
 		t.Errorf("got %v", err)
 	}
-	limit = was
+	s.limit = longest
 	wantFresh(t, s, "first")
 }
 
@@ -181,9 +178,10 @@ func TestUpdate(t *testing.T) {
 }
 
 func TestUpdateEnds(t *testing.T) {
-	newFake(t)
+	memory := &Memory{}
+	fail := &trouble{backend: memory}
 	folder := t.TempDir()
-	s := New()
+	s := newStore(fail)
 	update := func(ctx context.Context, change func(context.Context, []byte) ([]byte, error)) error {
 		return s.Update(ctx, folder, "bakery", change)
 	}
@@ -203,7 +201,7 @@ func TestUpdateEnds(t *testing.T) {
 	}); err != nil {
 		t.Error(err)
 	}
-	wantFresh(t, New(), "first")
+	wantFresh(t, memory.Store(), "first")
 	if err := update(ctx, never); !errors.Is(err, context.Canceled) {
 		t.Errorf("got %v", err)
 	}
@@ -233,7 +231,6 @@ func TestUpdateEnds(t *testing.T) {
 	}
 	unlock()
 
-	fail := breaks(t)
 	fail.reading = ErrLocked
 	if err := update(t.Context(), never); !errors.Is(err, ErrLocked) {
 		t.Errorf("got %v", err)
@@ -245,12 +242,10 @@ func TestUpdateEnds(t *testing.T) {
 }
 
 func TestInMemoryKeepsLongKeys(t *testing.T) {
-	oldGet, oldSet, oldRemove := get, set, remove
-	t.Cleanup(func() { get, set, remove = oldGet, oldSet, oldRemove })
-	InMemory()
+	memory := &Memory{}
 	long := bytes.Repeat([]byte("rye"), 10000)
-	if err := New().Keep(t.Context(), "bakery", long); err != nil {
+	if err := memory.Store().Keep(t.Context(), "bakery", long); err != nil {
 		t.Fatal(err)
 	}
-	wantFresh(t, New(), string(long))
+	wantFresh(t, memory.Store(), string(long))
 }

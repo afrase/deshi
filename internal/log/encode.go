@@ -1,11 +1,12 @@
 package log
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/afrase/deshi/internal/orderedjson"
 )
 
 // head is what every line begins with. The body's own fields follow.
@@ -45,29 +46,17 @@ func decodeBody[T Body](line []byte) (Body, error) {
 // newer versions of Go also write U+2028 and U+2029 as escapes. Doing it
 // again changes nothing, so what was read back once stays as it is.
 func encode(r Record) ([]byte, error) {
-	line, err := marshal(head{r.N, r.Time, r.Body.kind()})
+	line, err := orderedjson.Encode(head{r.N, r.Time, r.Body.kind()})
 	if err != nil {
 		return nil, err
 	}
-	body, err := marshal(r.Body)
+	body, err := orderedjson.Encode(r.Body)
 	if err != nil {
 		return nil, err
 	}
 	line[len(line)-1] = ',' // one object: {head} and {body} become {head,body}
 	line = append(line, body[1:]...)
 	return append(line, '\n'), nil
-}
-
-// marshal is json.Marshal without the escapes for HTML, which would change
-// raw JSON and make text longer.
-func marshal(v any) ([]byte, error) {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
 
 // decode reads the line that belongs at place n.

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/afrase/deshi/internal/orderedjson"
 )
 
 // Kind says what went wrong with a request, in a word to act on.
@@ -238,7 +240,7 @@ func plain(body []byte) string {
 	// Written anew, JSON has no needless escapes, which could hide a key.
 	var v any
 	if json.Unmarshal(body, &v) == nil {
-		if anew, err := Encode(v); err == nil {
+		if anew, err := orderedjson.Encode(v); err == nil {
 			return string(anew)
 		}
 	}

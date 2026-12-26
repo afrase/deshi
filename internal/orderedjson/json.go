@@ -1,0 +1,107 @@
+// Package orderedjson reads and writes JSON without reordering object fields.
+package orderedjson
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+)
+
+// Object is a JSON object whose fields keep their order and their bytes.
+type Object []Field
+
+// Field is one field of an Object.
+type Field struct {
+	Name  string
+	Value json.RawMessage
+}
+
+// ParseObject reads a JSON object.
+func ParseObject(data []byte) (Object, error) {
+	if !json.Valid(data) || !IsObject(data) {
+		return nil, errors.New("it is not a JSON object")
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if _, err := dec.Token(); err != nil { // the opening brace
+		return nil, err
+	}
+	o := Object{}
+	at := map[string]int{} // With would look through all of them for each
+	for dec.More() {
+		name, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil, err
+		}
+		s, ok := name.(string)
+		if !ok {
+			continue
+		}
+		if i, twice := at[s]; twice {
+			o[i].Value = value
+			continue
+		}
+		at[s] = len(o)
+		o = append(o, Field{s, value})
+	}
+	return o, nil
+}
+
+// IsObject tells an object from other valid JSON.
+func IsObject(data []byte) bool {
+	return bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("{"))
+}
+
+// Get gives a field's value, or nil.
+func (o Object) Get(name string) json.RawMessage {
+	for _, f := range o {
+		if f.Name == name {
+			return f.Value
+		}
+	}
+	return nil
+}
+
+// With changes a field where it stands, or adds it at the end. The result
+// takes the place of o, as with append.
+func (o Object) With(name string, value json.RawMessage) Object {
+	for i, f := range o {
+		if f.Name == name {
+			o[i].Value = value
+			return o
+		}
+	}
+	return append(o, Field{name, value})
+}
+
+// MarshalJSON writes the fields in their order.
+func (o Object) MarshalJSON() ([]byte, error) {
+	out := []byte{'{'}
+	for i, f := range o {
+		if i > 0 {
+			out = append(out, ',')
+		}
+		name, err := Encode(f.Name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(append(append(out, name...), ':'), f.Value...)
+	}
+	return append(out, '}'), nil
+}
+
+// Encode is json.Marshal without the escapes for HTML, which would change
+// raw JSON. The log writes JSON the same way, so what has gone through here
+// has the same bytes when it is read back.
+func Encode(v any) (json.RawMessage, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+}

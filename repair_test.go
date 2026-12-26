@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/afrase/deshi/fake"
+	"github.com/afrase/deshi/internal/keys"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/shell"
 	"github.com/afrase/deshi/internal/view"
@@ -346,7 +347,7 @@ func TestCrashHelper(t *testing.T) {
 	if point := os.Getenv(crashEnv); point == beforeRecord || point == afterRecord {
 		c.Env = holdsAt(point, sessions)
 	}
-	h, err := New(c)
+	h, err := newHarness(c, new(keys.Memory).Store())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,7 +482,7 @@ func TestAChatIsFreeWhenItIsQuiet(t *testing.T) {
 	c := b.create()
 	c.say("Start the server")
 	c.ends(1)
-	other, err := New(b.config)
+	other, err := newHarness(b.config, b.memory.Store())
 	b.must(err)
 	s, err := other.Open(t.Context(), c.id)
 	b.must(err)

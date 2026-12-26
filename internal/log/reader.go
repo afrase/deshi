@@ -1,10 +1,8 @@
 package log
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 )
@@ -55,9 +53,12 @@ func (r *Reader) Next() (Record, error) {
 
 // again forgets what was read of the next line.
 func (r *Reader) again() error {
-	_, err := r.f.Seek(r.lines.size, io.SeekStart)
-	r.lines.r = bufio.NewReader(r.f)
-	return err
+	prefix, err := snapshot(r.f, r.lines.size)
+	if err != nil {
+		return err
+	}
+	r.lines.r.Reset(prefix)
+	return nil
 }
 
 // Close closes the file.

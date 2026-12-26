@@ -16,6 +16,7 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -53,8 +54,9 @@ type web struct {
 	base    *http.Transport
 	clean   blank
 	sieve   *sieve
-	ctx     context.Context //nolint:containedctx // that of the answers to the server's own requests
-	over    context.CancelFunc
+
+	mu      sync.Mutex
+	replies map[jsonrpc.ID]context.CancelFunc // nil after leave
 	// missed is called when a notice of the server may have been lost.
 	missed func()
 	// lost is called when the server knows the session no more.
@@ -76,7 +78,7 @@ func newWeb(config Config, clean blank, sieve *sieve) (*web, error) {
 		// Or each of many answers to the server would need a connection of its own.
 		MaxIdleConnsPerHost: maxAsked,
 	}}
-	w.ctx, w.over = context.WithCancel(context.Background())
+	w.replies = make(map[jsonrpc.ID]context.CancelFunc)
 	w.headers.Set("User-Agent", config.Client)
 	for name, value := range config.Headers {
 		w.headers.Set(name, value)
@@ -97,7 +99,14 @@ func (w *web) begin() sdk.Transport {
 
 // leave calls off the answers to the server's own requests, for which the SDK
 // would wait without an end.
-func (w *web) leave() { w.over() }
+func (w *web) leave() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, cancel := range w.replies {
+		cancel()
+	}
+	w.replies = nil
+}
 
 func (w *web) end(session io.Closer) {
 	w.leave()
@@ -157,7 +166,7 @@ func (w *web) RoundTrip(req *http.Request) (resp *http.Response, err error) {
 	}()
 	if id, ok := replyTo(req); ok {
 		defer w.sieve.answered(id)
-		return w.reply(req) //nolint:contextcheck // the SDK's is never done
+		return w.reply(req, id)
 	}
 	d := deliveryOf(req.Context())
 	req = req.Clone(req.Context())
@@ -214,10 +223,22 @@ func replyTo(req *http.Request) (jsonrpc.ID, bool) {
 // reply sends such an answer. The SDK sends it with a context that is never done,
 // and closes no connection before it has arrived. So this one has a limit, and
 // ends with the connection.
-func (w *web) reply(req *http.Request) (*http.Response, error) {
-	ctx, cancel := context.WithTimeout(w.ctx, replyLimit)
+func (w *web) reply(req *http.Request, id jsonrpc.ID) (*http.Response, error) {
+	ctx, cancel := context.WithTimeout(req.Context(), replyLimit)
 	defer cancel()
 	req = req.Clone(ctx)
+	w.mu.Lock()
+	if w.replies == nil {
+		w.mu.Unlock()
+		return nil, errClosed
+	}
+	w.replies[id] = cancel // the sieve admits each id once until answered
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		delete(w.replies, id)
+		w.mu.Unlock()
+	}()
 	maps.Copy(req.Header, w.headers)
 	resp, err := w.next.RoundTrip(req)
 	if err != nil {

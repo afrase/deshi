@@ -115,11 +115,8 @@ func TestLocked(t *testing.T) {
 // asks nor the one behind.
 func TestNoAnswer(t *testing.T) {
 	newFake(t).hang(t)
-	was := limit
-	t.Cleanup(func() { limit = was })
-
-	limit = time.Hour
 	s := New()
+	s.limit = time.Hour
 	first, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
@@ -139,8 +136,8 @@ func TestNoAnswer(t *testing.T) {
 		t.Errorf("given up: %v", err)
 	}
 
-	limit = 100 * time.Millisecond
-	if _, err := New().Get(t.Context(), "bakery"); err == nil || !strings.Contains(err.Error(), "gave no answer") {
+	s.limit = 100 * time.Millisecond
+	if _, err := s.Get(t.Context(), "bakery"); err == nil || !strings.Contains(err.Error(), "gave no answer") {
 		t.Errorf("over the limit: %v", err)
 	}
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/orderedjson"
 	"github.com/afrase/deshi/internal/view"
 )
 
@@ -152,7 +153,7 @@ func (a *Adapter) Build(r api.Request) ([]byte, error) {
 		}
 		b.Input = append(b.Input, items...)
 	}
-	data, err := api.Encode(b)
+	data, err := orderedjson.Encode(b)
 	if extra := string(a.conn.Extra); err != nil || extra == "" || extra == "null" {
 		return data, err
 	}
@@ -206,7 +207,7 @@ func replyItems(r view.Reply) ([]any, error) {
 			input = c.Input
 		default:
 			var err error
-			if input, err = api.Encode(arguments{c.Command, c.Wait}); err != nil {
+			if input, err = orderedjson.Encode(arguments{c.Command, c.Wait}); err != nil {
 				return nil, err
 			}
 		}
@@ -240,11 +241,11 @@ func rawItems(r view.Reply) ([]any, error) {
 		if items[i].Type == "reasoning" {
 			continue
 		}
-		o, err := api.ParseObject(raw)
+		o, err := orderedjson.ParseObject(raw)
 		if err != nil {
 			return nil, fmt.Errorf("a reply's own JSON: %w", err)
 		}
-		out = append(out, slices.DeleteFunc(o, func(f api.Field) bool { return f.Name == "id" }))
+		out = append(out, slices.DeleteFunc(o, func(f orderedjson.Field) bool { return f.Name == "id" }))
 	}
 	if len(out) == 0 {
 		return nil, errors.New("a reply has nothing to send back")

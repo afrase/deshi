@@ -494,3 +494,27 @@ func TestCloseTakesAllWithIt(t *testing.T) {
 	}
 	v.Close()
 }
+
+func TestConnectionOutlivesTheStart(t *testing.T) {
+	for _, w := range ways {
+		t.Run(string(w), func(t *testing.T) {
+			config, v := configOf(t, w, mcptest.Script{})
+			start, cancel := context.WithCancelCause(t.Context())
+			c, err := Connect(start, config)
+			cancel(errEnough)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			v.Client = c
+			v.call(t, "echo", "{}")
+			call, stop := c.during(t.Context())
+			defer stop()
+			c.End()
+			wait(t, call.Done(), "the end of the call")
+			if !errors.Is(context.Cause(call), errClosed) || !errors.Is(c.Ready(t.Context()), errClosed) {
+				t.Fatal("the end of the connection lost its cause")
+			}
+		})
+	}
+}

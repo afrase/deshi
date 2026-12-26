@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/files"
+	"github.com/afrase/deshi/internal/orderedjson"
 )
 
 const (
@@ -64,7 +64,7 @@ func (s *Store) List() ([]Server, error) {
 	return s.servers(ownFormat, s.Path(), entries), nil
 }
 
-func (s *Store) servers(f format, source string, entries api.Object) []Server {
+func (s *Store) servers(f format, source string, entries orderedjson.Object) []Server {
 	var all []Server
 	for _, e := range entries {
 		server := f.read(e.Name, source, e.Value)
@@ -85,7 +85,7 @@ func (s *Store) Save(server Server) error {
 	if err := server.checkToSave(); err != nil {
 		return fmt.Errorf("the server %q can't be saved: %w", server.Name, err)
 	}
-	return s.change(func(entries api.Object) (api.Object, error) {
+	return s.change(func(entries orderedjson.Object) (orderedjson.Object, error) {
 		old := entries.Get(server.Name)
 		if err := ownFormat.keeps(old, server); err != nil {
 			return nil, fmt.Errorf("the server %q can't be saved: %w", server.Name, err)
@@ -101,7 +101,7 @@ func (s *Store) SaveEntry(name string, entry json.RawMessage) error {
 	if _, err := s.checkEntry(ownFormat, name, entry); err != nil {
 		return err
 	}
-	return s.change(func(entries api.Object) (api.Object, error) { return entries.With(name, entry), nil })
+	return s.change(func(entries orderedjson.Object) (orderedjson.Object, error) { return entries.With(name, entry), nil })
 }
 
 func (s *Store) checkEntry(f format, name string, entry json.RawMessage) (Server, error) {
@@ -123,12 +123,12 @@ func (s *Store) checkEntry(f format, name string, entry json.RawMessage) (Server
 // Turn turns a server on or off. Nothing else in its entry changes, so it works
 // for one that can't be used too.
 func (s *Store) Turn(name string, on bool) error {
-	return s.change(func(entries api.Object) (api.Object, error) {
+	return s.change(func(entries orderedjson.Object) (orderedjson.Object, error) {
 		raw := entries.Get(name)
 		if raw == nil {
 			return nil, noServer(name)
 		}
-		entry, err := api.ParseObject(raw)
+		entry, err := orderedjson.ParseObject(raw)
 		if err != nil {
 			return nil, fmt.Errorf("the entry of the server %q is not a JSON object", start(name))
 		}
@@ -137,7 +137,7 @@ func (s *Store) Turn(name string, on bool) error {
 		} else {
 			entry = entry.With(fieldEnabled, json.RawMessage("false"))
 		}
-		raw, err = api.Encode(entry)
+		raw, err = orderedjson.Encode(entry)
 		return entries.With(name, raw), err
 	})
 }
@@ -164,13 +164,13 @@ func (s Server) checkToSave() error {
 // Remove takes a server out of the file, also one that can't be used, and
 // forgets its tools. What the key store has for it is the caller's.
 func (s *Store) Remove(name string) error {
-	return s.change(func(entries api.Object) (api.Object, error) {
+	return s.change(func(entries orderedjson.Object) (orderedjson.Object, error) {
 		return s.without(entries, s.Path(), name)
 	})
 }
 
 // without is for a caller that has the lock.
-func (s *Store) without(entries api.Object, source, name string) (api.Object, error) {
+func (s *Store) without(entries orderedjson.Object, source, name string) (orderedjson.Object, error) {
 	if entries.Get(name) == nil {
 		return nil, noServer(name)
 	}
@@ -178,21 +178,21 @@ func (s *Store) without(entries api.Object, source, name string) (api.Object, er
 }
 
 // drop takes the place of o, as With does.
-func drop(o api.Object, name string) api.Object {
-	return slices.DeleteFunc(o, func(f api.Field) bool { return f.Name == name })
+func drop(o orderedjson.Object, name string) orderedjson.Object {
+	return slices.DeleteFunc(o, func(f orderedjson.Field) bool { return f.Name == name })
 }
 
 var errDeadLink = errors.New("it is a link to nothing")
 
 // read gives the file's object, and the servers in it.
-func (s *Store) read() (whole, entries api.Object, err error) {
+func (s *Store) read() (whole, entries orderedjson.Object, err error) {
 	f, err := os.Open(s.Path())
 	if errors.Is(err, fs.ErrNotExist) {
 		// What a link leads to may only be away for now, as on a disk that isn't there.
 		if _, err := os.Lstat(s.Path()); err == nil {
 			return nil, nil, fmt.Errorf("%s can't be read: %w", s.Path(), errDeadLink)
 		}
-		return api.Object{}, api.Object{}, nil
+		return orderedjson.Object{}, orderedjson.Object{}, nil
 	}
 	if err != nil {
 		return nil, nil, err
@@ -207,8 +207,8 @@ func (s *Store) read() (whole, entries api.Object, err error) {
 
 // change reads the servers, changes them and writes them back, while no other
 // program does the same. A file that can't be read is left as it is.
-func (s *Store) change(do func(api.Object) (api.Object, error)) error {
-	return s.rewrite(func(whole, entries api.Object) (api.Object, error) {
+func (s *Store) change(do func(orderedjson.Object) (orderedjson.Object, error)) error {
+	return s.rewrite(func(whole, entries orderedjson.Object) (orderedjson.Object, error) {
 		entries, err := do(entries)
 		if err != nil {
 			return nil, err
@@ -217,13 +217,13 @@ func (s *Store) change(do func(api.Object) (api.Object, error)) error {
 	})
 }
 
-func with(o api.Object, name string, value api.Object) (api.Object, error) {
-	raw, err := api.Encode(value)
+func with(o orderedjson.Object, name string, value orderedjson.Object) (orderedjson.Object, error) {
+	raw, err := orderedjson.Encode(value)
 	return o.With(name, raw), err
 }
 
 // rewrite is change for all of the file.
-func (s *Store) rewrite(do func(whole, entries api.Object) (api.Object, error)) error {
+func (s *Store) rewrite(do func(whole, entries orderedjson.Object) (orderedjson.Object, error)) error {
 	return files.Locked(s.lock(), func() error {
 		whole, entries, err := s.read()
 		if err != nil {
@@ -232,7 +232,7 @@ func (s *Store) rewrite(do func(whole, entries api.Object) (api.Object, error)) 
 		if whole, err = do(whole, entries); err != nil {
 			return err
 		}
-		raw, err := api.Encode(whole)
+		raw, err := orderedjson.Encode(whole)
 		if err != nil {
 			return err
 		}
@@ -247,7 +247,7 @@ func (s *Store) rewrite(do func(whole, entries api.Object) (api.Object, error)) 
 
 // parse reads a file of servers: an object that has them by name. Of two with
 // one name the last counts, as for every program that reads JSON.
-func parse(r io.Reader, most int64) (whole, entries api.Object, err error) {
+func parse(r io.Reader, most int64) (whole, entries orderedjson.Object, err error) {
 	data, err := io.ReadAll(io.LimitReader(r, most+1))
 	if err != nil {
 		return nil, nil, err
@@ -259,7 +259,7 @@ func parse(r io.Reader, most int64) (whole, entries api.Object, err error) {
 	if err := checkJSON(data); err != nil {
 		return nil, nil, err
 	}
-	if whole, err = api.ParseObject(data); err != nil {
+	if whole, err = orderedjson.ParseObject(data); err != nil {
 		return nil, nil, err
 	}
 	raw := whole.Get(fieldAll)
@@ -267,9 +267,9 @@ func parse(r io.Reader, most int64) (whole, entries api.Object, err error) {
 		return nil, nil, fmt.Errorf("the servers in it have to be in an object %q", fieldAll)
 	}
 	if raw == nil || string(raw) == "null" {
-		return whole, api.Object{}, nil
+		return whole, orderedjson.Object{}, nil
 	}
-	if entries, err = api.ParseObject(raw); err != nil {
+	if entries, err = orderedjson.ParseObject(raw); err != nil {
 		return nil, nil, fmt.Errorf("%q in it is not a JSON object", fieldAll)
 	}
 	return whole, entries, nil
@@ -287,10 +287,10 @@ func checkJSON(data []byte) error {
 
 // misplaced says whether a file has servers where nobody looks for them: at its
 // top, or in "servers", as some editors have it.
-func misplaced(whole api.Object) bool {
-	others, _ := api.ParseObject(whole.Get("servers")) // most have none
-	return slices.ContainsFunc(slices.Concat(whole, others), func(f api.Field) bool {
-		entry, err := api.ParseObject(f.Value)
+func misplaced(whole orderedjson.Object) bool {
+	others, _ := orderedjson.ParseObject(whole.Get("servers")) // most have none
+	return slices.ContainsFunc(slices.Concat(whole, others), func(f orderedjson.Field) bool {
+		entry, err := orderedjson.ParseObject(f.Value)
 		return err == nil && (entry.Get(fieldCommand) != nil || entry.Get(fieldURL) != nil)
 	})
 }

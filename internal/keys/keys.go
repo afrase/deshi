@@ -22,20 +22,32 @@ var (
 	ErrLocked = errors.New(lockedText)
 )
 
-// limit is the longest that one call may take.
-var limit = longest
+// backend is the storage behind one Store's cache.
+type backend interface {
+	Get(context.Context, string) ([]byte, error)
+	Set(context.Context, string, []byte) error
+	Delete(context.Context, string) error
+}
 
-// The system's store, each call once. Changed by InMemory only.
-var (
-	get    = systemGet
-	set    = systemSet
-	remove = systemRemove
-)
+type system string // the service name
+
+func (s system) Get(ctx context.Context, name string) ([]byte, error) {
+	return systemGet(ctx, string(s), name)
+}
+
+func (s system) Set(ctx context.Context, name string, key []byte) error {
+	return systemSet(ctx, string(s), name, key)
+}
+
+func (s system) Delete(ctx context.Context, name string) error {
+	return systemRemove(ctx, string(s), name)
+}
 
 // Store is the system's store. It remembers the keys it has read, so the
 // system is asked for each one once. It may be used by many at a time.
 type Store struct {
-	service string        // what the items are kept under
+	backend backend
+	limit   time.Duration // the longest that one call may take
 	turn    chan struct{} // holds a token while a call runs
 
 	mu    sync.Mutex        // for the two maps; only a caller whose turn it is changes them
@@ -48,8 +60,10 @@ type Store struct {
 // New gives the store with this program's keys.
 func New() *Store { return open("deshi") }
 
-func open(service string) *Store {
-	return &Store{service: service, turn: make(chan struct{}, 1), known: map[string][]byte{}, unkept: map[string][]byte{}}
+func open(service string) *Store { return newStore(system(service)) }
+
+func newStore(b backend) *Store {
+	return &Store{backend: b, limit: longest, turn: make(chan struct{}, 1), known: map[string][]byte{}, unkept: map[string][]byte{}}
 }
 
 // Get reads the key of an account, or gives ErrNotFound. For one that is known it
@@ -66,7 +80,7 @@ func (s *Store) Get(ctx context.Context, account string) (key []byte, err error)
 		if key = s.knows(account); key != nil { // another was faster
 			return nil
 		}
-		read, err := get(ctx, s.service, account)
+		read, err := s.backend.Get(ctx, account)
 		if err != nil {
 			return err
 		}
@@ -95,7 +109,7 @@ func (s *Store) know(account string, key []byte) {
 func (s *Store) Set(ctx context.Context, account string, key []byte) error {
 	return s.call(ctx, func(ctx context.Context) error {
 		s.drop(account)
-		if err := set(ctx, s.service, account, key); err != nil {
+		if err := s.backend.Set(ctx, account, key); err != nil {
 			return err
 		}
 		s.know(account, key)
@@ -107,7 +121,7 @@ func (s *Store) Set(ctx context.Context, account string, key []byte) error {
 func (s *Store) Delete(ctx context.Context, account string) error {
 	return s.call(ctx, func(ctx context.Context) error {
 		s.drop(account)
-		if err := remove(ctx, s.service, account); !errors.Is(err, ErrNotFound) {
+		if err := s.backend.Delete(ctx, account); !errors.Is(err, ErrNotFound) {
 			return err
 		}
 		return nil
@@ -131,7 +145,7 @@ func (s *Store) call(ctx context.Context, do func(context.Context) error) error 
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	within, cancel := context.WithTimeout(ctx, limit)
+	within, cancel := context.WithTimeout(ctx, s.limit)
 	defer cancel()
 	err := do(within)
 	switch {
@@ -140,7 +154,7 @@ func (s *Store) call(ctx context.Context, do func(context.Context) error) error 
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case within.Err() != nil:
-		return fmt.Errorf("the %s gave no answer in %s", storeName, limit.Round(time.Second))
+		return fmt.Errorf("the %s gave no answer in %s", storeName, s.limit.Round(time.Second))
 	}
 	return err
 }

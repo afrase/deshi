@@ -12,8 +12,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/instructions"
+	"github.com/afrase/deshi/internal/orderedjson"
 )
 
 const projectName = ".mcp.json"
@@ -124,7 +124,7 @@ func holds(dir, home string) bool {
 }
 
 // read gives the object in the file, the servers in that, and the text.
-func (f *projectFile) read() (whole, entries api.Object, text []byte, err error) {
+func (f *projectFile) read() (whole, entries orderedjson.Object, text []byte, err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("%s can't be read: %w", f.path, err)

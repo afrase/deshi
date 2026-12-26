@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/afrase/deshi/internal/connect"
+	"github.com/afrase/deshi/internal/orderedjson"
 )
 
 // supported has whatever the server wrote. In a *bool a "yes" would be a no.
@@ -42,7 +43,7 @@ func (c *capabilities) adaptive() *bool {
 // efforts gives nil if the server says nothing of them, and an empty list if
 // it says that there are none.
 func (c *capabilities) efforts() []string {
-	fields, err := ParseObject(c.Effort)
+	fields, err := orderedjson.ParseObject(c.Effort)
 	if err != nil {
 		return nil
 	}

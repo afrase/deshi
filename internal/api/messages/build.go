@@ -11,6 +11,7 @@ import (
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/orderedjson"
 	"github.com/afrase/deshi/internal/view"
 )
 
@@ -130,7 +131,7 @@ func (a *Adapter) Build(r api.Request) ([]byte, error) {
 		}
 		b.Messages = append(b.Messages, out)
 	}
-	data, err := api.Encode(b)
+	data, err := orderedjson.Encode(b)
 	if extra := string(a.conn.Extra); err != nil || extra == "" || extra == "null" {
 		return data, err
 	}

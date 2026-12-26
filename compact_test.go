@@ -321,7 +321,7 @@ func TestCompactRefuses(t *testing.T) {
 	}
 	close(silence)
 	c.ends(1)
-	other, err := New(b.config)
+	other, err := newHarness(b.config, b.memory.Store())
 	b.must(err)
 	s, err := other.Open(t.Context(), c.id)
 	b.must(err)

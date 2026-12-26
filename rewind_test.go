@@ -345,7 +345,7 @@ func TestAPointThatIsGone(t *testing.T) {
 	c.say("Slice")
 	c.ends(2)
 	stale := c.history()
-	other, err := New(b.config)
+	other, err := newHarness(b.config, b.memory.Store())
 	b.must(err)
 	s, err := other.Open(t.Context(), c.id)
 	b.must(err)
@@ -368,7 +368,7 @@ func TestAPointThatIsGone(t *testing.T) {
 
 	c.do(func() { b.must(c.load()) })
 	defer c.do(c.unload)
-	third, err := New(b.config)
+	third, err := newHarness(b.config, b.memory.Store())
 	b.must(err)
 	s, err = third.Open(t.Context(), c.id)
 	b.must(err)
