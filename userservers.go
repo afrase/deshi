@@ -1,7 +1,6 @@
 package deshi
 
 import (
-	"cmp"
 	"maps"
 	"slices"
 	"sync"
@@ -20,7 +19,7 @@ type userServers struct {
 	mu           sync.Mutex
 	last         int64            // the look that the rest is from
 	own, project []servers.Server // as the files could last be read
-	unsure       error            // why nobody knows which of project the user has turned off; nil: it is known
+	unsure       error            // why nobody knows which of project the user has turned off now; nil: it is known
 	all          []*userServer
 	gone         map[string]<-chan struct{} // by name: closed when the last one that left is gone
 	closed       bool
@@ -52,11 +51,9 @@ func (us *userServers) look() {
 		us.project = nil
 	} else if project, err := h.servers.Project(folder, h.user); err != nil {
 		h.config.Log.Warn("a project's tool servers could not be read", "chat", us.s.id, "error", err)
-		// If there are some beside the error, it is the user's file that is broken. Its
-		// project's servers stay too, but none is called: see barred.
-		if project == nil {
-			err = cmp.Or(ownErr, us.unsure)
-		}
+		// Its servers stay too, but none is called, whichever of the two files is
+		// broken: see barred. What the user has turned off is put into those that
+		// Project reads, so it isn't in the ones from before.
 		us.unsure = err
 	} else {
 		us.project, us.unsure = project, nil

@@ -243,3 +243,42 @@ func TestNobodyKnowsIfAProjectsServerIsOff(t *testing.T) {
 		})
 	}
 }
+
+// While the project's file is broken, what the user has turned off by hand in their
+// own can't be matched with it.
+func TestAProjectsServerIsTurnedOffWhileItsFileIsBroken(t *testing.T) {
+	calls := fake.Reply{echoes("shop", "rye"), echoes("own", "oat")}
+	b := larder(t, nil, calls, yes, calls, yes, calls, yes)
+	shop, journal := program(t, "shop", mcptest.Script{})
+	own, _ := program(t, "own", mcptest.Script{})
+	b.must(b.SaveMCPServer(own))
+	b.must(b.SaveProjectMCPEntry(b.folder, "shop", entryOf(t, shop)))
+	b.must(b.TurnProjectMCPServer(b.folder, "shop", false))
+	off, err := os.ReadFile(b.servers.Path())
+	b.must(err)
+	b.must(b.TurnProjectMCPServer(b.folder, "shop", true))
+	c := b.create()
+	c.asks("Bake")
+
+	file := filepath.Join(b.folder, ".mcp.json")
+	whole, err := os.ReadFile(file)
+	b.must(err)
+	b.must(os.WriteFile(file, append([]byte("<<<<<<< HEAD\n"), whole...), 0o600))
+	b.must(os.WriteFile(b.servers.Path(), off, 0o600))
+	c.asks("Again")
+	if got := c.result("c3"); !strings.HasPrefix(got, "[not run: shop can't be called until it is known again if the user has turned it off: ") || !strings.Contains(got, ".mcp.json can't be read") {
+		t.Errorf("got %q", got)
+	}
+	if got := c.result("c4"); got != "oat\n[done in T s]" {
+		t.Errorf("the user's own: %q", got)
+	}
+	if n := journal.Count("call echo"); n != 1 {
+		t.Errorf("it was called %d times", n)
+	}
+
+	b.must(os.WriteFile(file, whole, 0o600))
+	c.asks("And now?")
+	if got := c.result("c5"); !strings.HasPrefix(got, `[not run: there is no server "shop"`) {
+		t.Errorf("in the end: %q", got)
+	}
+}
