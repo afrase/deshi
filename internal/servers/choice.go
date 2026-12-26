@@ -2,16 +2,13 @@ package servers
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/afrase/deshi/internal/orderedjson"
+	"github.com/afrase/deshi/internal/project"
 )
 
 // fieldProjects is where the user's own file says which servers of a project are
@@ -137,70 +134,5 @@ func (f *projectFile) key() string {
 	if err != nil {
 		return filepath.Dir(f.path)
 	}
-	return filepath.Join(mainWorktree(top), below)
-}
-
-// mainWorktree gives the top of the main worktree for that of another one, or
-// the repository's own folder if it is bare. For everything else it is top. It
-// takes nobody's word for it: the repository has to know the worktree too.
-func mainWorktree(top string) string {
-	link := filepath.Join(top, ".git")
-	line, err := pathIn(link, "gitdir: ")
-	if err != nil {
-		return top
-	}
-	own := from(top, line)
-	back, err := pathIn(filepath.Join(own, "gitdir"), "")
-	if err != nil {
-		return top
-	}
-	is, err := os.Stat(link)
-	if err != nil {
-		return top
-	}
-	if info, err := os.Stat(from(own, back)); err != nil || !os.SameFile(is, info) {
-		return top
-	}
-	common, err := pathIn(filepath.Join(own, "commondir"), "")
-	if err != nil {
-		return top
-	}
-	repository, err := filepath.EvalSymlinks(from(own, common))
-	if err != nil {
-		return top
-	}
-	if filepath.Base(repository) == ".git" {
-		return filepath.Dir(repository)
-	}
-	return repository
-}
-
-// from gives a path that may be meant from a folder.
-func from(folder, path string) string {
-	if filepath.IsAbs(path) {
-		return path
-	}
-	return filepath.Join(folder, path)
-}
-
-// pathIn reads a file of git that has nothing but a path after prefix.
-func pathIn(path, prefix string) (string, error) {
-	const most = 8 << 10
-	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK, 0) //nolint:gosec // it is only read as a path
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
-		return "", errors.New("it is not a plain file")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, most))
-	if err != nil {
-		return "", err
-	}
-	line, ok := strings.CutPrefix(strings.TrimRight(string(data), "\r\n"), prefix)
-	if !ok || line == "" {
-		return "", errors.New("it has no path")
-	}
-	return line, nil
+	return filepath.Join(project.MainWorktree(top), below)
 }
