@@ -1,0 +1,256 @@
+# Embed deshi in Go
+
+Add deshi to a Go module that uses Go 1.26 or later.
+
+```sh
+go get github.com/afrase/deshi
+```
+
+Import `github.com/afrase/deshi`. A `deshi.Harness` manages connections
+and chats in one directory. A `deshi.Session` represents one open chat.
+The library leaves your working directory, environment, signal handlers,
+default HTTP client, and default logger unchanged.
+
+## Start a turn
+
+Set `Config.Home` to an absolute path. To reuse a [CLI connection](connections.md),
+use the full path to the CLI's home directory, normally `~/.deshi`.
+You can also use `harness.SaveConnection` and `harness.SetKey` to
+configure a connection in your program.
+
+This sketch assumes a connection named `work` and a `context.Context`
+named `ctx`. Replace both paths and the model ID. Check each error before
+you proceed.
+
+```go
+harness, err := deshi.New(deshi.Config{Home: "/absolute/folder", Program: "bakery"})
+// ...
+chat, err := harness.Create(ctx, "/src/bakery", deshi.Options{Connection: "work", Model: "MODEL"})
+// ...
+err = chat.Send(ctx, deshi.Prompt{Text: "The login test fails, fix it"})
+// ...
+for event, err := range chat.Events(ctx, 0) {
+	// deshi.Text, deshi.Reply, deshi.CommandResult, deshi.TurnEnded, ...
+}
+```
+
+`Send` returns when deshi records the prompt. The turn continues in the
+background. **Exit the loop on `deshi.TurnEnded`** to process a single
+turn. Otherwise, `Events` waits for more events until the session closes
+or the context ends.
+
+In a function that returns an error, use this loop body to print each
+reply and check the outcome.
+
+```go
+if err != nil {
+	return err
+}
+switch body := event.Body.(type) {
+case deshi.Reply:
+	fmt.Println(body.Text)
+case deshi.TurnEnded:
+	if body.Error != nil {
+		return body.Error
+	}
+	if body.How != "done" {
+		return fmt.Errorf("turn ended with %s", body.How)
+	}
+	return nil
+}
+```
+
+Call `harness.Close(ctx)` when your program finishes. It closes all open
+chats and stops their commands and servers. The [CLI implementation](../cmd/deshi/prompt.go)
+shows how to handle interruption and print only the last reply.
+
+## Follow events
+
+`chat.History(ctx)` returns the current history, including changes from
+other programs. To follow new events, call `chat.Events(ctx, n+1)`, where
+`n` is the highest event number in that history. Starting at zero also
+replays events that a rewind removed from the current history.
+
+A numbered event corresponds to a log record. Live events such as
+`deshi.Text` have `N == 0`. A slow reader can miss these fragments.
+Use `deshi.Reply` for the complete text. See [event.go](../event.go) for
+all event types.
+
+- `deshi.RequestVoid` means an attempt produced no usable reply. Its
+  `Again` field gives the next attempt time, or zero if no retry follows.
+- `deshi.OptionsChanged` reports changes such as an API switch or a
+  refusal of the requested effort.
+- `deshi.TurnEnded` gives the outcome in `How`. Only `"done"` indicates
+  success.
+
+## Control a turn
+
+| Method | When to use it |
+| --- | --- |
+| `chat.Steer` | Send another message during a turn. If it returns `false, nil`, use `Send` to start a new turn. |
+| `chat.Stop` | End the current turn. Earlier background commands can continue. |
+| `chat.Continue` | Resume after a failure, stop, or truncated reply without adding a message. |
+| `chat.Ask` | Ask a separate question about the chat. This runs no commands and adds no events or records. |
+
+To reopen a chat, pass its ID to `harness.Open`. After a crash, deshi
+tries to stop leftover commands and records the outcome of the
+interrupted turn. It [never repeats a call during recovery](adr/0002-record-before-execution.md).
+
+Several programs can share a home directory. Only one can work in a
+given chat at a time. A competing writer gets a `*deshi.BusyError`.
+Within one harness, use the same session for concurrent callers.
+
+## Rewind or fork a chat
+
+Pass the event number from `chat.History` to `chat.Rewind(ctx, at)`
+between turns.
+
+| Event | Result |
+| --- | --- |
+| `Input` | Return to just before the message. The returned prompt includes its text, ID, available images, and skill name. |
+| `RequestStarted`, `Reply`, `CommandStarted`, `CommandResult`, or `CommandEnded` | Return to just after the reply and all its commands. |
+| `Rewound` | Undo that rewind. |
+
+A rewind leaves files and running commands alone. If commands ran in
+the removed part, deshi tells the model with the next message. Read
+`chat.History` again after a `deshi.Rewound` event.
+
+`chat.Fork(ctx, at, folder)` creates an independent chat at the same
+points, even during a turn. Use `at == 0` for all completed turns. Pass
+an absolute path for a different working directory or `""` for the
+current one. Running commands stay with the original chat.
+
+The same log and connection settings produce identical request bytes.
+Reopened chats and forks use the current connection settings. Changes to
+`temperature`, the reasoning field, or a reply limit can change the
+request. See [how deshi builds requests](adr/0001-chat-log.md).
+
+## Shorten a chat
+
+As a chat approaches its context limit, deshi asks the model to summarize
+it. The next request continues from that summary. After a refusal, deshi
+can retry with fewer old images and tool outputs. It removes the oldest
+items first to save at least half the eligible bytes in each group.
+If the server rejects images, deshi omits all old images. The log keeps
+the originals.
+
+Use `chat.Compact(ctx, hint, false)` to request a summary. The hint tells
+the model what to keep. If the server keeps refusing requests, call
+`chat.Compact(ctx, "", true)`. This sets `plain` to `true` and uses a list
+of the user's messages as the summary. It requires no model or network
+request.
+
+## Customize the system prompt
+
+Use `Config.System` to append instructions for your program. Use
+`Config.Prompt` to replace the default text. Start with
+`deshi.DefaultPrompt()` to keep its `{folder}`, `{system}`, and `{date}`
+placeholders and its explanation of `<note>` tags. A chat and its forks
+keep the original system prompt.
+
+## Provide tools
+
+Implement [`deshi.ToolServer`](../tool.go) to provide tools from your
+program. The [shelf example](../example_test.go) defines a tool that
+counts loaves.
+
+```go
+chat.Serve(shelf{}) // it has the methods Name, Tools and Call
+```
+
+`Serve` replaces the host's current list of servers. Call it again after
+a fork or reopen. A host server takes precedence over a configured server
+with the same name. Reserve host names with `Config.ServerNames`.
+
+The model uses [one fixed tool](adr/0003-fixed-tools.md), `mcp`, to list,
+inspect, and call server tools. A call produces `deshi.CommandStarted`
+with the server and tool names, then `deshi.CommandResult`. A lookup
+produces only the result. The chat directory holds the full output.
+Use `Config.Fit` to resize images for the model.
+
+`chat.Stop` stops waiting for a tool immediately. The server may still
+complete the operation. Set `Tool.Asks` for a tool that waits for the
+user. If the user sends a message with `chat.Steer`, deshi withdraws the
+question.
+
+## Manage MCP servers
+
+The harness also reads [user and project servers](mcp.md). By default,
+chats can start project servers without confirmation. Set
+`Config.ProjectServers` to decide which directories to trust. In that
+callback, inspect `harness.ProjectMCPServers`. Calling `harness.MCPServers`
+there would invoke the callback again.
+
+| Task | Harness methods |
+| --- | --- |
+| List servers and their state without starting them | `MCPServers` |
+| Connect to servers and check their tools | `CheckMCPServers` |
+| Edit a user's servers | `SaveMCPServer`, `DeleteMCPServer`, `TurnMCPServer` |
+| Replace a user's JSON entry | Read `MCPServer.Entry`, then call `SaveMCPEntry`. |
+| Edit a shared `.mcp.json` | `SaveProjectMCPEntry`, `DeleteProjectMCPServer` |
+| Enable or disable a project server for one user across worktrees | `TurnProjectMCPServer` |
+
+`MCPState.Project` identifies project servers. If no project file exists,
+`SaveProjectMCPEntry` creates one at the repository root or in the
+specified directory outside a repository. Project entries use
+milliseconds for `timeout`. Personal entries use seconds.
+
+If a server reports a `*deshi.SignInError`, call `harness.SignIn`.
+Its callback receives the URL to open in a browser. Pass the URL directly
+to the browser. Never pass it through a shell. Use `harness.SignOut` to
+end the login.
+
+A `deshi.MCPServer` can contain secrets, including literal keys. Hide
+these values in your interface. `Variables` lists the environment
+variables that the entry references.
+
+## Skills
+
+Chats discover [skills](skills.md) automatically. `harness.Skills` lists
+the skills and explains why some are unavailable. `harness.SkillPlaces`
+lists the directories it checked. Offer slash commands only for entries
+with `ForUser` set. `harness.TurnSkill` changes the user's preference
+across directories. Open chats see the change with the next message.
+
+Set `Prompt.Slash` to the words the user typed. Exclude any text your
+program adds to `Prompt.Text`.
+
+```go
+err = chat.Send(ctx, deshi.Prompt{Text: quote + words, Slash: words}) // words: "/proof the rye page"
+```
+
+An empty `Slash` leaves the slash command as ordinary text. If the user
+names a disabled or broken skill, `Send` and `Steer` return a
+`*deshi.SkillError` without changing the chat. `deshi.Input.Skill`
+identifies the skill that deshi loaded.
+
+## Models and catalog
+
+`harness.Models` reads [model details](connections.md) without a network
+request. The source fields distinguish `FromUser`, `FromServer`,
+`FromRefusal`, `FromCatalog`, and `FromNobody`. Label effort levels from
+`FromOthers` as unconfirmed. Let users enter their own levels.
+A nil `Efforts` slice means unknown. An empty, non-nil slice means the
+model takes no effort setting.
+
+The library uses no public catalog by default. Set `Config.Catalog` to
+`deshi.ModelsDev` or another catalog URL to enable it. Use
+`Config.UseCatalog` to let users disable it at runtime.
+
+- `harness.Refresh` requests the server's list and refreshes a missing
+  catalog or one older than a day. After a catalog failure, the harness
+  waits ten minutes before another attempt.
+- Without a cached copy, `Refresh` waits up to three seconds for the
+  catalog. A slower download continues in the background. Call
+  `harness.Models` each time you show the list.
+- `harness.RefreshCatalog` updates the catalog without contacting any
+  model server.
+- If the program exits after a refresh, call `harness.WaitForCatalog`
+  before `harness.Close`. Closing the harness cancels an active download.
+
+## Test without a provider
+
+Use the [`fake` package](../fake) for a scripted model server. Call
+`fake.KeysInMemory(m)` in `TestMain` to keep tests away from the system
+key store. Use `fake.LockKeys(t)` to simulate a key store that refuses
+access until the test ends.

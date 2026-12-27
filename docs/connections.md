@@ -1,0 +1,180 @@
+# Connections and models
+
+A connection has a name, a server URL, and settings for its models.
+In `work/MODEL`, `work` names the connection. Everything after the first
+slash is the model ID, including any other slashes.
+
+## Add or update a connection
+
+Use your provider's base URL for `ADDRESS`, with or without a final `/v1`.
+To disable the [public catalog](#public-catalog), set `DESHI_CATALOG=off`
+before you add the connection.
+
+```sh
+deshi connect add work --url ADDRESS
+```
+
+deshi hides the key as you type. It saves the key in Keychain on macOS
+or Secret Service on Linux. Press Enter at an empty prompt to keep the
+stored key or connect without one if the server allows it.
+
+To read the key from an environment variable each time, pass the variable
+name to `--key-env`. Supply only the name on the command line.
+
+```sh
+deshi connect add work --url ADDRESS --key-env VARIABLE
+```
+
+Repeat `connect add` with the same name to update the URL or key and
+refresh the model list. If you change the scheme, host, or port, the CLI
+removes custom headers. It never sends the stored key to the new server.
+
+For other settings, edit the connection's entry in the `connections`
+array in `~/.deshi/connections.json` or `$DESHI_HOME/connections.json`.
+
+## List models
+
+```sh
+deshi models
+deshi models work
+```
+
+The first command lists models for all connections. The second limits
+the list to `work`. Both read local data. Each entry shows the API,
+reasoning efforts, and context window, with the source of each value.
+
+During `connect add`, deshi requests the server's model list in the
+OpenAI format. If details are missing, it also tries the Anthropic format.
+For missing window sizes or effort levels, deshi checks `/v1/model/info`
+and `/model_group/info` with the same key. LiteLLM proxies can supply
+these details. Servers can omit both endpoints.
+
+If the server returns no list, deshi reports the error but keeps the
+connection. You can still specify a model ID from your provider.
+
+## Choose an API
+
+deshi uses your first prompt to determine which API works. It sends no
+separate test prompt. If the server refuses that API immediately, deshi
+tries the same message over the next API. Other errors do not trigger a
+switch.
+
+- With no other information, deshi tries OpenAI Responses, Anthropic
+  Messages, then OpenAI Chat Completions.
+- The server's list takes priority over the public catalog. If the server
+  lists several APIs, the catalog can break a tie between Responses and
+  Messages. Chat Completions comes last among the listed APIs.
+- If the server lists no APIs, deshi starts with the catalog's choice
+  when available. After a refusal, deshi remembers which API worked and
+  prefers it to the catalog's choice.
+
+A server can accept a request but silently discard reasoning. If that
+happens, select the API explicitly. The first command sets it for one
+model. The second sets it for the connection.
+
+```sh
+deshi connect model work/MODEL --api chat    # or responses, messages, and auto to find it out again
+deshi connect add work --url ADDRESS --api chat
+```
+
+A model's setting takes precedence over the connection's setting. An
+explicit choice disables automatic fallback at that level. Changing the
+connection's URL or key preserves your choice. Use `--api auto` at the
+same level to clear it.
+
+You can change models or APIs during a chat. The chat keeps the messages,
+tool calls, and results. Earlier reasoning stays in the log. deshi can send
+it again when you return to the original server, model, and API.
+
+### Chat Completions
+
+Chat Completions has no standard field for reasoning. By default, deshi
+returns each reasoning field under its original name. If the server
+rejects these fields, deshi omits them from subsequent requests.
+
+Set `"reasoning"` in the connection entry to a custom field name or
+`"none"` to omit reasoning. You cannot use standard message fields such
+as `content`, `role`, or `tool_calls` for reasoning. Tool results carry
+only text, so deshi sends images in a separate message.
+
+## Context and reply limits
+
+Set `limits` for a model in the connection entry.
+For example, add `"limits": {"MODEL": {"window": 200000, "output": 32000}}`.
+Both values count tokens. Your limits take precedence over the server's
+limits and the catalog.
+
+If the context window is unknown, deshi waits for a refusal before it
+shortens the chat. When the chat and reply exceed the window together,
+deshi requests a shorter reply first.
+
+Only the Messages API requires a reply limit. If no source supplies one,
+deshi starts at 32,000 tokens. If the server rejects that size, deshi
+uses the limit in the error message. If the error gives no limit, deshi
+halves the requested number of tokens. It remembers the result without
+changing your settings.
+
+deshi does not present an estimate as a model limit. If the model reaches
+an estimated limit, deshi can double it for the next reply.
+
+## Reasoning effort
+
+Use `--effort` with a prompt to request a level. You can enter any single
+word, even if `deshi models` omits it. If the server rejects the level,
+deshi reports the refusal and continues with the server's default. It
+remembers any levels the server names.
+
+deshi uses levels from the server's list, its refusals, and the public
+catalog. To add levels yourself, include
+`"models": {"MODEL": {"efforts": ["low", "high"]}}` in the connection
+entry. For a model that accepts no effort setting, use `"no_effort": true`
+in place of `"efforts"`.
+
+When no source specifies levels for a model, `deshi models` may show
+unconfirmed suggestions. To select them, deshi considers catalog entries
+that list effort levels. It suggests each level that appears in at least
+half of those entries.
+
+## Request headers
+
+Chat requests include the chat ID in `X-Session-Id`. A header in the
+connection entry replaces a default header of the same name. An empty
+value removes it. These settings send the ID as `X-Conversation`.
+
+```json
+{
+  "headers": {"X-Session-Id": "", "X-Conversation": "${DESHI_SESSION}"}
+}
+```
+
+In header values, `${NAME}` reads an environment variable and
+`${DESHI_SESSION}` supplies the chat ID. deshi omits headers that use
+`${DESHI_SESSION}` for requests outside a chat, such as model lists.
+
+## Public catalog
+
+Some servers return only model names. The CLI uses [models.dev](https://models.dev)
+to supply missing APIs, limits, and effort levels. Your settings and
+information from the server take priority.
+
+| Setting | Behavior |
+| --- | --- |
+| Default | Use `https://models.dev/api.json`. |
+| `DESHI_CATALOG=off` | Skip the download and ignore any cached copy. |
+| `DESHI_CATALOG=URL` | Use another catalog in the same format, with its own cache. |
+
+Only `deshi connect add` fetches the catalog, and only if the cache is
+missing or more than a day old. The command reports a slow download and
+waits up to 30 seconds. If the download fails, deshi reports the error
+and keeps the old copy. Chats and `deshi models` never fetch the catalog.
+
+The request includes `User-Agent: deshi` and identifies the cached copy.
+It contains no API key, cookies, connection details, or model IDs. The
+catalog server can see your IP address.
+
+deshi first matches the provider at the connection URL. Otherwise, it
+uses the maker in `MAKER/MODEL` or the maker the catalog identifies.
+Dots and dashes match. If the match is ambiguous, deshi ignores it.
+
+The [Go library](library.md#models-and-catalog) uses a catalog only when
+the host configures one.

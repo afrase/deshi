@@ -1,0 +1,90 @@
+# Command line
+
+Follow the [quick start](../README.md#quick-start) to install deshi and
+add a connection. To build a local binary from the repository root, run
+`go build ./cmd/deshi`. Use `./deshi` to run that binary.
+
+## Start a chat
+
+```sh
+deshi models work
+deshi -p "The login test fails, fix it" --model work/MODEL
+```
+
+Use the full name from `deshi models`, including the connection name and
+the slash. The CLI starts a new chat in the current directory. Each shell
+command starts a fresh Bash process there, without a terminal or stdin.
+When the CLI exits, it stops any commands that still run.
+
+| Option | Effect |
+| --- | --- |
+| `--folder DIR` | Start the chat in a different directory. |
+| `--effort EFFORT` | Request a [reasoning effort](connections.md#reasoning-effort) for the model. |
+| `--prompt FILE` | Replace the default system prompt for a new chat. |
+| `--json` | Print each event for this turn as a separate line of JSON. |
+
+Run `deshi --help` for all commands and options.
+
+## Resume a chat
+
+The CLI has no interactive mode. To continue the conversation, replace
+`ID` with the value after `Chat` on stderr.
+
+```sh
+deshi --resume ID -p "Which tests did you run?"
+```
+
+The chat keeps its directory and system prompt. You cannot combine
+`--resume` with `--folder` or `--prompt`. To change models, pass
+`--model CONNECTION/MODEL` with `--resume`.
+
+After a crash, deshi tries to stop any commands the chat left running.
+It records what it knows about the interrupted turn. If the result of a
+call is unknown, [check its effects](adr/0002-record-before-execution.md)
+before you request the same work again.
+
+Use the [Go library](library.md#rewind-or-fork-a-chat) to rewind or fork a chat.
+
+## Project instructions
+
+Only run deshi in a project you trust. The CLI uses project instructions
+and [skills](skills.md) without confirmation. It can also start programs
+from the project's [MCP configuration](mcp.md#project-servers).
+
+deshi reads instructions from the repository root down to the chat
+directory. In each directory it uses `AGENTS.md` if present, otherwise
+`CLAUDE.md`. Outside a repository, it checks only the chat directory.
+
+To customize the system prompt, save a copy of the default text.
+
+```sh
+deshi prompt > prompt.txt
+```
+
+Edit the file. Keep the explanation of `<note>` tags so the model can
+distinguish deshi's notes from your messages. When a chat starts, deshi
+replaces `{folder}`, `{system}`, and `{date}` with the directory, platform,
+and start date.
+
+```sh
+deshi --prompt prompt.txt -p "Explain the login tests" --model work/MODEL
+```
+
+## Files and output
+
+The CLI stores chats and settings in `~/.deshi`. Set `DESHI_HOME` to use
+another directory. Each chat has a directory under `sessions/ID/` with
+a log (`log.jsonl`), command output (`out/`), and images (`img/`).
+Prompts, replies, and command output can contain secrets. Review these
+files before you share them.
+
+By default, stdout contains the last reply. With `--json`, stdout contains
+the event stream instead. The chat ID and diagnostics go to stderr in
+both modes.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Success |
+| `1` | The command failed or the turn did not finish successfully. |
+| `2` | Invalid arguments |
+| `130` | Interruption |
