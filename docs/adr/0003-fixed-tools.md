@@ -1,0 +1,40 @@
+# 0003. Keep tool definitions fixed for the life of a chat
+
+**Status** Implemented (retrospective)
+
+## Context
+
+A host can add a tool during a chat. A server can disconnect or change
+its tools. Editing the tool definitions in earlier requests can invalidate
+the model's prior reasoning.
+
+## Decision
+
+Store the [tool definitions](../../prompt.go) in the first record of the
+chat. New chats start with `bash` and `mcp`. The model uses `bash` for
+shell commands, including searches and edits. All server tools share
+the same `mcp` interface.
+
+| Arguments to `mcp` | Action |
+| --- | --- |
+| `server` | List the server's tools. |
+| `server`, `tool` | Describe the tool and its arguments. |
+| `server`, `tool`, `arguments` | Call the tool. Use `{}` for a tool that takes no arguments. |
+
+[Notes](../../servernote.go) describe available servers and tools.
+The log records what the model saw, so later messages can report
+changes without replacing the original definitions.
+
+## Consequences
+
+A chat can use a new server as soon as it learns about it. For a large
+server, the model may need an extra lookup before a call. Omitting
+`arguments` only requests a description, even for a tool with no inputs.
+
+A chat that began without `mcp` keeps its original tools when it reopens.
+To use server tools in that case, start a new chat.
+
+The [host tool interface](https://github.com/afrase/deshi/commit/aa4b4e4e3bf1d38611c78dd673c0dedc10bad5a5)
+and [server notes](https://github.com/afrase/deshi/commit/1e15168fd2d414a6289b2471d8450a5b8824e932)
+introduced this design. The [server note tests](../../servernote_test.go)
+cover changes during a chat and after compaction.
