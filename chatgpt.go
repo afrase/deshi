@@ -1,0 +1,123 @@
+package deshi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/afrase/deshi/internal/chatgpt"
+)
+
+// AccountChatGPT is the Connection.Account of one that uses the ChatGPT plan of the
+// user. What is special about it is in internal/chatgpt.
+const AccountChatGPT = chatgpt.Kind
+
+// ChatGPTUsage is the page where the user sees and limits what programs take of the
+// plan. A host should link to it where such a connection is used, and beside an Error
+// of KindNoMoney.
+const ChatGPTUsage = chatgpt.Usage
+
+// ChatGPTStatus says who is signed in.
+type ChatGPTStatus = chatgpt.Status
+
+var (
+	// ErrChatGPTDeclined means that the user said no in the browser.
+	ErrChatGPTDeclined = chatgpt.ErrDeclined
+	// ErrChatGPTNoPlan means that the user signed in and didn't allow the use of the plan.
+	ErrChatGPTNoPlan = chatgpt.ErrNoPlan
+	// ErrChatGPTNotRevoked means that the user is signed out, but OpenAI didn't confirm it.
+	ErrChatGPTNotRevoked = chatgpt.ErrNotRevoked
+)
+
+// SignInChatGPT has the user sign in to ChatGPT in the browser, so that chats use the
+// plan of that account in place of an API key. If there is no connection of that name
+// one is made. Refresh then gets its models. A connection stays with its account: for
+// a second one the user needs a second connection.
+//
+// open has to show the user an address, which begins with https:// and has no key in
+// it. An error of open ends the sign-in. The browser comes back to a port of this
+// machine, so it has to run here, and the user has five minutes. ctx and Close end it
+// sooner. The error is ErrNotKept if the user is signed in only until the program ends.
+func (h *Harness) SignInChatGPT(ctx context.Context, connection string, open func(address string) error) error {
+	ctx, done, err := h.checking(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	c, err := h.connections.Get(connection)
+	isNew := err != nil // or it is there and broken, which Save says
+	if isNew {
+		c = Connection{Name: connection, API: APIResponses, BaseURL: chatgpt.Address, Account: AccountChatGPT}
+	} else if c.Account == "" {
+		return fmt.Errorf("the connection %q uses a key: pick another name for the one with ChatGPT", connection)
+	}
+	// Before the browser too, so that nobody signs in for a name that can't be one.
+	if err := h.SaveConnection(c); err != nil {
+		return err
+	}
+	err = h.plans.SignIn(ctx, connection, func(address string) error {
+		err := errFault
+		h.protect("", func() { err = open(address) })
+		return err
+	})
+	if isNew && err != nil && !errors.Is(err, ErrNotKept) {
+		return errors.Join(err, h.connections.Delete(connection)) // it would only be in the way
+	}
+	return err
+}
+
+// SignOutChatGPT ends the sign-in of a connection, at OpenAI too. The connection stays,
+// and its chats say that somebody has to sign in. That nobody was signed in is no error.
+func (h *Harness) SignOutChatGPT(ctx context.Context, connection string) error {
+	c, err := h.connections.Get(connection)
+	if err != nil {
+		return err
+	}
+	if c.Account != AccountChatGPT {
+		return fmt.Errorf("the connection %q has no ChatGPT sign-in", connection)
+	}
+	return h.plans.SignOut(ctx, connection)
+}
+
+// ChatGPT says who is signed in for a connection. It asks no server.
+func (h *Harness) ChatGPT(connection string) (ChatGPTStatus, error) {
+	return h.plans.Status(connection)
+}
+
+// client gives what makes the requests of a connection.
+func (h *Harness) client(c Connection) (*http.Client, error) {
+	switch c.Account {
+	case "":
+		return h.config.HTTP, nil
+	case AccountChatGPT:
+		return h.plans.Client(c.Name, h.config.HTTP), nil
+	default: // the file is of a newer version
+		return nil, fmt.Errorf("this version can't sign in to %q", c.Account)
+	}
+}
+
+// checkAccount says what is wrong with a change of a connection as far as it is about
+// an account. A key and an account never take each other's place unnoticed.
+func (h *Harness) checkAccount(c Connection) error {
+	old, err := h.connections.Get(c.Name)
+	there := err == nil
+	switch {
+	case c.Account == "" && old.Account == "":
+		return nil
+	case there && c.Account != old.Account:
+		return fmt.Errorf("the connection %q can't change between a key and a sign-in: delete it first, or pick another name", c.Name)
+	case c.Account != AccountChatGPT:
+		return fmt.Errorf("this version can't sign in to %q", c.Account)
+	case c.Address() != chatgpt.Address || c.KeyEnv != "" || c.API != APIResponses:
+		return errors.New("a connection with ChatGPT has a fixed address and API, and no key")
+	}
+	return nil
+}
+
+func (h *Harness) forgetAccount(name string) error {
+	if c, err := h.connections.Get(name); err != nil || c.Account != AccountChatGPT {
+		return nil //nolint:nilerr // Delete says what is wrong
+	}
+	return h.plans.Forget(context.Background(), name)
+}

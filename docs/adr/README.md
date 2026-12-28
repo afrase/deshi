@@ -12,6 +12,7 @@ that document each decision.
 | [0003 · Fixed tool definitions](0003-fixed-tools.md) | How can servers change while a chat runs? |
 | [0004 · Model capabilities](0004-model-capabilities.md) | What if a server lists only model names? |
 | [0005 · Session ownership](0005-session-ownership.md) | How can two programs share a chat directory safely? |
+| [0006 · ChatGPT plan](0006-chatgpt-plan.md) | How can one vendor's login stay out of the core? |
 
 ## Add a record
 

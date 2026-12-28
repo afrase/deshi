@@ -66,7 +66,12 @@ func (h *Harness) Connections() ([]Connection, error) { return h.connections.Lis
 
 // SaveConnection adds a connection or changes the one of its name. If its
 // address is on another host than before, the key has to be set again.
-func (h *Harness) SaveConnection(c Connection) error { return h.connections.Save(c) }
+func (h *Harness) SaveConnection(c Connection) error {
+	if err := h.checkAccount(c); err != nil {
+		return err
+	}
+	return h.connections.Save(c)
+}
 
 // SetKey keeps the key of a connection in the system's own store. Nothing
 // gives it back.
@@ -74,8 +79,13 @@ func (h *Harness) SetKey(connection string, key []byte) error {
 	return h.connections.SetKey(connection, key)
 }
 
-// DeleteConnection removes a connection and its key.
-func (h *Harness) DeleteConnection(name string) error { return h.connections.Delete(name) }
+// DeleteConnection removes a connection and its key, or signs out of its account.
+func (h *Harness) DeleteConnection(name string) error {
+	if err := h.forgetAccount(name); err != nil {
+		return err
+	}
+	return h.connections.Delete(name)
+}
 
 // Models gives the models of a connection as its server last listed them, and
 // those that only the user has said something of, with what is known of each. It
@@ -174,6 +184,10 @@ func (h *Harness) adapter(ctx context.Context, c Connection, over, session strin
 // reach gives the way to a server.
 func (h *Harness) reach(ctx context.Context, c Connection, over API, session string) (api.Connection, error) {
 	env := h.config.Env(session)
+	web, err := h.client(c)
+	if err != nil {
+		return api.Connection{}, err
+	}
 	key, err := h.key(ctx, c, env)
 	if err != nil {
 		return api.Connection{}, err
@@ -184,7 +198,7 @@ func (h *Harness) reach(ctx context.Context, c Connection, over API, session str
 	}
 	conn := api.Connection{
 		URL: c.Address(), Root: api.Roots(c.Address())[0], RootKnown: l.Root != nil, Key: key, KeyForm: l.Key,
-		Session: session, Headers: c.Headers, Env: env, Extra: c.Extra[over], Reasoning: c.Reasoning, Silence: c.Silence, HTTP: h.config.HTTP,
+		Session: session, Headers: c.Headers, Env: env, Extra: c.Extra[over], Reasoning: c.Reasoning, Silence: c.Silence, HTTP: web,
 		Learned: func(form connect.KeyForm, root string) {
 			if err := h.connections.Reached(c, form, root); err != nil {
 				h.config.Log.Warn("how a server is reached could not be kept", "connection", c.Name, "error", err)
@@ -199,6 +213,9 @@ func (h *Harness) reach(ctx context.Context, c Connection, over API, session str
 
 // key gives the key of a connection. "" is for a server that may need none.
 func (h *Harness) key(ctx context.Context, c Connection, env []string) (string, error) {
+	if c.Account != "" { // its client brings what it needs
+		return "", nil
+	}
 	if c.KeyEnv != "" {
 		for _, e := range slices.Backward(env) { // the last one counts, as for a command
 			if value, ok := strings.CutPrefix(e, c.KeyEnv+"="); ok && strings.TrimSpace(value) != "" {

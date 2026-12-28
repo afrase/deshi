@@ -20,6 +20,7 @@ import (
 
 	"github.com/afrase/deshi"
 	"github.com/afrase/deshi/fake"
+	"github.com/afrase/deshi/internal/chatgpt/chatgpttest"
 	"github.com/afrase/deshi/internal/keys"
 	"github.com/afrase/deshi/internal/mcp/mcptest"
 	"github.com/afrase/deshi/internal/testhome"
@@ -34,6 +35,9 @@ func TestMain(m *testing.M) {
 	mcptest.Main()
 	if os.Getenv("DESHI_TEST_MAIN") != "" {
 		new(keys.Memory).UseForHome(os.Getenv("DESHI_HOME"))
+		if address := os.Getenv("DESHI_TEST_OPENAI"); address != "" {
+			web = chatgpttest.Client(address)
+		}
 		main()
 	}
 	remove := testhome.Use()

@@ -34,6 +34,9 @@ type Connection struct {
 	API    API
 	KeyEnv string // a variable to take the key from instead of the system's store
 	HasKey bool   // a key is stored for this address; Save ignores it
+	// Account is the kind of account that the user signs in to in place of a key, ""
+	// for none. See Harness.SignInChatGPT.
+	Account string
 	// Headers are added to each request, in place of one of the same name. An
 	// empty value removes that. ${NAME} stands for a variable, and
 	// ${DESHI_SESSION} for the chat's id: a header with it is left out of a

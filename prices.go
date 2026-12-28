@@ -13,7 +13,7 @@ func (h *Harness) price(u *log.Usage, c Connection, id string) {
 		return
 	}
 	p, source := c.Models[id].Prices, FromUser
-	if p == nil {
+	if p == nil && c.Account == "" { // a plan isn't paid by the token
 		if list := h.publicList(); list != nil {
 			p, source = list.At(c.Address())(id).Prices, FromCatalog
 		}

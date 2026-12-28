@@ -32,6 +32,37 @@ removes custom headers. It never sends the stored key to the new server.
 For other settings, edit the connection's entry in the `connections`
 array in `~/.deshi/connections.json` or `$DESHI_HOME/connections.json`.
 
+## Use a ChatGPT plan
+
+With a ChatGPT Plus or Pro plan you can sign in instead of using an API key.
+OpenAI offers this as a preview.
+
+```sh
+deshi chatgpt login
+deshi models chatgpt
+deshi -p "The login test fails, fix it" --model chatgpt/MODEL
+```
+
+The browser must run on the same machine and return within five minutes.
+Login creates a connection named `chatgpt`. For a second account, pass
+another name to `login`. A connection stays with its first account.
+
+deshi stores the login in the system key store and renews it automatically.
+Without a key store, login fails. OpenAI ends a login that goes unused for
+30 days. `~/.deshi/chatgpt.json` holds the account's email address and IDs,
+but no tokens.
+
+- `deshi chatgpt status` shows who is signed in, without a network request.
+- `deshi chatgpt logout` removes the login and revokes it at OpenAI.
+- At the plan's limit, the turn fails with a link to
+  [your usage settings](https://chatgpt.com/settings/usage). OpenAI does not
+  say when the limit resets.
+
+The list contains the models your plan offers. The connection has a fixed
+URL and API and takes no key. A connection with a key cannot become one
+with a login, or the reverse. deshi does not estimate dollar costs for a
+plan, but still counts tokens.
+
 ## List models
 
 ```sh
