@@ -43,13 +43,14 @@ directories. deshi saves your choices in `~/.deshi/skills.json` or
 When skills share a name, the first match wins. deshi checks these
 locations in order.
 
-1. `.agents/skills` and then `.claude/skills` in the chat directory
-2. The same directories in each parent up to the repository root
-3. `~/.agents/skills` and then `~/.claude/skills`
+1. `.agents/skills` in the chat directory
+2. The same directory in each parent up to the repository root
+3. `~/.agents/skills`
 
-Outside a repository, deshi skips step 2. If a Git worktree lacks either
+Outside a repository, deshi skips step 2. If a Git worktree lacks this
 directory at its root, deshi checks the corresponding directory in the
-main worktree. You do not need a separate directory for deshi.
+main worktree. Deshi skips harness-specific folders. Move or link a skill
+directory into the shared location to make it available.
 
 ## Control who can use a skill
 
@@ -80,7 +81,8 @@ the model where to read the rest.
 
 When a skill changes, appears, or disappears, deshi tells the model
 with the next message. After compaction, deshi sends the list again
-and asks the model to reread any skill it still needs.
+and names up to three recently requested skills. Automatic suggestions
+are optional. A slash command explicitly requests the skill.
 
 See [skills in a Go program](library.md#skills) to handle slash commands
 in your own interface.

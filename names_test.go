@@ -26,7 +26,7 @@ func TestTheCodeNamesNoModel(t *testing.T) {
 	// nothing of any model, and the list has no other word for it.
 	allowed := strings.NewReplacer(
 		"https://api.anthropic.com", "", "Anthropic-Version", "", "anthropic-version", "", "CLAUDE.md", "", "CLAUDE_PROJECT_DIR", "",
-		".claude", "", "CLAUDE_SKILL_DIR", "",
+		"CLAUDE_SKILL_DIR", "",
 		"@ai-sdk/anthropic", "", "@ai-sdk/openai", "", "@ai-sdk/azure", "",
 	)
 	files := 0

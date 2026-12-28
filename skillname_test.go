@@ -18,8 +18,7 @@ import (
 // namedSkillNote is what a message with /name brings, for a skill without marks that is
 // there as a whole.
 func namedSkillNote(name, file, text string) string {
-	return fmt.Sprintf(`<note kind="skill" name="%s" file="%s">The user named this skill with /%s. Follow it for their message. `+
-		"Here is all of its text, so you need not read the file. Relative paths in it start at the file's folder.\n\n%s</note>", name, file, name, text)
+	return fmt.Sprintf(`<note kind="skill" name="%s" file="%s">The user requested /%s. Follow this skill. Relative paths start in its folder.`+"\n\n%s</note>", name, file, name, text)
 }
 
 func TestTheSkillThatAMessageNames(t *testing.T) {
@@ -98,9 +97,6 @@ func TestALongSkill(t *testing.T) {
 	for _, limit := range []int{0, 100, 200, 3000, maxSkill, 1 << 20} {
 		note := named.note(limit)
 		first := strings.TrimSuffix(namedSkillNote("proof", file, ""), "</note>")
-		if limit < 1<<20 {
-			first = strings.Replace(first, "Here is all of its text, so you need not read the file. ", "", 1)
-		}
 		body, ok := strings.CutPrefix(note, first)
 		if !ok {
 			t.Fatalf("with %d bytes it begins with %.300s", limit, note)
@@ -165,7 +161,7 @@ func testAMessageNamesASkill(t *testing.T, over API) {
 	if got := inputs()[0]; fmt.Sprintf("%+v %+v", got.Notes, *got.Skill) != fmt.Sprintf("%+v %+v", want.Notes, *want.Skill) || got.Text != want.Text {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
-	if body := string(b.last().Body); strings.Index(body, "The user named this skill") > strings.Index(body, "Use rye.") ||
+	if body := string(b.last().Body); strings.Index(body, "The user requested /") > strings.Index(body, "Use rye.") ||
 		strings.Index(body, "Use rye.") > strings.Index(body, "a quote") {
 		t.Errorf("the order is another in\n%s", body)
 	}
@@ -285,7 +281,7 @@ func TestAMessageInATurnNamesASkill(t *testing.T) {
 			if again := compacts && len(in.Notes) == 2 && strings.Contains(in.Notes[0], forgotText); again != compacts {
 				t.Errorf("the notes are %q", in.Notes)
 			}
-			if last := string(b.last().Body); !strings.Contains(last, "The user named this skill") {
+			if last := string(b.last().Body); !strings.Contains(last, "The user requested /") {
 				t.Errorf("the last request is %s", last)
 			}
 			c.closeAndCompare()

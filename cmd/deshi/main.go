@@ -67,8 +67,8 @@ of the MCP servers that you give it.
 
   deshi skills
       Prints the skills for the current folder: those of the project, in
-      .agents/skills and .claude/skills from here up to the top of the
-      repository, and yours in the same two in your home folder.
+      .agents/skills from here up to the top of the repository, and
+      yours in ~/.agents/skills.
 
   deshi skills off NAME
   deshi skills on NAME

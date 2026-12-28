@@ -20,7 +20,7 @@ func (p *player) changeSkills() {
 	// The least has no room for the last lines, but for the names of all that are gone.
 	p.space = []int{140, 600, maxSkillList}[p.rng.IntN(3)]
 	seen := &skillsSeen{away: p.chance(20)}
-	for _, place := range []string{"/src/bakery/.agents/skills", "/ida/.claude/skills"} {
+	for _, place := range []string{"/src/bakery/.agents/skills", "/ida/.agents/skills"} {
 		for i := range 5 {
 			if p.chance(40) {
 				continue

@@ -15,12 +15,12 @@ import (
 func TestPlaces(t *testing.T) {
 	top := tree(t, map[string]string{"home/": "", "shop/.git/": "", "shop/oven/door/": "", "none/a/": "", "link": "-> shop/oven"})
 	s := newStore(t, top)
-	own := []string{"home/.agents/skills *", "home/.claude/skills"}
-	shop := []string{"shop/.agents/skills * P", "shop/.claude/skills P"}
-	oven := []string{"shop/oven/.agents/skills * P", "shop/oven/.claude/skills P"}
+	own := []string{"home/.agents/skills *"}
+	shop := []string{"shop/.agents/skills * P"}
+	oven := []string{"shop/oven/.agents/skills * P"}
 	want(t, "in a repository", placesIn(t, s, top, top+"/link"), append(append(oven, shop...), own...)...)
 	want(t, "at its top", placesIn(t, s, top, top+"/shop"), append(shop, own...)...)
-	want(t, "in none", placesIn(t, s, top, top+"/none/a"), append([]string{"none/a/.agents/skills * P", "none/a/.claude/skills P"}, own...)...)
+	want(t, "in none", placesIn(t, s, top, top+"/none/a"), append([]string{"none/a/.agents/skills * P"}, own...)...)
 	want(t, "without a folder", placesIn(t, s, top, ""), own...)
 	want(t, "without a home folder", placesIn(t, New(top, ""), top, ""))
 	want(t, "with half a one", placesIn(t, New(top, "home"), top, ""))
@@ -38,11 +38,11 @@ func TestPlaces(t *testing.T) {
 func TestTheHomeFolderIsNoProject(t *testing.T) {
 	top := tree(t, map[string]string{"home/.git/": "", "home/garden/bed/": ""})
 	s := newStore(t, top)
-	own := []string{"home/.agents/skills *", "home/.claude/skills"}
+	own := []string{"home/.agents/skills *"}
 	want(t, "the home folder", placesIn(t, s, top, top+"/home"), own...)
 	want(t, "the one above", placesIn(t, s, top, top), own...)
 	want(t, "below it", placesIn(t, s, top, top+"/home/garden/bed"), append([]string{
-		"home/garden/bed/.agents/skills * P", "home/garden/bed/.claude/skills P", "home/garden/.agents/skills * P", "home/garden/.claude/skills P",
+		"home/garden/bed/.agents/skills * P", "home/garden/.agents/skills * P",
 	}, own...)...)
 }
 
@@ -56,8 +56,7 @@ func worktree(main, left string) map[string]string {
 	}
 }
 
-// What git doesn't keep is missing in a worktree, so the main one has it. That goes
-// for each of the two folders.
+// What git doesn't keep is missing in a worktree, so the main one has it.
 func TestPlacesInAWorktree(t *testing.T) {
 	files := worktree("shop", "left")
 	files["left/oven/"] = ""
@@ -66,24 +65,24 @@ func TestPlacesInAWorktree(t *testing.T) {
 	files["home/"] = ""
 	top := tree(t, files)
 	s := newStore(t, top)
-	own := []string{"home/.agents/skills *", "home/.claude/skills"}
-	oven := []string{"left/oven/.agents/skills * P", "left/oven/.claude/skills P"}
-	want(t, "one is missing", placesIn(t, s, top, top+"/left/oven"), append(append(oven, "shop/.agents/skills * P", "left/.claude/skills P"), own...)...)
+	own := []string{"home/.agents/skills *"}
+	oven := []string{"left/oven/.agents/skills * P"}
+	want(t, "the root is missing", placesIn(t, s, top, top+"/left/oven"), append(append(oven, "shop/.agents/skills * P"), own...)...)
 	want(t, "its skill", told(top, list(t, s, top+"/left/oven")), "proof: shop/.agents/skills/proof")
 	put(t, top, "left/.agents/skills/", "")
-	put(t, top, "shop/.claude/skills/", "")
-	want(t, "the other one is", placesIn(t, s, top, top+"/left"), append([]string{"left/.agents/skills * P", "shop/.claude/skills P"}, own...)...)
+
+	want(t, "the worktree has its own", placesIn(t, s, top, top+"/left"), append([]string{"left/.agents/skills * P"}, own...)...)
 
 	// While the main one is away, nobody knows what it has.
 	must(t, os.RemoveAll(top+"/left/.agents"))
 	must(t, os.Rename(top+"/shop", top+"/away"))
 	places, err := s.Places(top + "/left")
 	must(t, err)
-	if len(places) != 4 {
+	if len(places) != 2 {
 		t.Fatalf("got %v", places)
 	}
 	for i, p := range places {
-		if away := errors.Is(p.Err, fs.ErrNotExist); away != p.Project || i < 2 && !strings.HasPrefix(p.Folder, top+"/left/") {
+		if away := errors.Is(p.Err, fs.ErrNotExist); away != p.Project || i < 1 && !strings.HasPrefix(p.Folder, top+"/left/") {
 			t.Errorf("while the main one is away: %s, %v", p.Folder, p.Err)
 		}
 	}
@@ -93,22 +92,22 @@ func TestPlacesInAWorktree(t *testing.T) {
 	files = worktree("home", "left")
 	files["home/.agents/skills/proof/SKILL.md"] = ""
 	top = tree(t, files)
-	want(t, "of a home folder", placesIn(t, newStore(t, top), top, top+"/left"), append([]string{"left/.agents/skills * P", "left/.claude/skills P"}, own...)...)
+	want(t, "of a home folder", placesIn(t, newStore(t, top), top, top+"/left"), append([]string{"left/.agents/skills * P"}, own...)...)
 }
 
 func TestPlacesThatCantBeRead(t *testing.T) {
 	top := tree(t, map[string]string{
 		"home/.agents": "a file", "home/.claude": "-> TOP/away/claude",
-		"shop/.agents/skills": "-> ../away", "shop/.claude/skills": "a file",
-		"mill/.claude/": "", "mill/.agents/skills/proof/SKILL.md": "",
+		"shop/.agents/skills": "-> ../away",
+		"barn/.agents/":       "", "mill/.agents/skills/proof/SKILL.md": "",
 	})
-	must(t, unix.Mkfifo(top+"/mill/.claude/skills", 0o600)) // it would wait for ever
+	must(t, unix.Mkfifo(top+"/barn/.agents/skills", 0o600)) // it would wait for ever
 	s := newStore(t, top)
 	want(t, "the shop", placesIn(t, s, top, top+"/shop"),
-		"shop/.agents/skills * P it is a link to nothing", "shop/.claude/skills P not a directory",
-		"home/.agents/skills *", "home/.claude/skills it is a link to nothing",
+		"shop/.agents/skills * P it is a link to nothing",
+		"home/.agents/skills *",
 	)
-	want(t, "the mill", placesIn(t, s, top, top+"/mill")[:2], "mill/.agents/skills * P", "mill/.claude/skills P not a directory")
+	want(t, "the mill", placesIn(t, s, top, top+"/barn")[:1], "barn/.agents/skills * P not a directory")
 	want(t, "what is there", told(top, list(t, s, top+"/mill")), "proof: mill/.agents/skills/proof")
 
 	if os.Getuid() == 0 {

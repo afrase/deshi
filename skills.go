@@ -31,9 +31,9 @@ type (
 )
 
 // SkillPlaces gives where skills are looked for in a chat in folder, those that win
-// first: .agents/skills and .claude/skills in folder and in each one above it up to
+// first: .agents/skills in folder and in each one above it up to
 // the top of its repository, then those in the user's home folder. In a worktree
-// whose top lacks one of the two, that of the main checkout stands in its place. ""
+// whose top lacks it, the main checkout supplies it. ""
 // is for the user's own alone. They are there too beside an error, which is about
 // folder.
 func (h *Harness) SkillPlaces(folder string) ([]SkillPlace, error) {

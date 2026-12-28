@@ -16,14 +16,9 @@ import (
 const mostNamed = 3
 
 const (
-	skillsText = "Skills are instructions for certain tasks, each in a file, kept by the user or the project. " +
-		"If the user names one, or if a step of your work is what a description speaks of, " +
-		"you must read that skill's whole file with bash before you do the step, and then follow it. " +
-		"This also holds for a step that comes up in the middle of your work. If the output is cut, read the rest too. " +
-		"Relative paths in a skill start at its file's folder. Later notes like this one name only what has changed."
-	newSkillsText = "New or changed skills. Read the file of one again before you use it, even if you have read it before."
-	forgotText    = "This chat was cut down. What you read of a skill before is no longer in it. " +
-		"If you are still working by one, read its file again before you go on."
+	skillsText    = "Skills are reusable instructions. Read a SKILL.md with bash when useful. Relative paths start in its folder."
+	newSkillsText = "New or changed skills."
+	forgotText    = "Earlier skill text was compacted."
 )
 
 // skillsSeen is what a look at the skills has found.
