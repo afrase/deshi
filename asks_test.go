@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/afrase/deshi/fake"
@@ -219,5 +220,126 @@ func TestACrashBehindAQuestion(t *testing.T) {
 				t.Errorf("got\n%s", got)
 			}
 		})
+	}
+}
+
+// A message that isn't the user's answers no question of theirs: one that is
+// there before the question, and one that comes while it is open, wait until
+// they have answered.
+func TestAnotherMessageLeavesTheQuestion(t *testing.T) {
+	hold := make(chan struct{})
+	b := newBakery(
+		t, nil,
+		fake.Reply{fake.Text("Hm."), fake.Silence(hold), uses(`{"server":"shop","tool":"ask","arguments":{}}`)},
+		fake.Reply{fake.Text("Fine.")},
+	)
+	b.time.stop()
+	c := b.create()
+	open, reply := make(chan struct{}, 1), make(chan struct{})
+	server := newOven(func(ctx context.Context, _ string) (ToolResult, error) {
+		open <- struct{}{}
+		select {
+		case <-reply:
+			return ToolResult{Text: "The user answered: no"}, nil
+		case <-ctx.Done():
+			return ToolResult{}, ctx.Err()
+		}
+	})
+	server.name, server.tools = "shop", []Tool{{Name: "ask", Asks: true}}
+	c.Serve(server)
+	c.say("Tidy up")
+	c.wait("text", func(events []Event) bool { return count[Text](events, nil) > 0 })
+	answers := make(chan bool, 2)
+	steer := func(text string, waiting int) {
+		go func() {
+			taken, err := c.Steer(t.Context(), Prompt{Text: text, Cause: "chat"})
+			answers <- taken && err == nil
+		}()
+		for waits := 0; waits < waiting; {
+			c.do(func() { waits = len(c.turn.steers) })
+		}
+	}
+	steer("The beds are dug.", 1)
+	close(hold)
+	<-open
+	steer("The seeds are in.", 2)
+	close(reply)
+	for range 2 {
+		if !<-answers {
+			t.Error("a message was not taken")
+		}
+	}
+	c.ends(1)
+	want := "command\nresult c1 ended The user answered: no\n[done in T s]\ninput The beds are dug.\ninput The seeds are in.\nrequest\nreply end Fine.\nend done"
+	if got := told(c.closeAndCompare()); !strings.HasSuffix(got, want) {
+		t.Errorf("got\n%s", got)
+	}
+}
+
+// slowOnce is an oven that is slow to say what tools it has, once it is told to
+// be, the first time it is asked.
+type slowOnce struct {
+	*oven
+	slow   atomic.Bool
+	asked  chan struct{}
+	answer chan struct{}
+}
+
+func (s *slowOnce) Tools(ctx context.Context) (string, []Tool, error) {
+	if s.slow.CompareAndSwap(true, false) {
+		close(s.asked)
+		<-s.answer
+	}
+	return s.oven.Tools(ctx)
+}
+
+// So does one that comes while the question is looked up, also once the seconds
+// that a command would get are over.
+func TestAnotherMessageAsAQuestionIsLookedUp(t *testing.T) {
+	hold := make(chan struct{})
+	b := newBakery(
+		t, nil,
+		fake.Reply{fake.Text("Hm."), fake.Silence(hold), uses(`{"server":"shop","tool":"ask","arguments":{}}`)},
+		fake.Reply{fake.Text("Fine.")},
+	)
+	b.time.stop()
+	c := b.create()
+	open, reply := make(chan struct{}, 1), make(chan struct{})
+	server := &slowOnce{asked: make(chan struct{}), answer: make(chan struct{})}
+	server.oven = newOven(func(ctx context.Context, _ string) (ToolResult, error) {
+		open <- struct{}{}
+		select {
+		case <-reply:
+			return ToolResult{Text: "The user answered: no"}, nil
+		case <-ctx.Done():
+			return ToolResult{}, ctx.Err()
+		}
+	})
+	server.name, server.tools = "shop", []Tool{{Name: "ask", Asks: true}}
+	c.Serve(server)
+	c.say("Tidy up")
+	c.wait("text", func(events []Event) bool { return count[Text](events, nil) > 0 })
+	server.slow.Store(true)
+	close(hold)
+	<-server.asked
+	answer := make(chan bool)
+	go func() {
+		taken, err := c.Steer(t.Context(), Prompt{Text: "The beds are dug.", Cause: "chat"})
+		answer <- taken && err == nil
+	}()
+	for waits := false; !waits; {
+		c.do(func() { waits = len(c.turn.steers) > 0 && c.turn.steers[0].wait != nil })
+	}
+	close(server.answer)
+	<-open
+	b.time.over(len(b.time.pending()) - 1)
+	close(reply)
+	if !<-answer {
+		t.Error("the message was not taken")
+	}
+	c.ends(1)
+	want := "command\nresult c1 ended The user answered: no\n[done in T s]\ninput The beds are dug.\nrequest\nreply end Fine.\nend done"
+	if got := told(c.closeAndCompare()); !strings.HasSuffix(got, want) {
+		t.Errorf("got\n%s", got)
 	}
 }

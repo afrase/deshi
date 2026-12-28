@@ -15,6 +15,7 @@ const steerWait = 10 * time.Second
 // steer is a message that waits for the next step of the turn.
 type steer struct {
 	in    log.Input
+	user  bool      // it is the user's, so it answers a question to them
 	wait  timer     // until the command goes to the background
 	taken chan bool // gets one answer
 }
@@ -28,7 +29,8 @@ type steer struct {
 // reply, before the next try of a failed one, or in one more request if the
 // model was just done. No command is ended for it, but one that runs for ten
 // more seconds goes on in the background. A call to a tool server is waited for,
-// and one that asks the user something is taken back at once. A turn that only
+// and one that asks the user something is taken back at once. A message with a
+// Cause isn't the user's: it waits until they have answered. A turn that only
 // makes the chat shorter takes no message.
 func (s *Session) Steer(ctx context.Context, p Prompt) (taken bool, err error) {
 	var m *steer
@@ -41,7 +43,7 @@ func (s *Session) Steer(ctx context.Context, p Prompt) (taken bool, err error) {
 			return err
 		}
 		in.Steered = true
-		m = &steer{in: in, taken: make(chan bool, 1)}
+		m = &steer{in: in, user: p.Cause == "", taken: make(chan bool, 1)}
 		s.turn.steers = append(s.turn.steers, m)
 		if s.turn.busy {
 			s.hurry(m)
@@ -116,12 +118,15 @@ func (m *steer) stopWait() {
 }
 
 // hurry gives the command in front a last few seconds, unless m is taken
-// back meanwhile. A question to the user has none: the message is their answer.
+// back meanwhile. A question to the user has none: a message of theirs is the
+// answer, and any other waits for it.
 func (s *Session) hurry(m *steer) {
 	m.stopWait()
 	t := s.turn
 	if t.asks {
-		t.handOver()
+		if m.user {
+			t.handOver()
+		}
 		return
 	}
 	if len(t.calls) == 0 {
@@ -130,7 +135,7 @@ func (s *Session) hurry(m *steer) {
 	call := t.calls[0].Call
 	m.wait = s.h.clock.after(steerWait, func() {
 		s.report(t, func() {
-			if slices.Contains(t.steers, m) && len(t.calls) > 0 && t.calls[0].Call == call {
+			if slices.Contains(t.steers, m) && len(t.calls) > 0 && t.calls[0].Call == call && (m.user || !t.asks) {
 				t.handOver()
 			}
 		})

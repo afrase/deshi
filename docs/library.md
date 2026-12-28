@@ -171,7 +171,8 @@ Use `Config.Fit` to resize images for the model.
 `chat.Stop` stops waiting for a tool immediately. The server may still
 complete the operation. Set `Tool.Asks` for a tool that waits for the
 user. If the user sends a message with `chat.Steer`, deshi withdraws the
-question.
+question. A message with a `Prompt.Cause` isn't the user's: it waits until they
+have answered.
 
 ## Manage MCP servers
 

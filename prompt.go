@@ -20,7 +20,7 @@ type Prompt struct {
 	Text   string
 	Images []Image
 	Notes  []Note // what the host adds, kept apart from the user's words
-	Cause  string // "" is the user; any other word comes back in TurnStarted
+	Cause  string // "" is the user; any other word comes back in TurnStarted, and leaves a question to the user open (Steer)
 
 	// Slash is the user's own words in Text, which may begin with /name of a skill, as
 	// in "/proof the rye page". The model gets the text of that skill then, as it is
