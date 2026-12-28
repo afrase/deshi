@@ -13,6 +13,10 @@ const (
 // that by its bytes.
 func Tokens(records []log.Record) int64 {
 	b, _ := build(records) // of a chat that makes no request, what there is
+	return b.tokens(records)
+}
+
+func (b *builder) tokens(records []log.Record) int64 {
 	if b.size.tokens == 0 {
 		if s, ok := sessionOf(records); ok {
 			b.size.bytes += int64(len(s.System))

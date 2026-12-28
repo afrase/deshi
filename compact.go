@@ -99,8 +99,11 @@ func cutShort(records []log.Record) (hint string, ok bool) {
 // left: 15 percent of its window or 16,000 tokens, if that is more, but never
 // more than a quarter. Of a window that isn't known nobody can say it.
 func isFull(tokens, window int64) bool {
-	room := min(max(window*15/100, 16_000), window/4)
-	return window > 0 && tokens > window-room
+	return window > 0 && tokens > compactAt(window)
+}
+
+func compactAt(window int64) int64 {
+	return window - min(max(window*15/100, 16_000), window/4)
 }
 
 // mayCompact says whether the harness may make the chat shorter by itself,
