@@ -1,0 +1,49 @@
+package deshi
+
+import (
+	"testing"
+	"time"
+
+	"github.com/afrase/deshi/fake"
+	"github.com/afrase/deshi/internal/log"
+)
+
+func TestAccountingAttempts(t *testing.T) {
+	var rs []log.Record
+	for i, b := range []log.Body{
+		log.Session{}, log.Options{Connection: "mill", Model: "rye"}, log.Turn{Turn: 1, Cause: "c1"},
+		log.Request{For: "turn"}, log.Void{Request: 4, Usage: &log.Usage{Input: 100, Cost: 0.1}},
+		log.Request{For: "turn"}, log.Reply{Request: 6, Usage: &log.Usage{CacheRead: 90, CacheWrite: 10, Output: 35, Thinking: 20, Estimate: 0.2, PriceSource: "user"}},
+		log.Command{Call: "c1"}, log.Result{Call: "c1", Took: 23}, log.Command{Call: "c2", Server: "mill"}, log.Result{Call: "c2", Took: 14},
+		log.Request{For: "compact"}, log.Compact{Request: 12, Usage: &log.Usage{Output: 10, Free: true}},
+		log.Request{For: "turn"}, log.Reply{Request: 14, Cut: true}, log.End{How: "stopped"},
+	} {
+		rs = append(rs, log.Record{N: int64(i + 1), Time: time.Unix(int64(i), 0), Body: b})
+	}
+	a := account(rs)
+	want := Totals{Usage: Usage{Input: 100, Output: 45, CacheRead: 90, CacheWrite: 10, Thinking: 20, Cost: 0.1, Estimate: 0.2},
+		Requests: 4, Missing: 1, Unpriced: 1, ModelMS: 4000, ShellMS: 23, MCPMS: 14}
+	if a.Total != want || a.Providers["mill"] != want || a.Turns[0].Total != want {
+		t.Fatalf("totals %+v", a)
+	}
+	turn := a.Turns[0]
+	if turn.ElapsedMS != 13000 || turn.Cause != "c1" || !turn.Attempts[1].Retry || turn.Attempts[2].Status != "compact" || turn.Attempts[3].Status != "cut" {
+		t.Fatalf("turn %+v", turn)
+	}
+}
+
+func TestAccountingKeepsRewoundSpendOnlyInParent(t *testing.T) {
+	b := newBakery(t, nil, fake.Reply{fake.Text("done")}, fake.Reply{fake.Text("again")})
+	c := b.create()
+	c.asks("bake")
+	f := c.fork(0, "")
+	f.asks("cool")
+	c.rewind(find(t, c.events(), func(Input) bool { return true }))
+	for _, chat := range []*chat{c, f} {
+		a, err := chat.Accounting(t.Context())
+		b.must(err)
+		if a.Total.Requests != 1 || len(a.Turns) != 1 || a.Turns[0].Rewound != (chat == c) {
+			t.Fatalf("account: %+v", a)
+		}
+	}
+}
