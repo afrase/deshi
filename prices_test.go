@@ -113,4 +113,8 @@ func TestAProvidersOwnPriceComesFirst(t *testing.T) {
 			t.Errorf("%+v: got %+v from %q", x, p, source)
 		}
 	}
+	c.Account = "loaf"
+	if p, _ := b.prices(c, "rye-fast", ""); p != nil {
+		t.Errorf("a plan has the price %+v", p)
+	}
 }

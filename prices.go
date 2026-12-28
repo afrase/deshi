@@ -69,6 +69,9 @@ func (h *Harness) prices(c Connection, id, served string) (*connect.Prices, stri
 			}
 		}
 	}
+	if c.Account != "" { // a plan isn't paid by the token
+		return nil, ""
+	}
 	list := h.publicList()
 	if list == nil {
 		return nil, ""

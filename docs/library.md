@@ -249,6 +249,28 @@ The library uses no public catalog by default. Set `Config.Catalog` to
 - If the program exits after a refresh, call `harness.WaitForCatalog`
   before `harness.Close`. Closing the harness cancels an active download.
 
+## Sign in with ChatGPT
+
+`harness.SignInChatGPT` lets a user's [ChatGPT plan](connections.md#use-a-chatgpt-plan)
+replace an API key. It creates the connection if necessary and returns
+when the user finishes in the browser. Then call `harness.Refresh` for
+the models. Chats need no other changes.
+
+```go
+err := harness.SignInChatGPT(ctx, "chatgpt", openInBrowser) // func(address string) error
+```
+
+- The browser must run on the same machine as the harness. Cancel `ctx`
+  to end the login early.
+- Check for `ErrChatGPTDeclined` and `ErrChatGPTNoPlan`. With `ErrNotKept`,
+  the login works only until the program ends.
+- `harness.ChatGPT` returns the status without a network request.
+  `harness.SignOutChatGPT` ends the login. `ErrChatGPTNotRevoked` means the
+  user is signed out here but OpenAI did not confirm it.
+- `Connection.Account` is `AccountChatGPT` for these connections. Show that
+  the chat uses the plan and link to `ChatGPTUsage`. An error of
+  `KindNoMoney` means the plan reached its limit.
+
 ## Test without a provider
 
 Use the [`fake` package](../fake) for a scripted model server. Call
