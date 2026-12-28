@@ -27,6 +27,8 @@ You can include or omit the final `/v1`.
 To [use an environment variable](docs/connections.md#add-or-update-a-connection),
 add `--key-env VARIABLE`. Set `DESHI_CATALOG=off` to skip the
 [models.dev catalog](docs/connections.md#public-catalog).
+To use a ChatGPT plan instead of a key, see
+[Use a ChatGPT plan](docs/connections.md#use-a-chatgpt-plan).
 
 ```sh
 deshi connect add work --url ADDRESS
@@ -57,7 +59,7 @@ deshi --resume ID -p "Which tests did you run?"
 | Guide | What it covers |
 | --- | --- |
 | [Command line](docs/cli.md) | Prompts, project instructions, JSON output, and exit codes |
-| [Connections and models](docs/connections.md) | API keys, model selection, limits, and the public catalog |
+| [Connections and models](docs/connections.md) | API keys, ChatGPT plans, model selection, limits, and the public catalog |
 | [MCP servers](docs/mcp.md) | Local and remote tools, project settings, and sign-in |
 | [Skills](docs/skills.md) | Task instructions and slash commands |
 | [Go library](docs/library.md) | Sessions, events, custom tools, rewinds, and forks |

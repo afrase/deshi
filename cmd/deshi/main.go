@@ -33,6 +33,17 @@ of the MCP servers that you give it.
       Names the API for one model, for a server that answers over another one
       and loses something. With auto it is found out again.
 
+  deshi chatgpt login [NAME]
+      Signs you in to ChatGPT in the browser, so that chats use your plan in
+      place of a key, and makes the connection NAME for it, or chatgpt. The
+      browser has to be on this machine.
+
+  deshi chatgpt logout [NAME]
+      Ends that, here and at OpenAI. The connection stays.
+
+  deshi chatgpt status [NAME]
+      Prints who is signed in, without asking a server.
+
   deshi models [CONNECTION]
       Prints what is known of each model, of one connection or of all, without
       asking a server: the API it is asked over, the efforts it takes and its
@@ -148,6 +159,8 @@ func command(ctx context.Context, args []string, std streams) error {
 		return inspect(ctx, args, std)
 	case args[0] == "models":
 		return printModels(args[1:], std)
+	case args[0] == "chatgpt":
+		return chatGPT(ctx, args[1:], std)
 	case args[0] == "mcp":
 		return mcpServers(ctx, args[1:], std)
 	case args[0] == "skills":
@@ -214,7 +227,7 @@ func newHarness(text string) (*deshi.Harness, error) {
 	if err != nil {
 		return nil, err
 	}
-	config := deshi.Config{Home: home, Program: "deshi CLI", Catalog: deshi.ModelsDev}
+	config := deshi.Config{Home: home, Program: "deshi CLI", Catalog: deshi.ModelsDev, HTTP: web}
 	switch list := os.Getenv("DESHI_CATALOG"); list {
 	case "":
 	case "off":
