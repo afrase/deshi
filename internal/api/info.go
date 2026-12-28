@@ -61,9 +61,15 @@ func (c *Connection) complete(ctx context.Context, both bool, models []Model) {
 			continue
 		}
 		for id, i := range readInfo(answer.Data) {
-			if known[id] == nil || known[id].window == 0 { // else the first knows it better
-				known[id] = i
+			before := known[id]
+			if before != nil && before.window > 0 {
+				continue // the first knows it better
 			}
+			if before != nil && before.prices != nil {
+				// Also that its deployments differ, which one entry for all can't say.
+				i.prices, i.unlike = before.prices, before.unlike
+			}
+			known[id] = i
 		}
 		for i := range models {
 			if more := known[models[i].ID]; more != nil {

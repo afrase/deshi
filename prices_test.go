@@ -96,3 +96,21 @@ func TestThePriceOfAnAlias(t *testing.T) {
 		}
 	}
 }
+
+func TestAProvidersOwnPriceComesFirst(t *testing.T) {
+	list := newLibrary(t)
+	list.text = `{
+		"shop": {"api": "https://shop.test/v1", "models": {"rye-fast": {"cost": {"input": 1}}, "rye-6": {"cost": {"input": 6}}}},
+		"mill": {"models": {"rye-5": {"cost": {"input": 5}}}}}`
+	b := newBakery(t, list.use)
+	b.must(b.WaitForCatalog(t.Context()))
+	c := Connection{Name: "shop", BaseURL: "https://shop.test/v1"}
+	for _, x := range []struct {
+		id, served string
+		want       float64
+	}{{"rye-fast", "mill/rye-5", 1}, {"rye-fast", "rye-6", 6}, {"rye-latest", "mill/rye-5", 5}, {"mill/rye-5", "", 5}} {
+		if p, source := b.prices(c, x.id, x.served); p == nil || *p.Input != x.want || source != pricedByCatalog {
+			t.Errorf("%+v: got %+v from %q", x, p, source)
+		}
+	}
+}

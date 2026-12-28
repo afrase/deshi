@@ -114,6 +114,21 @@ func TestThePricesOfAGateway(t *testing.T) {
 	}
 }
 
+// The second place has one price for all deployments, also when the first says that
+// they differ.
+func TestDeploymentsThatDifferHaveNoPrice(t *testing.T) {
+	models := []Model{{ID: "loaf"}}
+	var asked []string
+	gateway(&asked, map[string]string{
+		"/v1/model/info": `{"data":[{"model_name":"loaf","model_info":{"input_cost_per_token":1e-6}},
+			{"model_name":"loaf","model_info":{"input_cost_per_token":9e-6}}]}`,
+		"/model_group/info": `{"data":[{"model_group":"loaf","max_input_tokens":100000,"input_cost_per_token":9e-6}]}`,
+	}).complete(t.Context(), true, models)
+	if len(asked) != 2 || models[0].Prices != nil || models[0].Window != 100_000 {
+		t.Errorf("asked %q, got %+v", asked, models[0])
+	}
+}
+
 // If the list has both limits they stand, and an address is only asked for what is
 // still missing. Whichever of the three a limit comes
 // from, a reply leaves room for the chat.

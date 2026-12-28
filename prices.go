@@ -73,11 +73,21 @@ func (h *Harness) prices(c Connection, id, served string) (*connect.Prices, stri
 	if list == nil {
 		return nil, ""
 	}
-	at := list.At(c.Address())
+	// What the provider itself takes comes before what the maker of a model does.
+	here, at := list.Here(c.Address()), list.At(c.Address())
+	names := []string{id}
 	if served != "" {
-		if p := at(served).Prices; p != nil {
+		names = []string{served, id}
+	}
+	for _, name := range names {
+		if e, ok := here(name); ok && e.Prices != nil {
+			return e.Prices, pricedByCatalog
+		}
+	}
+	for _, name := range names {
+		if p := at(name).Prices; p != nil {
 			return p, pricedByCatalog
 		}
 	}
-	return at(id).Prices, pricedByCatalog
+	return nil, ""
 }
