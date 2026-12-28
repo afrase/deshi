@@ -272,7 +272,6 @@ const (
 type Result struct {
 	// Observations only. None affects the model request.
 	Clipped   bool   `json:"clipped,omitempty"`
-	ReadSkill *Skill `json:"read_skill,omitempty"`
 	LookupMS  int64  `json:"lookup_ms,omitempty"`
 	Starts    int    `json:"starts,omitempty"`
 	StartupMS int64  `json:"startup_ms,omitempty"`

@@ -239,9 +239,6 @@ func (s *Session) ran(c *command, r log.Result) {
 	t := s.turn
 	t.busy, t.command = false, nil
 	r.Asks = t.asks
-	if c != nil && r.How == log.HowEnded && r.Exit != nil && *r.Exit == 0 && !r.Clipped {
-		r.ReadSkill = s.readSkill(c.call.Command, r)
-	}
 	s.answer(r)
 	running, behind := r.How == log.HowRunning, ""
 	if running || r.Left {

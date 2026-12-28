@@ -19,12 +19,11 @@ type Activity struct {
 	Tools       []*ToolActivity  `json:"tools"`
 }
 
-// SkillActivity distinguishes explicit requests from verified cat output.
+// SkillActivity counts explicit /name loads and the tokens in their notes.
 type SkillActivity struct {
 	Name   string `json:"name"`
 	File   string `json:"file"`
 	Loads  int64  `json:"loads"`
-	Reads  int64  `json:"reads"`
 	Tokens int64  `json:"tokens"`
 }
 
@@ -83,7 +82,6 @@ func (a *activitySum) merge(b Activity) {
 	for _, v := range b.Skills {
 		s := a.skill(log.Skill{Name: v.Name, File: v.File})
 		s.Loads += v.Loads
-		s.Reads += v.Reads
 		s.Tokens += v.Tokens
 	}
 	for _, v := range b.Tools {
@@ -116,7 +114,7 @@ func (a *activitySum) notes(notes []string, named *log.Skill) {
 	}
 }
 
-func (a *activitySum) result(t *ToolActivity, b log.Result) {
+func (t *ToolActivity) result(b log.Result) {
 	if b.Clipped {
 		t.Truncated++
 	}
@@ -126,11 +124,6 @@ func (a *activitySum) result(t *ToolActivity, b log.Result) {
 	t.WaitMS += b.Took + b.LookupMS
 	t.Starts += int64(b.Starts)
 	t.StartupMS += b.StartupMS
-	if b.ReadSkill != nil {
-		s := a.skill(*b.ReadSkill)
-		s.Reads++
-		s.Tokens += size
-	}
 }
 
 func activity(rs []log.Record) Activity {
@@ -173,7 +166,7 @@ func activity(rs []log.Record) Activity {
 			} else if b.Failed || b.How != log.HowEnded || b.Exit != nil && *b.Exit != 0 {
 				t.Failed++
 			}
-			a.result(t, b)
+			t.result(b)
 			delete(calls, b.Call)
 			delete(started, b.Call)
 		case log.Ended:
