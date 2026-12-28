@@ -85,7 +85,7 @@ func TestKinds(t *testing.T) {
 		{500, typed("authentication_error"), ServerError, "authentication_error"},
 		{502, "<html><title>Bad gateway</title>", ServerError, ""},
 		{503, coded("server_is_overloaded"), Overloaded, "server_is_overloaded"},
-		{503, coded("capacity_exceeded"), Overloaded, "capacity_exceeded"},
+		{500, coded("capacity_exceeded"), Overloaded, "capacity_exceeded"},
 		{504, typed("timeout_error"), ServerError, "timeout_error"},
 		{529, typed("overloaded_error"), Overloaded, "overloaded_error"},
 		{304, "", NotFound, ""},

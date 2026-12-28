@@ -92,6 +92,7 @@ var types = map[string]Kind{
 	"request_too_large":     TooBig,
 	"rate_limit_error":      RateLimit,
 	"overloaded_error":      Overloaded,
+	"capacity_exceeded":     Overloaded,
 	"api_error":             ServerError,
 	"timeout_error":         ServerError,
 	"conflict_error":        ServerError,
