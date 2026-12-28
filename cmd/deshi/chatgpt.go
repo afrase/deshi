@@ -55,7 +55,11 @@ func chatGPT(ctx context.Context, args []string, std streams) (err error) {
 	}
 	err = harness.SignOutChatGPT(ctx, name)
 	if err == nil {
-		say(std.err, "You are signed out of ChatGPT for "+name+".")
+		said := "You are signed out of ChatGPT."
+		if name != "chatgpt" { // else it only says the same twice
+			said = fmt.Sprintf("You are signed out of ChatGPT in the connection %q.", name)
+		}
+		say(std.err, said)
 	}
 	return err
 }
@@ -84,7 +88,7 @@ func chatGPTLogin(ctx context.Context, harness *deshi.Harness, name string, std 
 	if err != nil {
 		return fmt.Errorf("you are signed in, but ChatGPT gave no list of models: %w", err)
 	}
-	say(std.out, fmt.Sprintf("%s: %d models listed. deshi models %s shows them.", name, len(models), name))
+	say(std.out, fmt.Sprintf("It has %d models. To see them: deshi models %s", len(models), name))
 	return nil
 }
 
@@ -114,7 +118,7 @@ func chatGPTStatus(harness *deshi.Harness, name string, std streams) error {
 		say(std.out, c.Name+": "+state)
 	}
 	if !found && err == nil {
-		say(std.err, "No connection uses a ChatGPT plan: deshi chatgpt login makes one.")
+		say(std.err, "You have not signed in to ChatGPT yet. To do so: deshi chatgpt login")
 	}
 	return err
 }

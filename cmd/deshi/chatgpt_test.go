@@ -15,12 +15,12 @@ import (
 func TestChatGPTOnTheCommandLine(t *testing.T) {
 	s := newShop(t)
 	o := chatgpttest.New(t)
-	if _, said, code := s.run("chatgpt", "status"); code != 0 || !strings.Contains(said, "deshi chatgpt login makes one") {
+	if _, said, code := s.run("chatgpt", "status"); code != 0 || !strings.Contains(said, "To do so: deshi chatgpt login") {
 		t.Errorf("before it: %q, exit %d", said, code)
 	}
 
 	out, said, err := s.signIn(o)
-	if err != nil || !strings.HasSuffix(out, "chatgpt: 2 models listed. deshi models chatgpt shows them.\n") {
+	if err != nil || !strings.HasSuffix(out, "It has 2 models. To see them: deshi models chatgpt\n") {
 		t.Errorf("got %q, %q, %v", out, said, err)
 	}
 	if strings.Contains(out+said, chatgpttest.Crumb) {
@@ -31,6 +31,11 @@ func TestChatGPTOnTheCommandLine(t *testing.T) {
 	}
 	if out, _, _ := s.run("models", "chatgpt"); !strings.Contains(out, "gardener-1") || strings.Contains(out, "cellar-1") {
 		t.Errorf("the models are %q", out)
+	}
+	cmd := s.deshi("chatgpt", "logout")
+	cmd.Env = append(cmd.Env, "DESHI_TEST_OPENAI="+o.URL)
+	if said, _ := cmd.CombinedOutput(); string(said) != "You are signed out of ChatGPT.\n" {
+		t.Errorf("the logout says %q", said)
 	}
 	for _, args := range [][]string{{"chatgpt"}, {"chatgpt", "login", "a", "b"}} {
 		if _, _, code := s.run(args...); code != exitUsage {
