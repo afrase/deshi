@@ -163,7 +163,7 @@ type receipts struct {
 func (l *receipts) take(t *TurnSpend, r log.Record, retained bool) {
 	switch b := r.Body.(type) {
 	case log.Input:
-		if t.Title == "" {
+		if t.Title == "" && !b.Steered { // what is said meanwhile didn't begin it
 			t.Title = log.Title(b.Text)
 		}
 	case log.Request:

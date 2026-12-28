@@ -55,3 +55,15 @@ func TestAccountingKeepsRewoundSpendOnlyInParent(t *testing.T) {
 		}
 	}
 }
+
+func TestATurnIsNamedByWhatBeganIt(t *testing.T) {
+	for want, said := range map[string]log.Input{"": {Notes: []string{"it ended"}}, "Bake rye": {Text: "Bake\n rye"}} {
+		var rs []log.Record
+		for i, b := range []log.Body{log.Session{}, log.Turn{Turn: 1}, said, log.Input{Text: "and oats", Steered: true}} {
+			rs = append(rs, log.Record{N: int64(i + 1), Body: b})
+		}
+		if got := account(rs).Turns[0].Title; got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
