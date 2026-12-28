@@ -59,6 +59,7 @@ type Limits struct {
 
 // Said is what the user says of a model. It comes before all that a server says.
 type Said struct {
+	Prices   *Prices  `json:"prices,omitempty"`
 	API      API      `json:"api,omitempty"`
 	Efforts  []string `json:"efforts,omitempty"`   // more than those that are known otherwise
 	NoEffort bool     `json:"no_effort,omitempty"` // it takes none at all
@@ -172,6 +173,9 @@ func (c Connection) check() error {
 }
 
 func (m Said) check() error {
+	if err := m.Prices.Check(); err != nil {
+		return err
+	}
 	if err := m.API.check(); err != nil {
 		return err
 	}

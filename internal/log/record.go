@@ -226,6 +226,12 @@ type Call struct {
 
 // Usage counts tokens. Input is without what the cache read or wrote.
 type Usage struct {
+	// Estimate is separate from Cost, which is only what a server reported.
+	// PriceSource is "user" or "catalog" for an estimate, even one of zero.
+	Estimate    float64 `json:"estimate,omitempty"`
+	PriceSource string  `json:"price_source,omitempty"`
+	Free        bool    `json:"free,omitempty"` // the server explicitly reported zero
+
 	Input      int64   `json:"input"`
 	CacheRead  int64   `json:"cache_read"`
 	CacheWrite int64   `json:"cache_write"`

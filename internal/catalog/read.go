@@ -20,16 +20,17 @@ type savedProvider struct {
 
 // entry is what is kept of a model.
 type entry struct {
-	Maker   string      `json:"maker,omitempty"`   // the provider that makes it
-	Renamed bool        `json:"renamed,omitempty"` // the maker has it under another id, or it makes only what this was made from
-	Efforts []string    `json:"efforts,omitzero"`  // nil: not said; empty: it takes none
-	Window  int64       `json:"window,omitempty"`
-	Output  int64       `json:"output,omitempty"`
-	API     connect.API `json:"api,omitempty"`
+	Prices  *connect.Prices `json:"prices,omitempty"`
+	Maker   string          `json:"maker,omitempty"`   // the provider that makes it
+	Renamed bool            `json:"renamed,omitempty"` // the maker has it under another id, or it makes only what this was made from
+	Efforts []string        `json:"efforts,omitzero"`  // nil: not said; empty: it takes none
+	Window  int64           `json:"window,omitempty"`
+	Output  int64           `json:"output,omitempty"`
+	API     connect.API     `json:"api,omitempty"`
 }
 
 func (e entry) public() connect.Public {
-	return connect.Public{API: e.API, Efforts: e.Efforts, Limits: connect.Limits{Window: e.Window, Output: e.Output}}
+	return connect.Public{Prices: e.Prices, API: e.API, Efforts: e.Efforts, Limits: connect.Limits{Window: e.Window, Output: e.Output}}
 }
 
 // The list comes from outside, so what is taken from it has bounds. Smaller sizes
@@ -49,6 +50,7 @@ var effortForm = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,19}$`)
 // listed is a model in the list. The types of its fields are checked one by one, since
 // one odd value is no reason to do without the others.
 type listed struct {
+	Cost      json.RawMessage
 	Reasoning any
 	Options   []struct {
 		Type   string
@@ -137,6 +139,10 @@ func (m *listed) entry(id, npm string) entry {
 	e := entry{
 		Efforts: m.efforts(), API: m.api(npm),
 		Window: tokens(m.Limit.Context, leastWindow), Output: tokens(m.Limit.Output, leastOutput),
+	}
+	var prices *connect.Prices
+	if json.Unmarshal(m.Cost, &prices) == nil && prices.Check() == nil {
+		e.Prices = prices
 	}
 	// With a window for the chat and the reply together the chat alone may take less.
 	if input := tokens(m.Limit.Input, leastWindow); input > 0 && (e.Window == 0 || input < e.Window) {

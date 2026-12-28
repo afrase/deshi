@@ -64,7 +64,7 @@ type usage struct {
 	OutputDetails struct {
 		Reasoning int64 `json:"reasoning_tokens"`
 	} `json:"completion_tokens_details"`
-	Cost float64 // of gateways that know it
+	Cost json.RawMessage
 }
 
 // callPiece is a piece of a call. Later ones often have only the index.
@@ -155,8 +155,9 @@ func (r *reader) count(raw json.RawMessage) {
 	cached, written := u.InputDetails.Cached, u.InputDetails.Written
 	r.used = &log.Usage{
 		Input: max(0, u.Input-cached-written), CacheRead: cached, CacheWrite: written,
-		Output: u.Output, Thinking: u.OutputDetails.Reasoning, Cost: u.Cost,
+		Output: u.Output, Thinking: u.OutputDetails.Reasoning,
 	}
+	r.used.ReadCost(u.Cost)
 }
 
 func (r *reader) add(delta map[string]json.RawMessage) error {

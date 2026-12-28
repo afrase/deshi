@@ -59,6 +59,7 @@ type response struct {
 }
 
 type usage struct {
+	Cost         json.RawMessage
 	Input        int64 `json:"input_tokens"`
 	InputDetails struct {
 		Cached  int64 `json:"cached_tokens"`
@@ -177,10 +178,12 @@ func (r *reader) usage() *log.Usage {
 		return nil // a count of an odd form is no reason to lose a reply
 	}
 	cached, written := u.InputDetails.Cached, u.InputDetails.Written
-	return &log.Usage{
+	used := &log.Usage{
 		Input: max(0, u.Input-cached-written), CacheRead: cached, CacheWrite: written,
 		Output: u.Output, Thinking: u.OutputDetails.Reasoning,
 	}
+	used.ReadCost(u.Cost)
+	return used
 }
 
 // whole is the complete reply.

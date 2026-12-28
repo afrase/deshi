@@ -19,7 +19,7 @@ import (
 
 const (
 	// form is raised when other things are kept of the list, or in another way.
-	form    = 1
+	form    = 2
 	maxAge  = 24 * time.Hour
 	maxSize = 32 << 20 // of the list as it is read; it had 7 MB in 2026
 	maxTag  = 200

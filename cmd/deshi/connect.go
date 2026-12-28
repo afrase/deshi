@@ -139,7 +139,7 @@ func setModel(args []string, std streams) error {
 	if c.Models == nil {
 		c.Models = map[string]deshi.Said{}
 	}
-	if c.Models[model] = said; said.API == "" && len(said.Efforts) == 0 && !said.NoEffort {
+	if c.Models[model] = said; said.API == "" && len(said.Efforts) == 0 && !said.NoEffort && said.Prices == nil {
 		delete(c.Models, model)
 	}
 	if err := harness.SaveConnection(c); err != nil {

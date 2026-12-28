@@ -178,3 +178,21 @@ Dots and dashes match. If the match is ambiguous, deshi ignores it.
 
 The [Go library](library.md#models-and-catalog) uses a catalog only when
 the host configures one.
+
+## Token prices
+
+A numeric `usage.cost` from the server gives the USD amount, including zero.
+Otherwise deshi estimates it from your prices or, if absent, the cached
+public catalog. For a gateway with different rates, add prices to the model
+in the connection's `models` object. These sample rates are USD per million
+tokens.
+
+```json
+{"models":{"loaf":{"prices":{"input":2,"cache_read":0.2,"cache_write":3,"output":6}}}}
+```
+
+A missing rate for tokens the request used leaves its cost unknown. Use
+zero for a free category. Reasoning tokens are part of output. Flat rates
+cannot capture volume discounts, long-context tiers or extra service
+charges. Estimates stay separate from reported amounts. Changes apply
+to future requests only.

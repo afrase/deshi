@@ -66,6 +66,7 @@ type delta struct {
 }
 
 type usage struct {
+	Cost       json.RawMessage
 	Input      int64 `json:"input_tokens"`
 	CacheRead  int64 `json:"cache_read_input_tokens"`
 	CacheWrite int64 `json:"cache_creation_input_tokens"`
@@ -231,6 +232,7 @@ func (r *reader) part() log.Reply {
 			Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
 			Output: u.Output, Thinking: u.Details.Thinking,
 		}
+		reply.Usage.ReadCost(u.Cost)
 	}
 	return reply
 }
