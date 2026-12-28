@@ -262,8 +262,7 @@ func TestSignInChatGPTFails(t *testing.T) {
 	}
 	try("declined", ErrChatGPTDeclined, func() { o.Problem = "access_denied" })
 	try("another error", nil, func() { o.Problem = "server_error" })
-	try("no plan", ErrChatGPTNoPlan, func() { o.Problem, o.Withhold = "", "chatgpt.tokens.use.direct" })
-	try("not signed by OpenAI", nil, func() { o.Withhold, o.BadIdentity = "", true })
+	try("not signed by OpenAI", nil, func() { o.Problem, o.BadIdentity = "", true })
 
 	ctx, cancel := context.WithCancel(t.Context())
 	if err := b.SignInChatGPT(ctx, plan, func(string) error { cancel(); return nil }); !errors.Is(err, context.Canceled) {
@@ -273,7 +272,18 @@ func TestSignInChatGPTFails(t *testing.T) {
 		t.Error("it took the place of a key")
 	}
 
-	o.Do(func() { o.BadIdentity = false })
+	try("not only for us", nil, func() { o.BadIdentity, o.OddAudience = false, true })
+
+	// Without the plan the connection stays, or nobody could make it forget the account.
+	o.Do(func() { o.OddAudience, o.Withhold = false, "chatgpt.tokens.use.direct" })
+	if err := b.SignInChatGPT(t.Context(), plan, o.Browser); !errors.Is(err, ErrChatGPTNoPlan) || !b.status().NoPlan {
+		t.Errorf("without the plan: %v, %+v", err, b.status())
+	}
+	if all, _ := b.Connections(); len(all) != 2 {
+		t.Errorf("without the plan there are %d connections", len(all))
+	}
+
+	o.Do(func() { o.Withhold = "" })
 	b.must(b.SignInChatGPT(t.Context(), plan, o.Browser))
 	o.Do(func() { o.Subject = "user-oat" })
 	if err := b.SignInChatGPT(t.Context(), plan, o.Browser); err == nil || !strings.Contains(err.Error(), "another ChatGPT account") {
@@ -343,12 +353,16 @@ func TestPlanIsNoKey(t *testing.T) {
 		"a key":           func(c *Connection) { c.KeyEnv = "OVEN_KEY" },
 		"no account":      func(c *Connection) { c.Account = "" },
 		"an unknown one":  func(c *Connection) { c.Account = "garden" },
+		"another API":     func(c *Connection) { c.Models = map[string]Said{"baker-1": {API: APIMessages}} },
 	} {
 		changed := c
 		change(&changed)
 		if b.SaveConnection(changed) == nil {
 			t.Errorf("%s was saved", what)
 		}
+	}
+	if b.SetKey(plan, []byte("oven")) == nil {
+		t.Error("it took a key")
 	}
 	c.Limits = map[string]Limits{"baker-1": {Window: 100_000, Output: 1000}} // which a plan takes no field for
 	b.must(b.SaveConnection(c))

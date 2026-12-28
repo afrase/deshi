@@ -45,12 +45,23 @@ func (h *Harness) SignInChatGPT(ctx context.Context, connection string, open fun
 		return err
 	}
 	defer done()
-	c, err := h.connections.Get(connection)
-	isNew := err != nil // or it is there and broken, which Save says
-	if isNew {
-		c = Connection{Name: connection, API: APIResponses, BaseURL: chatgpt.Address, Account: AccountChatGPT}
-	} else if c.Account == "" {
-		return fmt.Errorf("the connection %q uses a key: pick another name for the one with ChatGPT", connection)
+	end, err := h.plans.Begin(connection)
+	if err != nil {
+		return err
+	}
+	defer end()
+	there, err := h.connections.Has(connection)
+	if err != nil {
+		return err
+	}
+	c := Connection{Name: connection, API: APIResponses, BaseURL: chatgpt.Address, Account: AccountChatGPT}
+	if there {
+		if c, err = h.connections.Get(connection); err != nil {
+			return err // it can't be used, and may be one with a key
+		}
+		if c.Account == "" {
+			return fmt.Errorf("the connection %q uses a key: pick another name for the one with ChatGPT", connection)
+		}
 	}
 	// Before the browser too, so that nobody signs in for a name that can't be one.
 	if err := h.SaveConnection(c); err != nil {
@@ -61,10 +72,13 @@ func (h *Harness) SignInChatGPT(ctx context.Context, connection string, open fun
 		h.protect("", func() { err = open(address) })
 		return err
 	})
-	if isNew && err != nil && !errors.Is(err, ErrNotKept) {
-		return errors.Join(err, h.connections.Delete(connection)) // it would only be in the way
+	if there || err == nil || errors.Is(err, ErrNotKept) || errors.Is(err, ErrChatGPTNoPlan) {
+		return err // without the plan it stays too, as the account is known now and only a delete forgets it
 	}
-	return err
+	if s, failed := h.plans.Status(connection); failed != nil || s.SignedIn { // by another program meanwhile
+		return err
+	}
+	return errors.Join(err, h.connections.Delete(connection)) // it would only be in the way
 }
 
 // SignOutChatGPT ends the sign-in of a connection, at OpenAI too. The connection stays,
@@ -108,17 +122,30 @@ func (h *Harness) secrets(c Connection) func() []string {
 // checkAccount says what is wrong with a change of a connection as far as it is about
 // an account. A key and an account never take each other's place unnoticed.
 func (h *Harness) checkAccount(c Connection) error {
-	old, err := h.connections.Get(c.Name)
-	there := err == nil
+	there, err := h.connections.Has(c.Name)
+	if err != nil {
+		return err
+	}
+	var old Connection
+	if there {
+		old, err = h.connections.Get(c.Name)
+	}
 	switch {
-	case c.Account == "" && old.Account == "":
+	case c.Account == "" && old.Account == "": // also if the old one can't be used: this mends it
 		return nil
+	case err != nil:
+		return err
 	case there && c.Account != old.Account:
 		return fmt.Errorf("the connection %q can't change between a key and a sign-in: delete it first, or pick another name", c.Name)
 	case c.Account != AccountChatGPT:
 		return fmt.Errorf("this version can't sign in to %q", c.Account)
 	case c.Address() != chatgpt.Address || c.KeyEnv != "" || c.API != APIResponses:
 		return errors.New("a connection with ChatGPT has a fixed address and API, and no key")
+	}
+	for _, said := range c.Models {
+		if said.API != "" && said.API != APIResponses {
+			return errors.New("the models of a connection with ChatGPT have a fixed API")
+		}
 	}
 	return nil
 }

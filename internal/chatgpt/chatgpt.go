@@ -192,6 +192,16 @@ func hostID() string {
 	return fmt.Sprintf("urn:uuid:%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
+// Begin says that a sign-in for a connection begins, and gives what ends it. There is
+// one at a time: the end of one could undo what the other has done.
+func (s *Service) Begin(connection string) (end func(), err error) {
+	a := s.account(connection)
+	if !a.signing.CompareAndSwap(false, true) {
+		return nil, fmt.Errorf("a ChatGPT sign-in for the connection %q is waiting in the browser already", connection)
+	}
+	return func() { a.signing.Store(false) }, nil
+}
+
 // Forget signs out and drops all that is known of an account, for a connection that is
 // deleted. That OpenAI didn't hear of it is only logged.
 func (s *Service) Forget(ctx context.Context, connection string) error {

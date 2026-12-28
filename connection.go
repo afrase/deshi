@@ -76,6 +76,9 @@ func (h *Harness) SaveConnection(c Connection) error {
 // SetKey keeps the key of a connection in the system's own store. Nothing
 // gives it back.
 func (h *Harness) SetKey(connection string, key []byte) error {
+	if c, err := h.connections.Get(connection); err == nil && c.Account != "" {
+		return fmt.Errorf("the connection %q uses an account and takes no key", connection)
+	}
 	return h.connections.SetKey(connection, key)
 }
 

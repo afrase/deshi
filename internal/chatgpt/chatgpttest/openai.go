@@ -46,6 +46,7 @@ type OpenAI struct {
 	Subject, Email string
 	Problem        string // that the browser brings, as "access_denied"
 	Withhold       string // a scope that isn't allowed
+	OddAudience    bool   // it is for us and for something that is no client
 	BadIdentity    bool   // the ID token is signed by somebody else
 	// Refuse answers requests to the API in this way, as long as it is set.
 	Refuse *Refusal
@@ -290,8 +291,12 @@ func (o *OpenAI) identity(client, nonce string) string {
 		data, _ := json.Marshal(v) //nolint:errchkjson // it has only texts and numbers
 		return encode(data)
 	}
+	var audience any = client
+	if o.OddAudience {
+		audience = []any{client, 7}
+	}
 	text := part(map[string]string{"alg": "RS256", "kid": "oven"}) + "." + part(map[string]any{
-		"iss": issuer, "aud": client, "sub": o.Subject, "email": o.Email, "nonce": nonce, "exp": 4_000_000_000,
+		"iss": issuer, "aud": audience, "azp": client, "sub": o.Subject, "email": o.Email, "nonce": nonce, "exp": 4_000_000_000,
 	})
 	key := o.key
 	if o.BadIdentity {

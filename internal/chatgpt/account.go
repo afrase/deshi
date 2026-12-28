@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/afrase/deshi/internal/api"
@@ -30,6 +31,8 @@ type account struct {
 	service *Service
 	name    string        // of the connection
 	turn    chan struct{} // holds a word while a request renews the token
+
+	signing atomic.Bool // while the user is in the browser for it
 
 	mu     sync.Mutex
 	grant  grant    // as far as this program knows
@@ -292,6 +295,13 @@ func (a *account) keep(ctx context.Context, g grant, p profile) error {
 		return err
 	}
 	defer unlock()
+	b, err := a.service.read() // another program may have been faster
+	if err != nil {
+		return err
+	}
+	if err := sameUser(b.Accounts[a.name], p.Subject); err != nil {
+		return err
+	}
 	unkept := a.service.host.Keys.Keep(ctx, a.keyName(), raw)
 	if unkept != nil {
 		p.SignIn = "" // other programs would look for it in vain

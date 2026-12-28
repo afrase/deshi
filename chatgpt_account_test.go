@@ -1,14 +1,18 @@
 package deshi
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/chatgpt/chatgpttest"
+	"github.com/afrase/deshi/internal/keys"
 )
 
 // between sees each request first, and answers those itself that it takes.
@@ -154,4 +158,68 @@ func TestPlanRenewedWhileTheKeysAreLocked(t *testing.T) {
 	well(c, 2)
 	well(c, 3)
 	well(d, 2)
+}
+
+func TestSignInChatGPTTwice(t *testing.T) {
+	b, o := unplanned(t, &keys.Memory{})
+	other := b.again()
+	ctx, cancel := context.WithCancel(t.Context())
+	err := b.SignInChatGPT(ctx, plan, func(string) error {
+		if err := b.SignInChatGPT(t.Context(), plan, o.Browser); err == nil || !strings.Contains(err.Error(), "waiting in the browser") {
+			t.Errorf("a second one here: %v", err)
+		}
+		b.must(other.SignInChatGPT(t.Context(), plan, o.Browser))
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || !b.status().SignedIn {
+		t.Errorf("got %v, %+v", err, b.status())
+	}
+	if all, _ := b.Connections(); len(all) != 2 {
+		t.Error("the one that was given up took the connection of the other with it")
+	}
+
+	b.must(b.DeleteConnection(plan))
+	err = b.SignInChatGPT(t.Context(), plan, func(address string) error {
+		b.must(other.SignInChatGPT(t.Context(), plan, o.Browser))
+		o.Do(func() { o.Subject = "user-oat" })
+		return o.Browser(address)
+	})
+	if err == nil || !strings.Contains(err.Error(), "another ChatGPT account") || b.status().Email != "rye@bakery.example" {
+		t.Errorf("another user meanwhile: %v, %+v", err, b.status())
+	}
+}
+
+func TestSignInChatGPTGivenUpLate(t *testing.T) {
+	b, o := unplanned(t, &keys.Memory{})
+	ctx, cancel := context.WithCancel(t.Context())
+	other := b.with(func(req *http.Request) (*http.Response, bool, error) {
+		if strings.HasSuffix(req.URL.Path, "/oauth/token") {
+			cancel()
+		}
+		return nil, false, nil
+	})
+	if err := other.SignInChatGPT(ctx, plan, o.Browser); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+	if o.Count("revoke") != 1 || b.status().SignedIn {
+		t.Errorf("revoked %d times, %+v", o.Count("revoke"), b.status())
+	}
+}
+
+// A connection that somebody broke by hand may be one with a key.
+func TestSignInChatGPTKeepsABrokenConnection(t *testing.T) {
+	b, o := unplanned(t, &keys.Memory{})
+	path := filepath.Join(b.config.Home, "connections.json")
+	before, err := os.ReadFile(path)
+	b.must(err)
+	broken := strings.Replace(string(before), `"name"`, `"silence":"long","name"`, 1)
+	b.must(os.WriteFile(path, []byte(broken), 0o600))
+	if err := b.SignInChatGPT(t.Context(), "work", o.Browser); err == nil || !strings.Contains(err.Error(), "can't be used") {
+		t.Errorf("got %v", err)
+	}
+	after, err := os.ReadFile(path)
+	if b.must(err); string(after) != broken {
+		t.Errorf("the file was changed to %s", after)
+	}
 }

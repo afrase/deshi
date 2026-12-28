@@ -59,7 +59,9 @@ func (s *Service) identify(ctx context.Context, token, client, nonce string) (id
 	audience := []string{""}
 	if json.Unmarshal(said.Audience, &audience[0]) != nil {
 		audience = nil
-		_ = json.Unmarshal(said.Audience, &audience) // then it is for nobody
+		if json.Unmarshal(said.Audience, &audience) != nil { // which may have read a part
+			return identity{}, errIdentity
+		}
 	}
 	switch {
 	case said.Issuer != issuer, said.Subject == "", said.Nonce != nonce,
