@@ -64,7 +64,7 @@ func (h *Harness) SignInChatGPT(ctx context.Context, connection string, open fun
 		}
 	}
 	// Before the browser too, so that nobody signs in for a name that can't be one.
-	if err := h.SaveConnection(c); err != nil {
+	if err := errors.Join(h.connections.Check(c), h.checkAccount(c)); err != nil {
 		return err
 	}
 	err = h.plans.SignIn(ctx, connection, func(address string) error {
@@ -72,13 +72,27 @@ func (h *Harness) SignInChatGPT(ctx context.Context, connection string, open fun
 		h.protect("", func() { err = open(address) })
 		return err
 	})
-	if there || err == nil || errors.Is(err, ErrNotKept) || errors.Is(err, ErrChatGPTNoPlan) {
-		return err // without the plan it stays too, as the account is known now and only a delete forgets it
-	}
-	if s, failed := h.plans.Status(connection); failed != nil || s.SignedIn { // by another program meanwhile
+	// Without the plan there is a connection too: only its delete forgets the account.
+	if err != nil && !errors.Is(err, ErrNotKept) && !errors.Is(err, ErrChatGPTNoPlan) {
 		return err
 	}
-	return errors.Join(err, h.connections.Delete(connection)) // it would only be in the way
+	if failed := h.withAccount(c); failed != nil {
+		return errors.Join(failed, h.plans.Forget(context.WithoutCancel(ctx), connection))
+	}
+	return err
+}
+
+// withAccount makes a connection, unless it is there. Another program may have made or
+// deleted one of its name while the user was in the browser.
+func (h *Harness) withAccount(c Connection) error {
+	there, err := h.connections.Has(c.Name)
+	switch {
+	case err != nil:
+		return err
+	case there:
+		return h.checkAccount(c)
+	}
+	return h.SaveConnection(c)
 }
 
 // SignOutChatGPT ends the sign-in of a connection, at OpenAI too. The connection stays,

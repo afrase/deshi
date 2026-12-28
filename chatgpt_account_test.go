@@ -223,3 +223,43 @@ func TestSignInChatGPTKeepsABrokenConnection(t *testing.T) {
 		t.Errorf("the file was changed to %s", after)
 	}
 }
+
+// Nobody's connection is made or deleted before a sign-in has worked: another program
+// may use the name meanwhile.
+func TestSignInChatGPTLeavesTheNameToOthers(t *testing.T) {
+	b, o := unplanned(t, &keys.Memory{})
+	other := b.again()
+	give := func(up func()) error {
+		ctx, cancel := context.WithCancel(t.Context())
+		return b.SignInChatGPT(ctx, plan, func(string) error { up(); cancel(); return nil })
+	}
+	err := other.SignInChatGPT(t.Context(), plan, func(address string) error {
+		if err := give(func() {}); !errors.Is(err, context.Canceled) {
+			t.Errorf("got %v", err)
+		}
+		return o.Browser(address)
+	})
+	b.must(err)
+	if all, _ := b.Connections(); len(all) != 2 {
+		t.Errorf("signed in, with %d connections", len(all))
+	}
+
+	b.must(b.DeleteConnection(plan))
+	keyed := Connection{Name: plan, API: APIMessages, BaseURL: "https://garden.example"}
+	if err := give(func() { b.must(other.SaveConnection(keyed)) }); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+	if all, _ := b.Connections(); len(all) != 2 || all[1].Account != "" {
+		t.Errorf("the one with a key is gone: %+v", all)
+	}
+
+	b.must(b.DeleteConnection(plan))
+	revoked := o.Count("revoke")
+	err = b.SignInChatGPT(t.Context(), plan, func(address string) error {
+		b.must(other.SaveConnection(keyed))
+		return o.Browser(address)
+	})
+	if err == nil || b.status() != (ChatGPTStatus{}) || o.Count("revoke") != revoked+1 {
+		t.Errorf("the name was taken meanwhile: %v, %+v", err, b.status())
+	}
+}

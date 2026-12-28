@@ -54,7 +54,11 @@ func (s *Service) SignIn(ctx context.Context, connection string, open func(addre
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), renewLimit)
 	defer cancel()
 	if before.Client == "" {
-		if err := s.changeProfile(connection, func(p *profile) { p.Client = client }); err != nil {
+		if err := s.changeProfile(connection, func(p *profile) {
+			if p.Client == "" { // else another program was faster, and it is that one's
+				p.Client = client
+			}
+		}); err != nil {
 			return err
 		}
 	}
@@ -76,7 +80,12 @@ func (s *Service) SignIn(ctx context.Context, connection string, open func(addre
 		err = context.Cause(asked)
 	case !slices.Contains(got.scopes, planScope):
 		p := profile{Client: client, Subject: who.Subject, Email: who.Email, NoPlan: true}
-		err = errors.Join(ErrNoPlan, s.changeProfile(connection, func(now *profile) { p.SignIn = now.SignIn; *now = p }))
+		err = errors.Join(ErrNoPlan, s.changeProfile(connection, func(now *profile) {
+			if sameUser(*now, p.Subject) == nil {
+				p.SignIn = now.SignIn
+				*now = p
+			}
+		}))
 	case got.Refresh == "":
 		err = errors.New("OpenAI gave no token to stay signed in with")
 	default:
