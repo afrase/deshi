@@ -93,6 +93,17 @@ func (a *account) isUnkept() bool {
 	return a.unkept && a.grant.Access != ""
 }
 
+// drop forgets the tokens, since the book says that nobody is signed in. It says so too
+// of those that only this program has: they stay, and ours is true.
+func (a *account) drop() (g grant, ours bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.unkept {
+		a.grant = grant{}
+	}
+	return a.grant, a.grant.Access != ""
+}
+
 // current gives the tokens as they are. Another program may have signed in or out
 // since the last request, and the book says so.
 func (a *account) current(ctx context.Context) (grant, error) {
@@ -106,7 +117,9 @@ func (a *account) current(ctx context.Context) (grant, error) {
 	p := b.Accounts[a.name]
 	switch g := a.now(); {
 	case p.SignIn == "":
-		a.take(grant{}, false)
+		if g, ours := a.drop(); ours {
+			return g, nil
+		}
 		return grant{}, a.signedOut(p)
 	case g.SignIn == p.SignIn && g.Access != "":
 		return g, nil
@@ -250,11 +263,14 @@ func (a *account) exchange(ctx context.Context, used string) error {
 	err = a.service.host.Keys.Keep(ctx, a.keyName(), raw)
 	if err != nil {
 		a.service.host.Log.Warn("a new ChatGPT token could not be stored", "connection", a.name, "error", err)
+		a.take(next, true) // before the book says that nobody is signed in, or a chat drops them
+		a.publish(next, true)
+		return nil
 	}
-	if err != nil || before {
-		a.publish(next, err != nil)
+	if before {
+		a.publish(next, false)
 	}
-	a.take(next, err != nil)
+	a.take(next, false)
 	return nil
 }
 
