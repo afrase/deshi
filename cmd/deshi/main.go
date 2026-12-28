@@ -38,6 +38,14 @@ of the MCP servers that you give it.
       asking a server: the API it is asked over, the efforts it takes and its
       window, and who said so.
 
+  deshi usage [ID] [--warn-usd AMOUNT]
+      Print JSON totals by folder and provider, or every turn and request
+      of one chat. Warn on stderr above AMOUNT, including estimates.
+
+  deshi context ID [--at RECORD] [--text]
+      Print the retained context and estimated token counts as JSON.
+      Include private message and tool text only with --text.
+
   deshi prompt
       Prints the text that a new chat begins with, to change it for --prompt.
 
@@ -135,6 +143,8 @@ func command(ctx context.Context, args []string, std streams) error {
 		return prompt(ctx, args, std)
 	}
 	switch {
+	case args[0] == "usage" || args[0] == "context":
+		return inspect(ctx, args, std)
 	case args[0] == "models":
 		return printModels(args[1:], std)
 	case args[0] == "mcp":

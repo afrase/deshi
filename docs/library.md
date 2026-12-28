@@ -254,3 +254,31 @@ Use the [`fake` package](../fake) for a scripted model server. Call
 `fake.KeysInMemory(m)` in `TestMain` to keep tests away from the system
 key store. Use `fake.LockKeys(t)` to simulate a key store that refuses
 access until the test ends.
+
+## Accounting and context
+
+`session.Accounting(ctx)` groups requests by turn and connection. It counts
+each attempt including failed retries, background turns and summaries.
+Rewinding keeps expenditure. Forking starts a new account after the copied
+prefix. `Ask` returns its own usage outside the chat. `h.Spending(ctx)` groups
+all saved chats by folder and connection. Deleted logs no longer contribute.
+
+Input, cache reads, cache writes and output are disjoint. Thinking, when
+reported, is part of output. Divide cache reads by all three input counts
+combined for the cache hit rate. `missing` counts attempts without usage.
+`unpriced` includes those and attempts with no reported or estimated cost.
+See [token prices](connections.md#token-prices). Model durations span
+request to outcome. Shell and MCP durations count the foreground wait,
+excluding later background work. Times need not sum to elapsed time.
+
+`session.Inspect(ctx, at)` shows retained context at a record, or now for
+zero. `h.Inspect(ctx, id, at)` and `h.Accounting(ctx, id)` also work on
+closed chats. Compare a compaction at record N with N−1 to see the change.
+This follows the request builder, including shortened results and rewinds.
+It shows the text and source of each part, omitting raw provider payloads
+and image bytes. Treat this text as private. It can contain credentials.
+
+The total follows the compactor's estimate, using the last applicable
+server count plus subsequent text and images. Categories divide that
+total by text bytes, weighting each image like 3,000 tokens. They are
+estimates. A zero window means there is no known automatic threshold.
