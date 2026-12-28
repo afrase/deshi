@@ -18,6 +18,7 @@ import (
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/catalog"
+	"github.com/afrase/deshi/internal/chatgpt"
 	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/keys"
 	"github.com/afrase/deshi/internal/log"
@@ -92,6 +93,7 @@ type Harness struct {
 	fetching    fetching
 
 	keys   *keys.Store
+	plans  *chatgpt.Service
 	checks sync.WaitGroup // of the MCP servers, with the sign-ins and what renews them
 	over   chan struct{}  // closed by Close, and ends them
 
@@ -134,6 +136,7 @@ func newHarness(c Config, kept *keys.Store) (*Harness, error) {
 		servers: servers.New(c.Home, c.ServerNames...), skills: skills.New(c.Home, user), clock: realClock, over: make(chan struct{}),
 		open: map[string]*Session{}, accounts: map[string]*signin.Account{},
 	}
+	h.plans = chatgpt.New(chatgpt.Host{Keys: kept, Folder: c.Home, HTTP: c.HTTP, Log: c.Log, Run: h.background})
 	if err := log.RemoveHalfDone(h.sessions(), halfDoneAge); err != nil {
 		c.Log.Warn("what a crash left of a fork could not be removed", "error", err)
 	}

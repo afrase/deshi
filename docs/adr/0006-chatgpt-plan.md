@@ -1,0 +1,42 @@
+# 0006. Keep the ChatGPT login in the HTTP client
+
+**Status** Implemented
+
+## Context
+
+OpenAI lets a program use the ChatGPT plan of a user who signs in. The
+server speaks the Responses API, with differences. Tokens last an hour and
+each refresh token works once. The model list has its own format, tools go
+in a different place, and some request fields and errors differ.
+
+deshi treats every server alike. Checks for one vendor in the loop, the
+adapters or the model list would spread with each change at OpenAI.
+
+## Decision
+
+Everything specific to OpenAI's login is in [internal/chatgpt](../../internal/chatgpt).
+Its [HTTP client](../../internal/chatgpt/plan.go) adds the token, adapts the
+request, and turns the model list and errors into the usual formats. The
+Responses adapter does not know about the login.
+
+A connection has an `Account` field. In [chatgpt.go](../../chatgpt.go), the
+harness uses it to choose the client. The core has no other special case,
+except that it looks up no public price for an account.
+
+Tokens go in the system key store, as API keys do. The refresh runs under
+the store's lock between processes, so two programs never use the same
+refresh token. A [file without secrets](../../internal/chatgpt/chatgpt.go)
+tells other programs about a login or logout.
+
+deshi registers under its own name through OpenAI's dynamic registration.
+It never reads another program's login.
+
+## Consequences
+
+If OpenAI changes the flow, the change stays in one package. To remove the
+feature, delete the package, `chatgpt.go`, the CLI command, and a few hooks.
+
+The client rewrites request bodies, so the logged request differs from the
+one sent. The [tests](../../chatgpt_test.go) use a [fake](../../internal/chatgpt/chatgpttest/openai.go)
+written from OpenAI's documentation. They cannot show that OpenAI accepts
+the requests.
