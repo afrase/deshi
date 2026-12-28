@@ -42,6 +42,7 @@ of the MCP servers that you give it.
       Print JSON totals by folder and provider, or every turn and request
       of one chat.
 
+  deshi capabilities ID
   deshi context ID [--at RECORD] [--text]
       Print the retained context and estimated token counts as JSON.
       Include private message and tool text only with --text.
@@ -143,7 +144,7 @@ func command(ctx context.Context, args []string, std streams) error {
 		return prompt(ctx, args, std)
 	}
 	switch {
-	case args[0] == "usage" || args[0] == "context":
+	case args[0] == "usage" || args[0] == "context" || args[0] == "capabilities":
 		return inspect(ctx, args, std)
 	case args[0] == "models":
 		return printModels(args[1:], std)

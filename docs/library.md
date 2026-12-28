@@ -281,6 +281,20 @@ each chat. Wait includes discovery and startup, excluding background time.
 Older logs lack read, clipping and startup observations. The report omits
 commands, argument values and results.
 
+`session.Capabilities(ctx, at)` compares the current skill and server
+inventory with the catalogue retained at that record. Zero means now.
+The report includes built-in tool names, skill precedence, availability,
+description detail, saved sign-in state and known tool schemas. Omitted
+means a description is absent and would not fit now. Older notes may only
+say listed. An absent entry may have been removed since that record.
+
+This reads local files, saved sign-in status and the host's tool definitions.
+It never starts or probes an MCP server. Cached lists can be stale.
+`h.Capabilities(ctx, id)` works without a live chat and cannot see live
+connections or host definitions. Treat paths and server-supplied content
+as private. The report omits connection settings and full skill instructions.
+A skill without a description uses its first line as usual.
+
 Input, cache reads, cache writes and output are disjoint. Thinking, when
 reported, is part of output. Divide cache reads by all three input counts
 combined for the cache hit rate. `missing` counts attempts without usage.

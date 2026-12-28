@@ -23,14 +23,21 @@ func inspect(ctx context.Context, args []string, std streams) error {
 	if err := parse(flags, args); err != nil {
 		return err
 	}
-	if mode == "context" && id == "" {
-		return wrong("context needs a chat ID")
+	if mode != "usage" && id == "" {
+		return wrong(mode + " needs a chat ID")
 	}
 	h, err := newHarness("")
 	if err != nil {
 		return err
 	}
 	enc := json.NewEncoder(std.out)
+	if mode == "capabilities" {
+		c, err := h.Capabilities(ctx, id)
+		if err != nil {
+			return err
+		}
+		return enc.Encode(c)
+	}
 	if mode == "context" {
 		c, err := h.Inspect(ctx, id, at)
 		if err != nil {

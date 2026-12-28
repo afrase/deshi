@@ -55,6 +55,13 @@ func TestActivityStartup(t *testing.T) {
 	b.must(b.SaveMCPServer(entry))
 	c := b.create()
 	c.asks("Bake")
+	live, err := c.Capabilities(t.Context(), 0)
+	b.must(err)
+	saved, err := b.Capabilities(t.Context(), c.id)
+	b.must(err)
+	if len(live.Servers) != 1 || live.Servers[0].State != "connected" || len(saved.Servers) != 1 || saved.Servers[0].State != "cached" || len(saved.Servers[0].Tools) == 0 {
+		t.Fatal("expected live and cached tool definitions")
+	}
 	a, err := c.Accounting(t.Context())
 	b.must(err)
 	if len(a.Activity.Tools) != 1 || a.Activity.Tools[0].Starts != 1 || a.Activity.Tools[0].Calls != 2 || a.Activity.Tools[0].Repeated != 0 {

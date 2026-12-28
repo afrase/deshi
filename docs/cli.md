@@ -97,6 +97,7 @@ session, querying a model, running commands or repairing a crash.
 ```sh
 deshi usage                       # all kept chats by folder and connection
 deshi usage ID                    # totals, turns and requests in one chat
+deshi capabilities ID             # current skills, MCP metadata and cached tool schemas
 deshi context ID                  # current categories, sources and sizes
 deshi context ID --at 14 --text   # retained text immediately after record 14
 ```
