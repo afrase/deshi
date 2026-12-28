@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -30,8 +31,11 @@ type site struct {
 func newSite(t *testing.T) *site {
 	t.Helper()
 	s := &site{t: t, home: filepath.Join(t.TempDir(), "home"), answer: serveSample}
+	var mu sync.Mutex
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock() // a client whose connection was cut asks again at once, over another
 		s.requests = append(s.requests, r)
+		mu.Unlock()
 		s.answer(w, r)
 	}))
 	t.Cleanup(web.Close)
