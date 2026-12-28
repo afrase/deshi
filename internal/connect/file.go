@@ -44,10 +44,11 @@ type entryFields struct {
 	Name string `json:"name"`
 	// API is what older versions used for all models. Nobody was asked whether it
 	// is right, so it says nothing of a model. What the user says is in Speaks.
-	API    API    `json:"api,omitempty"`
-	Speaks API    `json:"speaks,omitempty"`
-	URL    string `json:"url,omitempty"`
-	KeyEnv string `json:"key_env,omitempty"`
+	API     API    `json:"api,omitempty"`
+	Speaks  API    `json:"speaks,omitempty"`
+	URL     string `json:"url,omitempty"`
+	KeyEnv  string `json:"key_env,omitempty"`
+	Account string `json:"account,omitempty"`
 	// KeyFor is where the stored key may go. After an edit by hand it can
 	// be another place than URL, and then the key isn't used.
 	KeyFor    string                     `json:"key_for,omitempty"`
@@ -75,7 +76,7 @@ func (f *file) find(name string) (int, error) {
 
 func (e *entry) connection() (Connection, error) {
 	c := Connection{
-		Name: e.Name, API: e.Speaks, old: e.API == Messages, BaseURL: e.URL, KeyEnv: e.KeyEnv,
+		Name: e.Name, API: e.Speaks, old: e.API == Messages, BaseURL: e.URL, KeyEnv: e.KeyEnv, Account: e.Account,
 		Headers: e.Headers, Extra: e.Extras, Reasoning: e.Reasoning,
 	}
 	err := e.err
@@ -141,7 +142,7 @@ func writeEach[T any](old map[string]json.RawMessage, all map[string]T) (map[str
 // is no longer true at another address, not even one of the same server.
 func (e *entry) set(c Connection) error {
 	fields := entryFields{
-		Name: c.Name, API: e.API, Speaks: c.API, URL: c.BaseURL, KeyEnv: c.KeyEnv, KeyFor: e.KeyFor,
+		Name: c.Name, API: e.API, Speaks: c.API, URL: c.BaseURL, KeyEnv: c.KeyEnv, KeyFor: e.KeyFor, Account: c.Account,
 		Headers: c.Headers, Extras: c.Extra, Reasoning: c.Reasoning,
 	}
 	if e.URL != "" && (Connection{BaseURL: e.URL}).Address() != c.Address() {
