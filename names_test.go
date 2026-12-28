@@ -29,6 +29,10 @@ func TestTheCodeNamesNoModel(t *testing.T) {
 		"CLAUDE_SKILL_DIR", "",
 		"@ai-sdk/anthropic", "", "@ai-sdk/openai", "", "@ai-sdk/azure", "",
 	)
+	// The sign-in with one service names it, and only here. A model is still not to be
+	// named there. Anywhere else the name would be the sign-in leaking into the rest.
+	service := strings.NewReplacer("ChatGPT", "", "chatgpt", "", "OpenAI", "", "openai.com", "")
+	ofService := map[string]bool{"chatgpt.go": true, "cmd/deshi/chatgpt.go": true, "cmd/deshi/main.go": true}
 	files := 0
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		switch {
@@ -54,6 +58,9 @@ func TestTheCodeNamesNoModel(t *testing.T) {
 				return true
 			}
 			text, err := strconv.Unquote(literal.Value)
+			if where := filepath.ToSlash(path); ofService[where] || strings.HasPrefix(where, "internal/chatgpt/") {
+				text = service.Replace(text)
+			}
 			if err != nil || brands.MatchString(allowed.Replace(text)) {
 				t.Errorf("%s: %s, %v", set.Position(literal.Pos()), literal.Value, err)
 			}

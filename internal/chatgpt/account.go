@@ -1,0 +1,314 @@
+package chatgpt
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/afrase/deshi/internal/api"
+	"github.com/afrase/deshi/internal/keys"
+	"github.com/afrase/deshi/internal/orderedjson"
+)
+
+const (
+	// renewLimit is how long a renewal may take: the wait for another program that is at
+	// it, the key store and OpenAI.
+	renewLimit = 90 * time.Second
+	// margin is how long before its end a token is renewed.
+	margin = time.Minute
+)
+
+// account is the sign-in of one connection. All its chats share it.
+type account struct {
+	service *Service
+	name    string        // of the connection
+	turn    chan struct{} // holds a word while a request renews the token
+
+	mu     sync.Mutex
+	grant  grant // as far as this program knows
+	unkept bool  // the key store could not take it, so it is known until this program ends
+}
+
+// grant is what the key store has of an account, as JSON.
+type grant struct {
+	SignIn  string    `json:"sign_in"` // as in profile
+	Client  string    `json:"client_id"`
+	Access  string    `json:"access,omitempty"`
+	Refresh string    `json:"refresh,omitempty"` // which is good for one renewal
+	Due     time.Time `json:"due,omitzero"`      // when to renew it
+}
+
+func readGrant(kept []byte) grant {
+	var g grant
+	if json.Unmarshal(kept, &g) != nil {
+		return grant{}
+	}
+	return g
+}
+
+func encode(v any) (json.RawMessage, error) { return orderedjson.Encode(v) }
+
+// isDue goes by the clock on the wall: the other one stands while the computer sleeps.
+func (g grant) isDue() bool { return !time.Now().Round(0).Before(g.Due) }
+
+// keyName can't be that of a key, which has an address after the name.
+func (a *account) keyName() string { return a.name + " chatgpt" }
+
+func (a *account) now() grant {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.grant
+}
+
+func (a *account) take(g grant, unkept bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.grant, a.unkept = g, unkept
+}
+
+func (a *account) isUnkept() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.unkept && a.grant.Access != ""
+}
+
+// current gives the tokens as they are. Another program may have signed in or out
+// since the last request, and the book says so.
+func (a *account) current(ctx context.Context) (grant, error) {
+	if g := a.now(); a.isUnkept() {
+		return g, nil
+	}
+	b, err := a.service.read()
+	if err != nil {
+		return grant{}, err
+	}
+	p := b.Accounts[a.name]
+	switch g := a.now(); {
+	case p.SignIn == "":
+		a.take(grant{}, false)
+		return grant{}, a.signedOut(p)
+	case g.SignIn == p.SignIn && g.Access != "":
+		return g, nil
+	}
+	kept, err := a.service.host.Keys.Fresh(ctx, a.keyName())
+	switch {
+	case ctx.Err() != nil:
+		return grant{}, ctx.Err()
+	case errors.Is(err, keys.ErrNotFound):
+		return grant{}, &api.Error{Kind: api.NoKey, Message: fmt.Sprintf("the ChatGPT sign-in of the connection %q is gone from the system's store: sign in again", a.name)}
+	case err != nil:
+		return grant{}, &api.Error{Kind: api.KeyStore, Message: err.Error()}
+	}
+	g := readGrant(kept)
+	if g.Access == "" {
+		return grant{}, a.signedOut(p)
+	}
+	a.take(g, false)
+	return g, nil
+}
+
+func (a *account) signedOut(p profile) error {
+	text := fmt.Sprintf("nobody is signed in to ChatGPT for the connection %q: sign in first", a.name)
+	if p.NoPlan {
+		text = fmt.Sprintf("the sign-in of the connection %q does not allow the use of your ChatGPT plan: sign in again and allow it", a.name)
+	}
+	return &api.Error{Kind: api.NoKey, Message: text}
+}
+
+func (a *account) ended() error {
+	return &api.Error{
+		Kind: api.KeyRefused, Status: http.StatusUnauthorized,
+		Message: fmt.Sprintf("the ChatGPT sign-in of the connection %q has ended or was taken back: sign in again", a.name),
+	}
+}
+
+// token gives one that is good as far as anybody knows. used is one that OpenAI has
+// just refused, or "".
+func (a *account) token(ctx context.Context, used string) (string, error) {
+	g, err := a.current(ctx)
+	if err != nil {
+		return "", err
+	}
+	if g.Access != used && !g.isDue() {
+		return g.Access, nil
+	}
+	err = a.renew(ctx, used)
+	if err != nil {
+		// It may be renewed a little early, and OpenAI out of reach just then.
+		if e, ok := errors.AsType[*api.Error](err); ok && used == "" && e.Kind != api.KeyRefused && time.Now().Round(0).Before(g.Due.Add(margin)) {
+			return g.Access, nil
+		}
+		return "", err
+	}
+	return a.now().Access, nil
+}
+
+// renew goes on if ctx ends: a refresh token is good only once, so what OpenAI
+// answers must not get lost.
+func (a *account) renew(ctx context.Context, used string) error {
+	done := make(chan error, 1)
+	running := a.service.host.Run(func() { //nolint:contextcheck // that is what it is for
+		err := errors.New("a fault in the program")
+		defer func() { done <- err }()
+		err = a.renewNow(used)
+	})
+	if !running {
+		return errors.New("the program is about to end")
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (a *account) renewNow(used string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), renewLimit)
+	defer cancel()
+	select {
+	case a.turn <- struct{}{}:
+		defer func() { <-a.turn }()
+	case <-ctx.Done():
+		return busy()
+	}
+	if g := a.now(); g.Access != "" && g.Access != used && !g.isDue() { // another request was faster
+		return nil
+	}
+	// The next one here, or the same as before if there was nothing to do.
+	var next grant
+	over := false
+	err := a.service.host.Keys.Update(ctx, a.service.host.Folder, a.keyName(), func(ctx context.Context, kept []byte) ([]byte, error) {
+		next = readGrant(kept)
+		if next.Refresh == "" || next.Access != used && !next.isDue() { // another program was faster
+			over = next.Access == ""
+			return nil, nil
+		}
+		was := next
+		if err := a.service.refresh(ctx, &next); err != nil {
+			if !isOver(err) {
+				return nil, unreachable(err)
+			}
+			over, next = true, grant{Client: was.Client}
+			if err := a.service.changeProfile(a.name, func(p *profile) {
+				if p.SignIn == was.SignIn {
+					p.SignIn, p.NoPlan = "", errors.Is(err, ErrNoPlan)
+				}
+				if isUnknownClient(err) {
+					p.Client = ""
+				}
+			}); err != nil {
+				a.service.host.Log.Warn("that a ChatGPT sign-in has ended could not be kept", "connection", a.name, "error", err)
+			}
+		}
+		return encode(next)
+	})
+	unkept := errors.Is(err, keys.ErrNotKept)
+	switch {
+	case unkept:
+		a.service.host.Log.Warn("a new ChatGPT token could not be stored", "connection", a.name, "error", err)
+	case ctx.Err() != nil:
+		return busy()
+	case err != nil:
+		if _, ok := errors.AsType[*api.Error](err); ok {
+			return err
+		}
+		return &api.Error{Kind: api.KeyStore, Message: err.Error()}
+	}
+	if over {
+		a.take(grant{}, false)
+		return a.ended()
+	}
+	a.take(next, unkept)
+	return nil
+}
+
+func busy() error {
+	return &api.Error{Kind: api.Overloaded, Message: "the ChatGPT sign-in could not be renewed in time"}
+}
+
+// refresh gets the next tokens for g.
+func (s *Service) refresh(ctx context.Context, g *grant) error {
+	got, err := s.tokens(ctx, g.Client, map[string]string{"grant_type": "refresh_token", "refresh_token": g.Refresh})
+	switch {
+	case err != nil:
+		return err
+	case len(got.scopes) > 0 && !slices.Contains(got.scopes, planScope):
+		return ErrNoPlan
+	}
+	g.Access, g.Due = got.Access, got.due
+	if got.Refresh != "" {
+		g.Refresh = got.Refresh
+	}
+	return nil
+}
+
+// keep puts what a sign-in gave in place of whatever there is. The tokens go first:
+// who reads the book must find them.
+func (a *account) keep(ctx context.Context, g grant, p profile) error {
+	raw, err := encode(g)
+	if err != nil {
+		return err
+	}
+	unlock, err := keys.Lock(ctx, a.service.host.Folder, a.keyName())
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	unkept := a.service.host.Keys.Keep(ctx, a.keyName(), raw)
+	if unkept != nil {
+		p.SignIn = "" // other programs would look for it in vain
+	}
+	if err := a.service.changeProfile(a.name, func(now *profile) { *now = p }); err != nil && unkept == nil {
+		unkept = fmt.Errorf("%w: %w", keys.ErrNotKept, err)
+	}
+	a.take(g, unkept != nil)
+	return unkept
+}
+
+// SignOut ends the sign-in at OpenAI and here. If the key store can't be read nothing
+// changes, since without the tokens nobody could take them back. That nobody was
+// signed in is no error. The account keeps its client for the next time.
+func (s *Service) SignOut(ctx context.Context, connection string) error {
+	a := s.account(connection)
+	unlock, err := keys.Lock(ctx, s.host.Folder, a.keyName()) // or a renewal could bring it back
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	b, err := s.read()
+	if err != nil {
+		return err
+	}
+	if b.Accounts[connection].SignIn == "" && !a.isUnkept() {
+		return nil
+	}
+	g := a.now()
+	if kept, err := s.host.Keys.Fresh(ctx, a.keyName()); err == nil {
+		g = readGrant(kept)
+	} else if !errors.Is(err, keys.ErrNotFound) && !a.isUnkept() {
+		return fmt.Errorf("nothing has changed, since the tokens to take back can't be read: %w", err)
+	}
+	var revoked error
+	if g.Refresh != "" {
+		revoked = s.revoke(ctx, g)
+	}
+	// It goes on without ctx: half of it would be worse than none.
+	ctx = context.WithoutCancel(ctx)
+	a.take(grant{}, false)
+	if err := errors.Join(
+		s.changeProfile(connection, func(p *profile) { p.SignIn = "" }), s.host.Keys.Delete(ctx, a.keyName()),
+	); err != nil {
+		return fmt.Errorf("the ChatGPT sign-in is not used any more, but the key store may still have it: %w", err)
+	}
+	if revoked != nil {
+		s.host.Log.Warn("a ChatGPT sign-in could not be taken back", "connection", connection, "error", revoked)
+		return ErrNotRevoked
+	}
+	return nil
+}
