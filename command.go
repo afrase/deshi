@@ -157,7 +157,9 @@ func (s *Session) launch(call log.Call) {
 		}
 		s.report(t, func() { r.Reason = cmp.Or(r.Reason, whyStopped(r, t.end)) })
 		text := shell.Text(filepath.Join(s.dir, out), view.Shown(out), c.LastLine(r), share(t.options.Window))
-		s.report(t, func() { s.ran(c, resultOf(c, r, text)) })
+		result := resultOf(c, r, text)
+		result.Clipped = r.Bytes > int64(min(share(t.options.Window), shell.MaxText)-len(c.LastLine(r))-1)
+		s.report(t, func() { s.ran(c, result) })
 	}, func(err error) {
 		if s.turn == t {
 			s.broke(err)
@@ -237,6 +239,9 @@ func (s *Session) ran(c *command, r log.Result) {
 	t := s.turn
 	t.busy, t.command = false, nil
 	r.Asks = t.asks
+	if c != nil && r.How == log.HowEnded && r.Exit != nil && *r.Exit == 0 && !r.Clipped {
+		r.ReadSkill = s.readSkill(c.call.Command, r)
+	}
 	s.answer(r)
 	running, behind := r.How == log.HowRunning, ""
 	if running || r.Left {

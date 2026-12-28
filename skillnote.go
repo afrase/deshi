@@ -104,7 +104,11 @@ func (seen *skillsSeen) lastOf(names []string) []*skills.Found {
 // names of those that are gone. What has no room isn't in the log, so it comes later.
 //
 // Without a look nobody knows anything, so nothing can be said.
-func skillsNote(k known, seen *skillsSeen, limit int) (note string, told map[string]string) {
+func skillsNote(k known, seen *skillsSeen, limit int) (string, map[string]string) {
+	return skillDisclosure(k, seen, limit, nil)
+}
+
+func skillDisclosure(k known, seen *skillsSeen, limit int, display map[string]string) (note string, told map[string]string) {
 	if seen == nil {
 		return "", nil
 	}
@@ -115,6 +119,9 @@ func skillsNote(k known, seen *skillsSeen, limit int) (note string, told map[str
 	news := slices.DeleteFunc(list.lines, func(l skillLine) bool { return l.text == "" || k.skills[l.Name] == l.State })
 	for _, l := range news {
 		told[l.Name] = l.State
+		if display != nil {
+			display[l.Name] = l.Told
+		}
 		marks |= l.Marks
 	}
 	var named []string

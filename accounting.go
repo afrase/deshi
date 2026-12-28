@@ -26,6 +26,7 @@ type Totals struct {
 // Rewinds leave costs in place. A request for a summary is in its own turn
 // or the turn it interrupted. Ask is deliberately outside the chat's log.
 type Account struct {
+	Activity  Activity          `json:"activity"`
 	Total     Totals            `json:"total"`
 	Turns     []TurnSpend       `json:"turns"`
 	Providers map[string]Totals `json:"providers"`
@@ -117,6 +118,7 @@ func account(rs []log.Record) Account {
 	if s, ok := rs[0].Body.(log.Session); ok && s.From != nil {
 		from = s.From.At
 	}
+	a.Activity = activity(rs[from:])
 	var options log.Options
 	var t *TurnSpend
 	var ledger receipts
@@ -240,6 +242,7 @@ func (r RequestSpend) Totals() Totals {
 // Folders are the working directories in the logs, without resolving
 // worktrees or looking at the projects themselves.
 type Spending struct {
+	Activity  Activity          `json:"activity"`
 	Total     Totals            `json:"total"`
 	Folders   map[string]Totals `json:"folders"`
 	Providers map[string]Totals `json:"providers"`
@@ -253,17 +256,20 @@ func (h *Harness) Spending(ctx context.Context) (Spending, error) {
 		return Spending{}, err
 	}
 	out := Spending{Folders: map[string]Totals{}, Providers: map[string]Totals{}}
+	var work activitySum
 	for _, chat := range chats {
 		a, err := h.Accounting(ctx, chat.ID)
 		if err != nil {
 			return Spending{}, err
 		}
+		work.merge(a.Activity)
 		out.Total.merge(a.Total)
 		combine(out.Folders, chat.Folder, a.Total)
 		for name, t := range a.Providers {
 			combine(out.Providers, name, t)
 		}
 	}
+	out.Activity = work.Activity
 	return out, nil
 }
 

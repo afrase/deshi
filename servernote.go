@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -126,8 +127,10 @@ func (s *Session) news(anew bool, share int) news {
 	if !anew {
 		k = knownOn(s.records)
 		picked, _ := lastOptions(s.records)
-		if note, told := skillsNote(k, s.skills, min(maxSkillList, room(s.records, picked.Window)/8)); note != "" {
-			n.tell(note).Skills = told
+		display := map[string]string{}
+		if note, told := skillDisclosure(k, s.skills, min(maxSkillList, room(s.records, picked.Window)/8), display); note != "" {
+			info := n.tell(note)
+			info.Skills, info.SkillDisplay = told, display
 		}
 	}
 	if note, told := serversNote(k.servers, s.offers, min(maxNote, share/8)); note != "" {
@@ -175,7 +178,19 @@ func serversNote(known map[string]log.Server, offers []offer, limit int) (note s
 	if len(changed) > 0 {
 		limit -= len(serversText)
 		for i, text := range fitted(changed, limit) {
-			lines[changed[i].name] = text
+			o := changed[i]
+			lines[o.name] = text
+			info := told[o.name]
+			switch {
+			case !o.listed:
+				info.Display = "server"
+			case text == o.whole():
+				info.Display = "signatures"
+			case strings.HasSuffix(text, o.names(math.MaxInt)):
+				info.Display = "names"
+			default:
+				info.Display = "partial"
+			}
 		}
 	}
 	names := make([]string, 0, len(lines))

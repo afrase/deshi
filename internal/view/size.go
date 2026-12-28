@@ -61,3 +61,6 @@ func (s *size) parts(parts []Part) {
 		}
 	}
 }
+
+// TextTokens estimates isolated text when no server count is available.
+func TextTokens(bytes int) int64 { return (int64(bytes) + tokenBytes - 1) / tokenBytes }

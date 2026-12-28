@@ -293,6 +293,10 @@ func (u *userServer) connect(ctx context.Context) (*client.Client, error) {
 			return nil, u.calledOff(ctx)
 		}
 	}
+	if obs, ok := ctx.Value(connectionKey{}).(*connectionTime); ok {
+		stop := obs.start()
+		defer stop()
+	}
 	conn, err := u.s.h.connect(ctx, entry, u.s.h.config.Env(u.s.id), u.s.first.Folder, func() { u.changed() })
 	if err != nil {
 		return nil, err

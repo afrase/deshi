@@ -126,13 +126,15 @@ type Told struct {
 	Servers map[string]*Server `json:"servers,omitempty"`
 	// Skills are the skills by name, each with a hash of its file. "" is one that is
 	// gone. It isn't nil if there is a note on skills, whatever that says.
-	Skills map[string]string `json:"skills,omitzero"`
+	SkillDisplay map[string]string `json:"skill_display,omitempty"` // whole, short or name
+	Skills       map[string]string `json:"skills,omitzero"`
 }
 
 // Server says by two hashes which state of a tool server was told.
 type Server struct {
-	Entry string `json:"entry,omitempty"` // of how it is reached; "" for one of the host's own
-	Tools string `json:"tools,omitempty"` // of its list; "": nobody had it yet
+	Display string `json:"display,omitempty"` // signatures, names, partial or server
+	Entry   string `json:"entry,omitempty"`   // of how it is reached; "" for one of the host's own
+	Tools   string `json:"tools,omitempty"`   // of its list; "": nobody had it yet
 }
 
 // File is an instruction file as it was read.
@@ -268,13 +270,19 @@ const (
 
 // Result is what the model gets for a call. Each call has exactly one.
 type Result struct {
-	Call  string `json:"call"`
-	How   string `json:"how"`
-	Exit  *int   `json:"exit,omitempty"`
-	Took  int64  `json:"ms,omitempty"`
-	Bytes int64  `json:"bytes,omitempty"` // of the whole output
-	Left  bool   `json:"left,omitempty"`  // it ended and left processes behind
-	Text  string `json:"text"`
+	// Observations only. None affects the model request.
+	Clipped   bool   `json:"clipped,omitempty"`
+	ReadSkill *Skill `json:"read_skill,omitempty"`
+	LookupMS  int64  `json:"lookup_ms,omitempty"`
+	Starts    int    `json:"starts,omitempty"`
+	StartupMS int64  `json:"startup_ms,omitempty"`
+	Call      string `json:"call"`
+	How       string `json:"how"`
+	Exit      *int   `json:"exit,omitempty"`
+	Took      int64  `json:"ms,omitempty"`
+	Bytes     int64  `json:"bytes,omitempty"` // of the whole output
+	Left      bool   `json:"left,omitempty"`  // it ended and left processes behind
+	Text      string `json:"text"`
 	// Failed says that the tool itself reported an error.
 	Failed bool    `json:"failed,omitempty"`
 	Images []Image `json:"images,omitempty"` // the model gets them after the results
@@ -331,18 +339,19 @@ const (
 // and images stand beside the text, as in an Input. So nobody has to search
 // the text for the files, and the images can be sent and dropped later.
 type Compact struct {
-	Request int64    `json:"request,omitempty"` // that got the summary; 0: none was sent
-	By      string   `json:"by"`
-	How     string   `json:"how"`
-	Told    *Told    `json:"told,omitempty"`
-	Text    string   `json:"text"`
-	Whole   string   `json:"whole,omitempty"` // the summary, if it was too long for Text
-	More    []string `json:"more,omitempty"`  // notes that did not fit in Text, which points here
-	Files   []File   `json:"files,omitempty"`
-	Images  []Image  `json:"images,omitempty"`
-	Before  int64    `json:"before,omitempty"` // tokens
-	After   int64    `json:"after,omitempty"`
-	Usage   *Usage   `json:"usage,omitempty"`
+	CatalogBytes int      `json:"catalog_bytes,omitempty"`
+	Request      int64    `json:"request,omitempty"` // that got the summary; 0: none was sent
+	By           string   `json:"by"`
+	How          string   `json:"how"`
+	Told         *Told    `json:"told,omitempty"`
+	Text         string   `json:"text"`
+	Whole        string   `json:"whole,omitempty"` // the summary, if it was too long for Text
+	More         []string `json:"more,omitempty"`  // notes that did not fit in Text, which points here
+	Files        []File   `json:"files,omitempty"`
+	Images       []Image  `json:"images,omitempty"`
+	Before       int64    `json:"before,omitempty"` // tokens
+	After        int64    `json:"after,omitempty"`
+	Usage        *Usage   `json:"usage,omitempty"`
 }
 
 // Rewind says that from here on the chat is as it was after record To.

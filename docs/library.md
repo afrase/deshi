@@ -268,6 +268,19 @@ Rewinding keeps expenditure. Forking starts a new account after the copied
 prefix. `Ask` returns its own usage outside the chat. `h.Spending(ctx)` groups
 all saved chats by folder and connection. Deleted logs no longer contribute.
 
+Both reports include activity. They count explicit skill loads and direct
+Bash `cat` reads whose complete output matched a discovered skill. A read
+also counts in Bash results. Other commands and whether instructions were
+followed cannot be inferred. Catalogue and result tokens estimate text and
+images when first supplied, without charging for them again on each turn.
+
+Tools are grouped by server, name and operation. Lookups and rejected
+attempts are separate from execution. Failures include nonzero exits and
+stops. Repeats compare identical commands or compact JSON arguments within
+each chat. Wait includes discovery and startup, excluding background time.
+Older logs lack read, clipping and startup observations. The report omits
+commands, argument values and results.
+
 Input, cache reads, cache writes and output are disjoint. Thinking, when
 reported, is part of output. Divide cache reads by all three input counts
 combined for the cache hit rate. `missing` counts attempts without usage.

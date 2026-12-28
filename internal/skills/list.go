@@ -177,10 +177,7 @@ func readFile(path string) (data []byte, wrong, err error) {
 
 // know takes in what the file says.
 func (f *Found) know(data []byte) {
-	sum := sha256.New()
-	_, _ = fmt.Fprintf(sum, "%q", f.File) // a hash takes everything
-	_, _ = sum.Write(data)
-	f.State = hex.EncodeToString(sum.Sum(nil)[:8])
+	f.State = stateOf(f.File, data)
 
 	text := strings.TrimPrefix(string(data), files.ByteOrder)
 	text = strings.ReplaceAll(strings.ToValidUTF8(text, "\uFFFD"), "\x00", "\uFFFD")
@@ -194,4 +191,16 @@ func (f *Found) know(data []byte) {
 	case !usable(f.Name) && f.Err == nil:
 		f.Err = errors.New("neither its front matter nor its folder has a name that can be used: up to 64 characters, without spaces and /")
 	}
+}
+
+// Matches compares a complete command result with the version just listed.
+func (f *Found) Matches(data string) bool {
+	return f.State == stateOf(f.File, []byte(data))
+}
+
+func stateOf(file string, data []byte) string {
+	sum := sha256.New()
+	_, _ = fmt.Fprintf(sum, "%q", file)
+	_, _ = sum.Write(data)
+	return hex.EncodeToString(sum.Sum(nil)[:8])
 }
