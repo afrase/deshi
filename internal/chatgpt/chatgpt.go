@@ -58,6 +58,8 @@ type Service struct {
 
 	mu       sync.Mutex
 	accounts map[string]*account // by connection
+	// installation is book.Host, once it was read.
+	installation string
 }
 
 // New asks for nothing yet.
@@ -130,6 +132,11 @@ func (s *Service) read() (book, error) {
 	var b book
 	if err := files.ReadJSON(filepath.Join(s.host.Folder, bookName), &b); err != nil {
 		return book{}, err
+	}
+	if b.Host != "" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.installation = b.Host
 	}
 	return b, nil
 }

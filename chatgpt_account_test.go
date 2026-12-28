@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/chatgpt/chatgpttest"
 )
 
@@ -29,6 +30,17 @@ func (b *bakery) with(do func(*http.Request) (*http.Response, bool, error)) *bak
 	c := b.config
 	c.HTTP = &http.Client{Transport: between{c.HTTP.Transport, do}}
 	return b.another(c)
+}
+
+// undone runs what a helper leaves for the end of a test sooner.
+type undone []func()
+
+func (u *undone) Cleanup(f func()) { *u = append(*u, f) }
+
+func (u *undone) now() {
+	for _, f := range *u {
+		f()
+	}
 }
 
 // Whatever a server or the way there says, a token of it is in no event and no file.
@@ -84,4 +96,62 @@ func TestPlanSecretsOfTheSignIn(t *testing.T) {
 	if _, err := other.Refresh(t.Context(), plan); err == nil || strings.Contains(err.Error(), chatgpttest.Crumb) {
 		t.Errorf("got %v", err)
 	}
+}
+
+// The key store is one for all homes of a user.
+func TestPlansOfTwoHomes(t *testing.T) {
+	b, o := planned(t, fake.Reply{fake.Text("Rye.")})
+	elsewhere := b.config
+	elsewhere.Home = t.TempDir()
+	second := b.another(elsewhere)
+	o.Do(func() { o.Subject, o.Email = "user-oat", "oat@bakery.example" })
+	b.must(second.SignInChatGPT(t.Context(), plan, o.Browser))
+	b.must(second.SignOutChatGPT(t.Context(), plan))
+
+	o.Expire(false) // so that it needs the refresh token, which has to be its own
+	c := b.again().onPlan()
+	c.say("Bake")
+	if end := c.ends(1); end.Error != nil {
+		t.Error(end.Error)
+	}
+}
+
+// Tokens that the key store can't take are this program's only. Others must not use up
+// the ones before again, and have them back once the store works.
+func TestPlanRenewedWhileTheKeysAreLocked(t *testing.T) {
+	b, o := planned(t)
+	for range 4 {
+		o.API.Add(fake.Reply{fake.Text("Rye.")})
+	}
+	well := func(c *chat, turn int) {
+		t.Helper()
+		c.say("Bake")
+		if end := c.ends(turn); end.Error != nil {
+			t.Error(end.Error)
+		}
+	}
+	var locked undone
+	lock := true
+	first := b.with(func(req *http.Request) (*http.Response, bool, error) {
+		if lock && strings.HasSuffix(req.URL.Path, "/oauth/token") {
+			b.memory.Locked(&locked) // just as OpenAI gives the next ones
+		}
+		return nil, false, nil
+	})
+	c, d := first.onPlan(), b.again().onPlan()
+	o.Expire(false)
+	well(c, 1)
+	locked.now()
+	if err := d.fails(1); err.Kind != KindNoKey {
+		t.Errorf("another program: %+v", err)
+	}
+	if n := o.Count("renew"); n != 1 || !first.status().SignedIn {
+		t.Errorf("renewed %d times, %+v", n, first.status())
+	}
+
+	lock = false
+	o.Expire(false)
+	well(c, 2)
+	well(c, 3)
+	well(d, 2)
 }

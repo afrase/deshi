@@ -59,8 +59,14 @@ func encode(v any) (json.RawMessage, error) { return orderedjson.Encode(v) }
 // isDue goes by the clock on the wall: the other one stands while the computer sleeps.
 func (g grant) isDue() bool { return !time.Now().Round(0).Before(g.Due) }
 
-// keyName can't be that of a key, which has an address after the name.
-func (a *account) keyName() string { return a.name + " chatgpt" }
+// keyName can't be that of a key, which has an address after the name. All homes of a
+// user share the key store, so the installation is in it: two that used up each other's
+// refresh tokens would both be signed out. Whoever calls it has read the book before.
+func (a *account) keyName() string {
+	a.service.mu.Lock()
+	defer a.service.mu.Unlock()
+	return a.name + " chatgpt " + a.service.installation
+}
 
 func (a *account) now() grant {
 	a.mu.Lock()
@@ -187,6 +193,7 @@ func (a *account) renewNow(used string) error {
 	if g := a.now(); g.Access != "" && g.Access != used && !g.isDue() { // another request was faster
 		return nil
 	}
+	before := a.isUnkept()
 	// The next one here, or the same as before if there was nothing to do.
 	var next grant
 	over := false
@@ -231,8 +238,26 @@ func (a *account) renewNow(used string) error {
 		a.take(grant{}, false)
 		return a.ended()
 	}
+	if unkept || before {
+		a.publish(next, unkept)
+	}
 	a.take(next, unkept)
 	return nil
+}
+
+// publish tells other programs whether the tokens are in the key store. If they aren't,
+// it still has the ones before, and to use those again would end the sign-in.
+func (a *account) publish(g grant, unkept bool) {
+	if err := a.service.changeProfile(a.name, func(p *profile) {
+		switch {
+		case unkept && p.SignIn == g.SignIn:
+			p.SignIn = ""
+		case !unkept && p.SignIn == "":
+			p.SignIn = g.SignIn
+		}
+	}); err != nil {
+		a.service.host.Log.Warn("where a ChatGPT sign-in is known could not be kept", "connection", a.name, "error", err)
+	}
 }
 
 func busy() error {
@@ -283,6 +308,9 @@ func (a *account) keep(ctx context.Context, g grant, p profile) error {
 // signed in is no error. The account keeps its client for the next time.
 func (s *Service) SignOut(ctx context.Context, connection string) error {
 	a := s.account(connection)
+	if _, err := s.read(); err != nil { // for keyName
+		return err
+	}
 	unlock, err := keys.Lock(ctx, s.host.Folder, a.keyName()) // or a renewal could bring it back
 	if err != nil {
 		return err
