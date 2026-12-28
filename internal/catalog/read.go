@@ -27,7 +27,6 @@ type entry struct {
 	Window  int64           `json:"window,omitempty"`
 	Output  int64           `json:"output,omitempty"`
 	API     connect.API     `json:"api,omitempty"`
-	Since   string          `json:"since,omitempty"` // the day it came out, as 2026-12-21
 }
 
 func (e entry) public() connect.Public {
@@ -48,8 +47,6 @@ const (
 // effortForm is a short plain word.
 var effortForm = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,19}$`)
 
-var dayForm = regexp.MustCompile(`^\d{4}-\d\d-\d\d$`)
-
 // listed is a model in the list. The types of its fields are checked one by one, since
 // one odd value is no reason to do without the others.
 type listed struct {
@@ -61,7 +58,6 @@ type listed struct {
 	} `json:"reasoning_options"`
 	Limit     struct{ Context, Input, Output any }
 	Canonical string                      `json:"canonical_model_id"` // MAKER/MODEL
-	Released  any                         `json:"release_date"`
 	Provider  struct{ NPM, Shape string } // where it differs from the provider's
 }
 
@@ -147,9 +143,6 @@ func (m *listed) entry(id, npm string) entry {
 	var prices *connect.Prices
 	if json.Unmarshal(m.Cost, &prices) == nil && prices.Check() == nil {
 		e.Prices = prices
-	}
-	if day, _ := m.Released.(string); dayForm.MatchString(day) {
-		e.Since = day
 	}
 	// With a window for the chat and the reply together the chat alone may take less.
 	if input := tokens(m.Limit.Input, leastWindow); input > 0 && (e.Window == 0 || input < e.Window) {

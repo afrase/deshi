@@ -115,38 +115,6 @@ func TestWhoseEntryItIs(t *testing.T) {
 	}
 }
 
-func TestWhatAnAliasOfTheLatestCosts(t *testing.T) {
-	providers, err := reduce([]byte(`{
-		"mill": {"models": {
-			"rye-4-20260101": {"release_date": "2026-01-01", "cost": {"input": 1}},
-			"rye-5.6":        {"release_date": "2026-05-01", "cost": {"input": 5}},
-			"rye-5-6-2":      {"release_date": "2026-04-01", "cost": {"input": 9}},
-			"rye-mini-7":     {"release_date": "2026-06-01", "cost": {"input": 7}},
-			"rye-8":          {"release_date": "soon", "cost": {"input": 8}},
-			"oat-1":          {"release_date": "2026-05-01", "cost": {"input": 1}},
-			"oat-2":          {"release_date": "2026-05-01", "cost": {"input": 2}},
-			"bun-1":          {"release_date": "2026-05-01", "cost": {"input": 1}},
-			"bun-2":          {"release_date": "2026-05-02"}
-		}}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	l := newList(providers)
-	for id, want := range map[string]float64{
-		"mill/rye-latest": 5, "gate/Mill/Rye-Latest": 5, "mill/rye-mini-latest": 7,
-		"rye-latest": 0, "field/rye-latest": 0, "mill/rye": 0, "mill/latest": 0, "mill/-latest": 0, "mill/ryelatest": 0,
-		"mill/oat-latest": 0, "mill/bun-latest": 0, "mill/spelt-latest": 0,
-	} {
-		got := 0.0
-		if p := l.Latest(id); p != nil {
-			got = *p.Input
-		}
-		if got != want {
-			t.Errorf("%s: %v, want %v", id, got, want)
-		}
-	}
-}
-
 func TestWhatAnEntrySays(t *testing.T) {
 	at := sampleList(t).At("https://gate.meadow.example/v1")
 	for id, want := range map[string]connect.Public{

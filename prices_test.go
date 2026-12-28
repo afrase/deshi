@@ -44,7 +44,7 @@ func TestPriceSources(t *testing.T) {
 }
 
 // An alias is in no public list. What it costs is what the server lists, else the
-// price of the model that its reply names, else that of the newest it can mean.
+// price of the model that its reply names. Else nobody knows it.
 func TestThePriceOfAnAlias(t *testing.T) {
 	const cost = `"release_date": "%s", "cost": {"input": %d, "output": %[2]d, "cache_read": %[2]d, "cache_write": %[2]d}`
 	list := newLibrary(t)
@@ -60,8 +60,8 @@ func TestThePriceOfAnAlias(t *testing.T) {
 		}{
 			{"listed", "rye-5", map[string]float64{"input_cost_per_token": 7e-6, "output_cost_per_token": 7e-6, "cache_read_input_token_cost": 7e-6, "cache_creation_input_token_cost": 7e-6}, 7, "listed"},
 			{"named in the reply", "mill/rye-5", nil, 5, "catalog"},
-			{"named by nobody", "", nil, 6, "catalog"},
-			{"another name nobody knows", "bun", nil, 6, "catalog"},
+			{"named by nobody", "", nil, 0, ""},
+			{"another name nobody knows", "bun", nil, 0, ""},
 		} {
 			t.Run(string(api)+", "+c.name, func(t *testing.T) {
 				b := newBakery(t, list.use, fake.Reply{fake.Text("Baked.")})
@@ -89,7 +89,7 @@ func TestThePriceOfAnAlias(t *testing.T) {
 					t.Fatal("no usage")
 				}
 				want := float64(u.Input+u.Output+u.CacheRead+u.CacheWrite) * c.rate / 1_000_000
-				if math.Abs(u.Estimate-want) > 1e-12 || want == 0 || u.PriceSource != c.source || u.Model != c.serves {
+				if math.Abs(u.Estimate-want) > 1e-12 || u.Input == 0 || u.PriceSource != c.source || u.Model != c.serves {
 					t.Errorf("%+v, want %v", *u, want)
 				}
 			})

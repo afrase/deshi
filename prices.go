@@ -55,8 +55,9 @@ func (h *Harness) price(u *log.Usage, c Connection, id string) {
 }
 
 // prices are the user's, else those the server lists, else the public list's: for the
-// model that the server says it was (served), for the one that was asked for, and for
-// the newest that an alias can mean.
+// model that the server says it was (served), else for the one that was asked for.
+// Which model an alias stands for is never guessed: without a word of the server the
+// price stays unknown.
 func (h *Harness) prices(c Connection, id, served string) (*connect.Prices, string) {
 	if p := c.Models[id].Prices; p != nil {
 		return p, pricedByUser
@@ -78,8 +79,5 @@ func (h *Harness) prices(c Connection, id, served string) (*connect.Prices, stri
 			return p, pricedByCatalog
 		}
 	}
-	if p := at(id).Prices; p != nil {
-		return p, pricedByCatalog
-	}
-	return list.Latest(id), pricedByCatalog
+	return at(id).Prices, pricedByCatalog
 }

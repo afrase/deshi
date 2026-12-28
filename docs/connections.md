@@ -187,8 +187,10 @@ Otherwise deshi estimates it from the first of these that has prices:
 1. yours
 2. the server's, where it lists them as LiteLLM does (`input_cost_per_token`)
 3. the cached public catalog, for the model the reply names, then the one
-   you picked. An alias such as `MAKER/loaf-latest` counts as the newest
-   `loaf` of that maker.
+   you picked
+
+Deshi never guesses which model an alias such as `loaf-latest` stands for.
+If neither the server's prices nor its reply says, the cost stays unknown.
 
 For a gateway with different rates, add prices to the model
 in the connection's `models` object. These sample rates are USD per million
