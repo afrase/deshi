@@ -38,6 +38,11 @@ func TestActivity(t *testing.T) {
 	}
 	check(a.Activity)
 	fork := c.fork(0, "")
+	prefix, err := fork.AccountingAt(t.Context(), 1)
+	b.must(err)
+	if len(prefix.Activity.Tools)+len(prefix.Activity.Skills) != 0 {
+		t.Fatal("activity in copied prefix")
+	}
 	fa, err := fork.Accounting(t.Context())
 	b.must(err)
 	if len(fa.Activity.Tools)+len(fa.Activity.Skills) != 0 {

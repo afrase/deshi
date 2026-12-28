@@ -96,14 +96,17 @@ session, querying a model, running commands or repairing a crash.
 
 ```sh
 deshi usage                       # all kept chats by folder and connection
-deshi usage ID                    # totals, turns and requests in one chat
+deshi usage ID                    # totals, turns, requests and activity
 deshi capabilities ID             # current skills, MCP metadata and cached tool schemas
 deshi context ID                  # current categories, sources and sizes
 deshi context ID --at 14 --text   # retained text immediately after record 14
 ```
 
 Review the output before sharing it. Even without text it can contain
-private file names.
+private file names, skill descriptions and tool definitions. Capabilities
+checks the current shared skill folders and cached MCP definitions without
+connecting. Usage includes skill loads, verified reads, Bash and MCP
+activity, startup times and estimated result sizes.
 
 See [accounting and context](library.md#accounting-and-context) for what
 the numbers mean.

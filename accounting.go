@@ -118,7 +118,10 @@ func account(rs []log.Record) Account {
 	if s, ok := rs[0].Body.(log.Session); ok && s.From != nil {
 		from = s.From.At
 	}
-	a.Activity = activity(rs[from:])
+	// A historical read of a fork can end inside its copied prefix.
+	if from < int64(len(rs)) {
+		a.Activity = activity(rs[from:])
+	}
 	var options log.Options
 	var t *TurnSpend
 	var ledger receipts
@@ -178,8 +181,8 @@ func (l *receipts) take(t *TurnSpend, r log.Record, retained bool) {
 			l.mcp = b.Call
 		}
 	case log.Result:
-		if b.Call == l.mcp {
-			t.Total.MCPMS += b.Took
+		if b.Call == l.mcp || b.LookupMS > 0 {
+			t.Total.MCPMS += b.Took + b.LookupMS
 		} else {
 			t.Total.ShellMS += b.Took
 		}
