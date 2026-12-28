@@ -2,7 +2,11 @@ package chatgpt
 
 import (
 	"errors"
+	"io"
 	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/afrase/deshi/internal/api"
@@ -58,3 +62,20 @@ func TestTokensThatWereNotKeptStay(t *testing.T) {
 		t.Error("they stayed after a sign-out elsewhere")
 	}
 }
+
+// As a form has it, a token can look different.
+func TestSecretsOfAForm(t *testing.T) {
+	const token = "rye/oat+="
+	s := New(Host{HTTP: &http.Client{Transport: says(func(r *http.Request) error {
+		form, err := io.ReadAll(r.Body)
+		return errors.Join(errors.New(string(form)), err)
+	})}})
+	err := s.post(t.Context(), tokenURL, map[string]string{"refresh_token": token}, nil)
+	if err == nil || strings.Contains(err.Error(), url.QueryEscape(token)) {
+		t.Errorf("got %v", err)
+	}
+}
+
+type says func(*http.Request) error
+
+func (s says) RoundTrip(r *http.Request) (*http.Response, error) { return nil, s(r) }

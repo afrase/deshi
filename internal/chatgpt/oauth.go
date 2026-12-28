@@ -145,7 +145,7 @@ func (s *Service) post(ctx context.Context, address string, form map[string]stri
 		values.Set(name, value)
 		switch name {
 		case "code", "code_verifier", "refresh_token", "token":
-			secrets = append(secrets, value)
+			secrets = append(secrets, value, url.QueryEscape(value)) // as the form has it
 		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, strings.NewReader(values.Encode()))

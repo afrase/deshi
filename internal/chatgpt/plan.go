@@ -156,7 +156,13 @@ func refused(resp *http.Response, token string) (*http.Response, error) {
 	}
 	var words string
 	if json.Unmarshal(early.Detail, &words) != nil {
-		words = string(early.Detail)
+		var form any // written anew it has no needless escapes, which could hide a token
+		_ = json.Unmarshal(early.Detail, &form)
+		anew, err := encode(form)
+		if err != nil {
+			return nil, err
+		}
+		words = string(anew)
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
 		words = "OpenAI doesn't take this ChatGPT sign-in: " + words

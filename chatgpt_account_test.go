@@ -57,6 +57,7 @@ func TestPlanTokenIsInNoError(t *testing.T) {
 		"as the reply":     {200, `{"error":{"message":"not TOKEN"}}`},
 		"a refusal":        {400, `{"error":{"message":"not TOKEN"}}`},
 		"with an escape":   {400, `{"error":{"message":"not HIDDEN"}}`},
+		"a form, hidden":   {403, `{"detail":[{"msg":"not HIDDEN"}]}`},
 		"a plan's":         {503, `{"error":{"code":"subscription_sharing_usage_unavailable","message":"not TOKEN","param":"TOKEN"}}`},
 		"a plan's, hidden": {503, `{"error":{"code":"subscription_sharing_usage_unavailable","message":"not HIDDEN"}}`},
 		"on the way":       {0, "can't send TOKEN"},
@@ -77,7 +78,9 @@ func TestPlanTokenIsInNoError(t *testing.T) {
 				header := http.Header{"X-Request-Id": {"req " + token}, "X-Should-Retry": {"false"}}
 				return &http.Response{StatusCode: says.status, Header: header, Body: io.NopCloser(strings.NewReader(body))}, true, nil
 			}).onPlan()
-			if err := c.fails(1); strings.Contains(err.RequestID+err.Param, chatgpttest.Crumb) {
+			err := c.fails(1)
+			all := strings.ReplaceAll(err.RequestID+err.Param+err.Message, `\u002d`, "-") // as whoever reads it would
+			if strings.Contains(all, chatgpttest.Crumb) {
 				t.Errorf("a token is in %+v", err)
 			}
 			if says.status == 503 && asked != 1 {
