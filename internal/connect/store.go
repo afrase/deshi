@@ -61,6 +61,19 @@ func (s *Store) Get(name string) (Connection, error) {
 	return f.entries[i].connection()
 }
 
+// Has says whether there is a connection of that name, also one that can't be used.
+func (s *Store) Has(name string) (bool, error) {
+	f, err := s.read()
+	if err != nil {
+		return false, err
+	}
+	_, err = f.find(name)
+	return err == nil, nil
+}
+
+// Check says what is wrong with a connection, as Save does.
+func (*Store) Check(c Connection) error { return c.check() }
+
 // Save adds a connection, or changes the one of its name. If the address
 // is on another host than before, the stored key is deleted and has to be
 // given again: it was not meant for that host.

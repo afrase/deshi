@@ -264,6 +264,9 @@ err := harness.SignInChatGPT(ctx, "chatgpt", openInBrowser) // func(address stri
   to end the login early.
 - Check for `ErrChatGPTDeclined` and `ErrChatGPTNoPlan`. With `ErrNotKept`,
   the login works only until the program ends.
+- A failed login creates no connection, except with `ErrChatGPTNoPlan`.
+  That connection remembers the account, so the user can try again. To use
+  another account under the same name, delete the connection first.
 - `harness.ChatGPT` returns the status without a network request.
   `harness.SignOutChatGPT` ends the login. `ErrChatGPTNotRevoked` means the
   user is signed out here but OpenAI did not confirm it.

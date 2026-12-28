@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -57,6 +58,8 @@ type Service struct {
 
 	mu       sync.Mutex
 	accounts map[string]*account // by connection
+	// installation is book.Host, once it was read.
+	installation string
 }
 
 // New asks for nothing yet.
@@ -71,6 +74,15 @@ func (s *Service) account(connection string) *account {
 		s.accounts[connection] = a
 	}
 	return a
+}
+
+// Secrets are the tokens that a server may have seen from a connection lately. None may
+// be in what is said of its answers.
+func (s *Service) Secrets(connection string) []string {
+	a := s.account(connection)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.shown)
 }
 
 // Status says who is signed in, without a question to anybody. Only OpenAI knows
@@ -120,6 +132,11 @@ func (s *Service) read() (book, error) {
 	var b book
 	if err := files.ReadJSON(filepath.Join(s.host.Folder, bookName), &b); err != nil {
 		return book{}, err
+	}
+	if b.Host != "" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.installation = b.Host
 	}
 	return b, nil
 }
@@ -175,15 +192,28 @@ func hostID() string {
 	return fmt.Sprintf("urn:uuid:%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
-// Forget signs out and drops all that is known of an account, for a connection that is
-// deleted. That OpenAI didn't hear of it is only logged.
-func (s *Service) Forget(ctx context.Context, connection string) error {
-	b, err := s.read()
-	if err != nil {
-		return err
+// Begin says that a sign-in for a connection begins, and gives what ends it. There is
+// one at a time: the end of one could undo what the other has done.
+func (s *Service) Begin(connection string) (end func(), err error) {
+	a := s.account(connection)
+	if !a.signing.CompareAndSwap(false, true) {
+		return nil, fmt.Errorf("a ChatGPT sign-in for the connection %q is waiting in the browser already", connection)
 	}
-	if _, ok := b.Accounts[connection]; !ok {
-		return nil
+	return func() { a.signing.Store(false) }, nil
+}
+
+// Knows says whether anything is known of an account, also if its connection is gone.
+func (s *Service) Knows(connection string) (bool, error) {
+	b, err := s.read()
+	_, ok := b.Accounts[connection]
+	return ok, err
+}
+
+// Forget signs out and drops all that is known of an account, for a connection that is
+// deleted or gone. That OpenAI didn't hear of it is only logged.
+func (s *Service) Forget(ctx context.Context, connection string) error {
+	if known, err := s.Knows(connection); err != nil || !known {
+		return err
 	}
 	if err := s.SignOut(ctx, connection); errors.Is(err, ErrNotRevoked) {
 		s.host.Log.Warn("a ChatGPT sign-in is gone here, but OpenAI did not confirm it", "connection", connection)
@@ -191,6 +221,15 @@ func (s *Service) Forget(ctx context.Context, connection string) error {
 		return err
 	}
 	return s.change(func(b *book) { delete(b.Accounts, connection) })
+}
+
+// cleanError gives an error as it is, unless a secret is in its words. Go's own never
+// have one, but the program may bring a client of its own.
+func cleanError(err error, secrets ...string) error {
+	if words := err.Error(); clean(words, secrets...) != words {
+		return errors.New(clean(words, secrets...))
+	}
+	return err
 }
 
 // clean takes secrets out of a text that came from outside.

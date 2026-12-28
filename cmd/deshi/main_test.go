@@ -34,7 +34,11 @@ const secret = "sk-" + "rye-0123456789abcdef"
 func TestMain(m *testing.M) {
 	mcptest.Main()
 	if os.Getenv("DESHI_TEST_MAIN") != "" {
-		new(keys.Memory).UseForHome(os.Getenv("DESHI_HOME"))
+		store := new(keys.Memory)
+		store.UseForHome(os.Getenv("DESHI_HOME"))
+		if os.Getenv("DESHI_TEST_NO_KEYS") != "" {
+			store.Broken(forever{})
+		}
 		if address := os.Getenv("DESHI_TEST_OPENAI"); address != "" {
 			web = chatgpttest.Client(address)
 		}
@@ -45,6 +49,11 @@ func TestMain(m *testing.M) {
 	_ = os.Setenv("DESHI_CATALOG", "off") // no test asks the real one
 	m.Run()
 }
+
+// forever is a test that doesn't end before the program does.
+type forever struct{}
+
+func (forever) Cleanup(func()) {}
 
 // shop is a folder, a home and a server.
 type shop struct {

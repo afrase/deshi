@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+
+	"github.com/afrase/deshi/internal/keys"
 )
 
 const (
@@ -46,12 +48,17 @@ func (s *Service) SignIn(ctx context.Context, connection string, open func(addre
 	if err != nil {
 		return err
 	}
-	// From here on it is OpenAI's word against a user who gives up, and half of it
-	// would leave a registration that nobody knows.
+	// Half of what follows would leave a registration or tokens that nobody knows. So a
+	// user who gives up now is only heard at the end.
+	asked := ctx
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), renewLimit)
 	defer cancel()
 	if before.Client == "" {
-		if err := s.changeProfile(connection, func(p *profile) { p.Client = client }); err != nil {
+		if err := s.changeProfile(connection, func(p *profile) {
+			if p.Client == "" { // else another program was faster, and it is that one's
+				p.Client = client
+			}
+		}); err != nil {
 			return err
 		}
 	}
@@ -67,15 +74,25 @@ func (s *Service) SignIn(ctx context.Context, connection string, open func(addre
 	switch {
 	case err != nil:
 		err = fmt.Errorf("who signed in could not be checked: %w", err)
-	case before.Subject != "" && before.Subject != who.Subject:
-		err = fmt.Errorf("that is another ChatGPT account than before%s: use that one, or make a second connection for the other", named(before.Email))
+	case sameUser(before, who.Subject) != nil:
+		err = sameUser(before, who.Subject)
+	case asked.Err() != nil:
+		err = context.Cause(asked)
 	case !slices.Contains(got.scopes, planScope):
 		p := profile{Client: client, Subject: who.Subject, Email: who.Email, NoPlan: true}
-		err = errors.Join(ErrNoPlan, s.changeProfile(connection, func(now *profile) { p.SignIn = now.SignIn; *now = p }))
+		err = errors.Join(ErrNoPlan, s.changeProfile(connection, func(now *profile) {
+			if sameUser(*now, p.Subject) == nil {
+				p.SignIn = now.SignIn
+				*now = p
+			}
+		}))
 	case got.Refresh == "":
 		err = errors.New("OpenAI gave no token to stay signed in with")
 	default:
-		return s.account(connection).keep(ctx, g, profile{Client: client, Subject: who.Subject, Email: who.Email, SignIn: g.SignIn})
+		err = s.account(connection).keep(ctx, g, profile{Client: client, Subject: who.Subject, Email: who.Email, SignIn: g.SignIn})
+		if err == nil || errors.Is(err, keys.ErrNotKept) {
+			return err
+		}
 	}
 	if g.Refresh != "" { // nobody will use it
 		if failed := s.revoke(ctx, g); failed != nil {
@@ -85,11 +102,16 @@ func (s *Service) SignIn(ctx context.Context, connection string, open func(addre
 	return err
 }
 
-func named(email string) string {
-	if email == "" {
-		return ""
+// sameUser says no to another user than the one that a connection had before.
+func sameUser(p profile, subject string) error {
+	if p.Subject == "" || p.Subject == subject {
+		return nil
 	}
-	return " (" + email + ")"
+	name := ""
+	if p.Email != "" {
+		name = " (" + p.Email + ")"
+	}
+	return fmt.Errorf("that is another ChatGPT account than before%s: use that one, or make a second connection for the other", name)
 }
 
 // clientIn reads what the browser brought, and gives the client that it is for. before

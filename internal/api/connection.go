@@ -23,7 +23,10 @@ type Connection struct {
 	Root      string // what stands between that and an API's paths, one of Roots
 	RootKnown bool   // the server has shown Root; if not, a 404 may be about it
 	Key       string // "" for none
-	KeyForm   connect.KeyForm
+	// Secrets gives what else may not be in an error, for one whose HTTP brings a key of
+	// its own; nil for nothing.
+	Secrets func() []string
+	KeyForm connect.KeyForm
 	// Learned gets another KeyForm or Root that the server took instead. nil:
 	// nobody wants to know.
 	Learned func(connect.KeyForm, string)
@@ -175,6 +178,9 @@ var credential = regexp.MustCompile(`(?i)auth|key|token|secret|cookie`)
 // proxy may repeat what it was sent.
 func (c *Connection) clean(s string) string {
 	secrets := []string{c.Key}
+	if c.Secrets != nil {
+		secrets = append(secrets, c.Secrets()...)
+	}
 	if u, err := url.Parse(c.URL); err == nil {
 		password, _ := u.User.Password()
 		secrets = append(secrets, password)
@@ -213,6 +219,7 @@ func (c *Connection) clean(s string) string {
 // for an error inside a reply.
 func (c *Connection) failure(status int, header http.Header, body []byte) *Error {
 	f := readFailure(body)
+	after, never := Again(header)
 	return &Error{
 		Kind:       kindOf(status, f),
 		Status:     status,
@@ -220,9 +227,14 @@ func (c *Connection) failure(status int, header http.Header, body []byte) *Error
 		Param:      short(c.clean(f.param)),
 		Message:    short(c.clean(cmp.Or(f.message, http.StatusText(status)))),
 		RequestID:  short(c.clean(cmp.Or(requestID(header), f.requestID))),
-		RetryAfter: retryAfter(header),
-		NoRetry:    header.Get("X-Should-Retry") == "false",
+		RetryAfter: after,
+		NoRetry:    never,
 	}
+}
+
+// Again reads whether a server wants to be asked again, and when.
+func Again(h http.Header) (after time.Duration, never bool) {
+	return retryAfter(h), h.Get("X-Should-Retry") == "false"
 }
 
 func requestID(h http.Header) string {

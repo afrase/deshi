@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/afrase/deshi/internal/api"
@@ -21,6 +22,8 @@ const (
 	renewLimit = 90 * time.Second
 	// margin is how long before its end a token is renewed.
 	margin = time.Minute
+	// remembered is how many access tokens a request may still be out with.
+	remembered = 4
 )
 
 // account is the sign-in of one connection. All its chats share it.
@@ -29,9 +32,12 @@ type account struct {
 	name    string        // of the connection
 	turn    chan struct{} // holds a word while a request renews the token
 
+	signing atomic.Bool // while the user is in the browser for it
+
 	mu     sync.Mutex
-	grant  grant // as far as this program knows
-	unkept bool  // the key store could not take it, so it is known until this program ends
+	grant  grant    // as far as this program knows
+	unkept bool     // the key store could not take it, so it is known until this program ends
+	shown  []string // the last access tokens, the newest at the end
 }
 
 // grant is what the key store has of an account, as JSON.
@@ -56,8 +62,14 @@ func encode(v any) (json.RawMessage, error) { return orderedjson.Encode(v) }
 // isDue goes by the clock on the wall: the other one stands while the computer sleeps.
 func (g grant) isDue() bool { return !time.Now().Round(0).Before(g.Due) }
 
-// keyName can't be that of a key, which has an address after the name.
-func (a *account) keyName() string { return a.name + " chatgpt" }
+// keyName can't be that of a key, which has an address after the name. All homes of a
+// user share the key store, so the installation is in it: two that used up each other's
+// refresh tokens would both be signed out. Whoever calls it has read the book before.
+func (a *account) keyName() string {
+	a.service.mu.Lock()
+	defer a.service.mu.Unlock()
+	return a.name + " chatgpt " + a.service.installation
+}
 
 func (a *account) now() grant {
 	a.mu.Lock()
@@ -69,12 +81,27 @@ func (a *account) take(g grant, unkept bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.grant, a.unkept = g, unkept
+	if g.Access != "" && !slices.Contains(a.shown, g.Access) {
+		a.shown = append(a.shown, g.Access)
+		a.shown = a.shown[max(0, len(a.shown)-remembered):]
+	}
 }
 
 func (a *account) isUnkept() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.unkept && a.grant.Access != ""
+}
+
+// drop forgets the tokens, since the book says that nobody is signed in. It says so too
+// of those that only this program has: they stay, and ours is true.
+func (a *account) drop() (g grant, ours bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.unkept {
+		a.grant = grant{}
+	}
+	return a.grant, a.grant.Access != ""
 }
 
 // current gives the tokens as they are. Another program may have signed in or out
@@ -90,7 +117,9 @@ func (a *account) current(ctx context.Context) (grant, error) {
 	p := b.Accounts[a.name]
 	switch g := a.now(); {
 	case p.SignIn == "":
-		a.take(grant{}, false)
+		if g, ours := a.drop(); ours {
+			return g, nil
+		}
 		return grant{}, a.signedOut(p)
 	case g.SignIn == p.SignIn && g.Access != "":
 		return g, nil
@@ -180,52 +209,100 @@ func (a *account) renewNow(used string) error {
 	if g := a.now(); g.Access != "" && g.Access != used && !g.isDue() { // another request was faster
 		return nil
 	}
-	// The next one here, or the same as before if there was nothing to do.
-	var next grant
-	over := false
-	err := a.service.host.Keys.Update(ctx, a.service.host.Folder, a.keyName(), func(ctx context.Context, kept []byte) ([]byte, error) {
-		next = readGrant(kept)
-		if next.Refresh == "" || next.Access != used && !next.isDue() { // another program was faster
-			over = next.Access == ""
-			return nil, nil
-		}
-		was := next
-		if err := a.service.refresh(ctx, &next); err != nil {
-			if !isOver(err) {
-				return nil, unreachable(err)
-			}
-			over, next = true, grant{Client: was.Client}
-			if err := a.service.changeProfile(a.name, func(p *profile) {
-				if p.SignIn == was.SignIn {
-					p.SignIn, p.NoPlan = "", errors.Is(err, ErrNoPlan)
-				}
-				if isUnknownClient(err) {
-					p.Client = ""
-				}
-			}); err != nil {
-				a.service.host.Log.Warn("that a ChatGPT sign-in has ended could not be kept", "connection", a.name, "error", err)
-			}
-		}
-		return encode(next)
-	})
-	unkept := errors.Is(err, keys.ErrNotKept)
-	switch {
-	case unkept:
-		a.service.host.Log.Warn("a new ChatGPT token could not be stored", "connection", a.name, "error", err)
-	case ctx.Err() != nil:
-		return busy()
-	case err != nil:
-		if _, ok := errors.AsType[*api.Error](err); ok {
-			return err
-		}
-		return &api.Error{Kind: api.KeyStore, Message: err.Error()}
+	unlock, err := keys.Lock(ctx, a.service.host.Folder, a.keyName())
+	if err == nil {
+		defer unlock()
+		err = a.exchange(ctx, used)
 	}
-	if over {
+	if _, ok := errors.AsType[*api.Error](err); ok || err == nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return busy()
+	}
+	return &api.Error{Kind: api.KeyStore, Message: err.Error()}
+}
+
+// exchange does it while no other program has the tokens. Until the lock is let go the
+// book has to say what became of them, since the next one may be waiting for it.
+func (a *account) exchange(ctx context.Context, used string) error {
+	before := a.isUnkept()
+	kept, err := a.service.host.Keys.Fresh(ctx, a.keyName())
+	if err != nil && !errors.Is(err, keys.ErrNotFound) {
+		return err
+	}
+	b, err := a.service.read()
+	if err != nil {
+		return err
+	}
+	next := readGrant(kept)
+	switch p := b.Accounts[a.name]; {
+	case p.SignIn == "" && !before: // what the store has is spent, or was given back
+		a.take(grant{}, false)
+		return a.signedOut(p)
+	case next.Access == "":
 		a.take(grant{}, false)
 		return a.ended()
+	case next.Refresh == "", next.Access != used && !next.isDue(): // another program was faster
+		if !before {
+			a.take(next, false)
+			return nil
+		}
+	default:
+		if err := a.service.refresh(ctx, &next); isOver(err) {
+			a.end(ctx, next, err)
+			return a.ended()
+		} else if err != nil {
+			return unreachable(err)
+		}
 	}
-	a.take(next, unkept)
+	raw, err := encode(next)
+	if err != nil {
+		return err
+	}
+	err = a.service.host.Keys.Keep(ctx, a.keyName(), raw)
+	if err != nil {
+		a.service.host.Log.Warn("a new ChatGPT token could not be stored", "connection", a.name, "error", err)
+		a.take(next, true) // before the book says that nobody is signed in, or a chat drops them
+		a.publish(next, true)
+		return nil
+	}
+	if before {
+		a.publish(next, false)
+	}
+	a.take(next, false)
 	return nil
+}
+
+// end drops a sign-in that OpenAI takes no more. why is what it said.
+func (a *account) end(ctx context.Context, g grant, why error) {
+	a.take(grant{}, false)
+	err := a.service.changeProfile(a.name, func(p *profile) {
+		if p.SignIn == g.SignIn {
+			p.SignIn, p.NoPlan = "", errors.Is(why, ErrNoPlan)
+		}
+		if isUnknownClient(why) {
+			p.Client = ""
+		}
+	})
+	if err = errors.Join(err, a.service.host.Keys.Delete(context.WithoutCancel(ctx), a.keyName())); err != nil {
+		a.service.host.Log.Warn("that a ChatGPT sign-in has ended could not be kept", "connection", a.name, "error", err)
+	}
+}
+
+// publish tells other programs whether the tokens are in the key store. If they aren't,
+// it still has the ones before, and to use those again would end the sign-in.
+func (a *account) publish(g grant, unkept bool) {
+	if err := a.service.changeProfile(a.name, func(p *profile) {
+		switch {
+		case unkept && p.SignIn == g.SignIn:
+			p.SignIn = ""
+		case !unkept && p.SignIn == "":
+			p.SignIn = g.SignIn
+		}
+	}); err != nil {
+		a.service.host.Log.Warn("where a ChatGPT sign-in is known could not be kept", "connection", a.name, "error", err)
+	}
 }
 
 func busy() error {
@@ -260,6 +337,13 @@ func (a *account) keep(ctx context.Context, g grant, p profile) error {
 		return err
 	}
 	defer unlock()
+	b, err := a.service.read() // another program may have been faster
+	if err != nil {
+		return err
+	}
+	if err := sameUser(b.Accounts[a.name], p.Subject); err != nil {
+		return err
+	}
 	unkept := a.service.host.Keys.Keep(ctx, a.keyName(), raw)
 	if unkept != nil {
 		p.SignIn = "" // other programs would look for it in vain
@@ -276,6 +360,9 @@ func (a *account) keep(ctx context.Context, g grant, p profile) error {
 // signed in is no error. The account keeps its client for the next time.
 func (s *Service) SignOut(ctx context.Context, connection string) error {
 	a := s.account(connection)
+	if _, err := s.read(); err != nil { // for keyName
+		return err
+	}
 	unlock, err := keys.Lock(ctx, s.host.Folder, a.keyName()) // or a renewal could bring it back
 	if err != nil {
 		return err
