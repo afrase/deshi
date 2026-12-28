@@ -13,12 +13,13 @@ import (
 // usage. Unpriced includes those. Cost and Estimate are separate USD sums.
 type Totals struct {
 	Usage
-	Requests int   `json:"requests"`
-	Missing  int   `json:"missing"`
-	Unpriced int   `json:"unpriced"`
-	ModelMS  int64 `json:"model_ms"`
-	ShellMS  int64 `json:"shell_ms"`
-	MCPMS    int64 `json:"mcp_ms"`
+	Requests  int   `json:"requests"`
+	Missing   int   `json:"missing"`
+	Unpriced  int   `json:"unpriced"`
+	Estimated int   `json:"estimated_requests"` // includes estimates of zero
+	ModelMS   int64 `json:"model_ms"`
+	ShellMS   int64 `json:"shell_ms"`
+	MCPMS     int64 `json:"mcp_ms"`
 }
 
 // Account is the work paid for here. A fork inherits context, never spend.
@@ -51,6 +52,7 @@ type RequestSpend struct {
 	For       string `json:"for"`
 	Status    string `json:"status"`
 	Retry     bool   `json:"retry,omitempty"`
+	Rewound   bool   `json:"rewound,omitempty"`
 	Bytes     int64  `json:"bytes"`
 	ElapsedMS int64  `json:"elapsed_ms"`
 	Usage     *Usage `json:"usage,omitempty"`
@@ -119,7 +121,7 @@ func account(rs []log.Record) Account {
 			ledger = receipts{}
 		default:
 			if t != nil {
-				ledger.take(t, r)
+				ledger.take(t, r, active[r.N])
 			}
 		}
 	}
@@ -139,13 +141,13 @@ type receipts struct {
 	mcp  string
 }
 
-func (l *receipts) take(t *TurnSpend, r log.Record) {
+func (l *receipts) take(t *TurnSpend, r log.Record, retained bool) {
 	switch b := r.Body.(type) {
 	case log.Request:
 		n := len(t.Attempts)
 		retry := n > 0 && t.Attempts[n-1].Status == "void"
 		l.sent = r.Time
-		t.Attempts = append(t.Attempts, RequestSpend{Request: r.N, Bytes: b.Bytes, For: b.For, Status: "pending", Retry: retry})
+		t.Attempts = append(t.Attempts, RequestSpend{Request: r.N, Rewound: !retained, Bytes: b.Bytes, For: b.For, Status: "pending", Retry: retry})
 	case log.Reply:
 		status := "reply"
 		if b.Cut {
@@ -206,10 +208,19 @@ func (s *Totals) count(r RequestSpend) {
 		s.Unpriced++
 		return
 	}
-	if u.Cost == 0 && !u.Free && u.PriceSource == "" {
+	if u.PriceSource != "" {
+		s.Estimated++
+	} else if u.Cost == 0 && !u.Free {
 		s.Unpriced++
 	}
 	s.add((*log.Usage)(u))
+}
+
+// Totals gives the same counts for one attempt as for a whole turn.
+func (r RequestSpend) Totals() Totals {
+	var t Totals
+	t.count(r)
+	return t
 }
 
 // Spending groups recorded requests across the chats still on disk.
@@ -253,6 +264,7 @@ func (s *Totals) merge(t Totals) {
 	s.add((*log.Usage)(&t.Usage))
 	s.Requests += t.Requests
 	s.Missing += t.Missing
+	s.Estimated += t.Estimated
 	s.Unpriced += t.Unpriced
 	s.ModelMS += t.ModelMS
 	s.ShellMS += t.ShellMS

@@ -22,7 +22,7 @@ func TestAccountingAttempts(t *testing.T) {
 	}
 	a := account(rs)
 	want := Totals{Usage: Usage{Input: 100, Output: 45, CacheRead: 90, CacheWrite: 10, Thinking: 20, Cost: 0.1, Estimate: 0.2},
-		Requests: 4, Missing: 1, Unpriced: 1, ModelMS: 4000, ShellMS: 23, MCPMS: 14}
+		Requests: 4, Estimated: 1, Missing: 1, Unpriced: 1, ModelMS: 4000, ShellMS: 23, MCPMS: 14}
 	if a.Total != want || a.Providers["mill"] != want || a.Turns[0].Total != want {
 		t.Fatalf("totals %+v", a)
 	}
@@ -40,9 +40,9 @@ func TestAccountingKeepsRewoundSpendOnlyInParent(t *testing.T) {
 	f.asks("cool")
 	c.rewind(find(t, c.events(), func(Input) bool { return true }))
 	for _, chat := range []*chat{c, f} {
-		a, err := chat.Accounting(t.Context())
+		_, a, err := chat.Snapshot(t.Context())
 		b.must(err)
-		if a.Total.Requests != 1 || len(a.Turns) != 1 || a.Turns[0].Rewound != (chat == c) {
+		if a.Total.Requests != 1 || len(a.Turns) != 1 || a.Turns[0].Rewound != (chat == c) || a.Turns[0].Attempts[0].Rewound != (chat == c) {
 			t.Fatalf("account: %+v", a)
 		}
 	}

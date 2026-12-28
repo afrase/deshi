@@ -257,6 +257,7 @@ access until the test ends.
 
 ## Accounting and context
 
+`session.Snapshot(ctx)` reads context and accounting together at one record.
 `session.Accounting(ctx)` groups requests by turn and connection. It counts
 each attempt including failed retries, background turns and summaries.
 Rewinding keeps expenditure. Forking starts a new account after the copied

@@ -39,6 +39,24 @@ func (h *Harness) Inspect(ctx context.Context, id string, at int64) (ContextRepo
 	if err != nil {
 		return ContextReport{}, err
 	}
+	return inspect(rs, at)
+}
+
+// Snapshot reads both reports from the same log prefix. A reply that
+// arrives meanwhile will appear in both reports on the next read.
+func (s *Session) Snapshot(ctx context.Context) (ContextReport, Account, error) {
+	rs, err := s.h.snapshot(ctx, s.id)
+	if err != nil {
+		return ContextReport{}, Account{}, err
+	}
+	c, err := inspect(rs, 0)
+	if err != nil {
+		return ContextReport{}, Account{}, err
+	}
+	return c, account(rs), nil
+}
+
+func inspect(rs []log.Record, at int64) (ContextReport, error) {
 	if at < 0 || at > int64(len(rs)) {
 		return ContextReport{}, errors.New("no such record in the chat")
 	}
@@ -47,6 +65,7 @@ func (h *Harness) Inspect(ctx context.Context, id string, at int64) (ContextRepo
 	}
 	o, _ := lastOptions(rs)
 	c := ContextReport{At: int64(len(rs)), Window: o.Window, CompactAt: compactAt(o.Window), Categories: map[string]int64{}}
+	var err error
 	c.Tokens, c.Sections, err = view.Inspect(rs)
 	if err != nil {
 		return ContextReport{}, err
