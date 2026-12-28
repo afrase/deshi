@@ -95,6 +95,10 @@ func (c *chat) other() *chat {
 	return (&bakery{Harness: h, t: t, memory: c.b.memory}).watch(s)
 }
 
+// letsGo waits until another program can go on with the chat. The end of a turn is
+// told a moment before that, by the goroutine that then lets go of the chat.
+func (c *chat) letsGo() { c.do(func() {}) }
+
 func highest(events []Event) int64 { return events[len(events)-1].N }
 
 // What another program has added since the chat was opened belongs to it. Whoever
@@ -135,6 +139,7 @@ func TestAnotherProgramWorksInTheChat(t *testing.T) {
 	rest := late.watchFrom(other.Session, highest(seen)+1)
 	b.must(c.Stop(t.Context()))
 	c.ends(3)
+	c.letsGo()
 	other.asks("Four")
 	rest.ends(4)
 	if got, want := script(append(seen, rest.events()...)), script(c.history()); got != want {
@@ -150,6 +155,7 @@ func TestALogThatCouldNotBeRead(t *testing.T) {
 	b := newBakery(t, nil, yes, yes)
 	c := b.create()
 	c.asks("One")
+	c.letsGo()
 	c.other().asks("Two")
 	file := filepath.Join(c.dir, "log.jsonl")
 	b.must(os.Chmod(file, 0))
