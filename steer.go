@@ -135,7 +135,7 @@ func (s *Session) hurry(m *steer) {
 	call := t.calls[0].Call
 	m.wait = s.h.clock.after(steerWait, func() {
 		s.report(t, func() {
-			if slices.Contains(t.steers, m) && len(t.calls) > 0 && t.calls[0].Call == call {
+			if slices.Contains(t.steers, m) && len(t.calls) > 0 && t.calls[0].Call == call && (m.user || !t.asks) {
 				t.handOver()
 			}
 		})
