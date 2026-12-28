@@ -238,6 +238,7 @@ func TestStreamFails(t *testing.T) {
 		{fake.HTTPError{Status: 529, Body: `{"error":{"type":"overloaded_error","message":"Busy"}}`}, api.Overloaded, ""},
 		{fake.Reply{fake.Text("Half"), fake.Break{}}, api.Broken, "Half"},
 		{fake.Reply{fake.Text("Half"), fake.StreamError{Type: "overloaded_error", Message: "Busy"}}, api.Overloaded, "Half"},
+		{fake.Reply{fake.Text("Half"), fake.StreamError{Type: "capacity_exceeded", Message: "Full"}}, api.Overloaded, "Half"},
 		{fake.Reply{fake.Text("Half"), fake.StreamError{Type: "brand_new_error", Message: "Odd"}}, api.Broken, "Half"},
 		{canned(begin), api.Broken, "Half"},
 		{canned(begin, `{"type":"message_stop"}`), api.Broken, "Half"},
