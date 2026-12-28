@@ -38,9 +38,9 @@ of the MCP servers that you give it.
       asking a server: the API it is asked over, the efforts it takes and its
       window, and who said so.
 
-  deshi usage [ID] [--warn-usd AMOUNT]
+  deshi usage [ID]
       Print JSON totals by folder and provider, or every turn and request
-      of one chat. Warn on stderr above AMOUNT, including estimates.
+      of one chat.
 
   deshi context ID [--at RECORD] [--text]
       Print the retained context and estimated token counts as JSON.

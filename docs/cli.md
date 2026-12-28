@@ -96,14 +96,13 @@ session, querying a model, running commands or repairing a crash.
 
 ```sh
 deshi usage                       # all kept chats by folder and connection
-deshi usage ID --warn-usd 2.50    # totals, turns and requests in one chat
+deshi usage ID                    # totals, turns and requests in one chat
 deshi context ID                  # current categories, sources and sizes
 deshi context ID --at 14 --text   # retained text immediately after record 14
 ```
 
-The optional warning goes to stderr when reported plus estimated spending
-exceeds the amount. It never stops work. Review the output before sharing
-it. Even without text it can contain private file names.
+Review the output before sharing it. Even without text it can contain
+private file names.
 
 See [accounting and context](library.md#accounting-and-context) for what
 the numbers mean.
