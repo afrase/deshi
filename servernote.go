@@ -84,17 +84,17 @@ func (s *Session) look(ctx context.Context) {
 	})
 }
 
-// told says in the log's form which state of a server the model hears of.
+// told describes the full note. fitted records any shortening for this request.
 func (o *offer) told() log.Server {
 	if !o.listed {
-		return log.Server{Entry: o.entry}
+		return log.Server{Entry: o.entry, Display: "server"}
 	}
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "%q", o.about) // a hash takes everything
 	for _, t := range o.tools {
 		_, _ = fmt.Fprintf(h, "%q%q%q", t.Name, t.Description, t.Schema)
 	}
-	return log.Server{Entry: o.entry, Tools: hex.EncodeToString(h.Sum(nil)[:4])}
+	return log.Server{Entry: o.entry, Display: "signatures", Tools: hex.EncodeToString(h.Sum(nil)[:4])}
 }
 
 // isNews says whether the model, which knows of a state of the server, has to
@@ -177,20 +177,8 @@ func serversNote(known map[string]log.Server, offers []offer, limit int) (note s
 	}
 	if len(changed) > 0 {
 		limit -= len(serversText)
-		for i, text := range fitted(changed, limit) {
-			o := changed[i]
-			lines[o.name] = text
-			info := told[o.name]
-			switch {
-			case !o.listed:
-				info.Display = "server"
-			case text == o.whole():
-				info.Display = "signatures"
-			case strings.HasSuffix(text, o.names(math.MaxInt)):
-				info.Display = "names"
-			default:
-				info.Display = "partial"
-			}
+		for i, text := range fitted(changed, limit, told) {
+			lines[changed[i].name] = text
 		}
 	}
 	names := make([]string, 0, len(lines))
@@ -210,13 +198,23 @@ func serversNote(known map[string]log.Server, offers []offer, limit int) (note s
 
 // fitted gives the text on each server. Those that take the most room go down to
 // names first. If even the names are too many, each gets an equal part.
-func fitted(offers []offer, limit int) []string {
+func fitted(offers []offer, limit int, told map[string]*log.Server) []string {
+	short := func(o offer, about, names int) string {
+		if o.listed {
+			display := "names"
+			if len(o.names(math.MaxInt)) > names {
+				display = "partial"
+			}
+			told[o.name].Display = display
+		}
+		return o.short(about, names)
+	}
 	texts := make([]string, len(offers))
 	order := make([]int, len(offers))
 	size := 0
 	for i, o := range offers {
 		if texts[i] = o.whole(); len(texts[i]) > maxWhole {
-			texts[i] = o.short(len(o.about), maxNames)
+			texts[i] = short(o, len(o.about), maxNames)
 		}
 		order[i] = i
 		size += len(texts[i]) + 1
@@ -227,7 +225,7 @@ func fitted(offers []offer, limit int) []string {
 			return texts
 		}
 		size -= len(texts[i])
-		texts[i] = offers[i].short(len(offers[i].about), maxNames)
+		texts[i] = short(offers[i], len(offers[i].about), maxNames)
 		size += len(texts[i])
 	}
 	if size <= limit {
@@ -238,7 +236,7 @@ func fitted(offers []offer, limit int) []string {
 		if len(texts[i]) >= part {
 			rest := part - len(o.name) - len(":  .\n")
 			about := min(len(o.about), rest/2)
-			texts[i] = o.short(about, rest-about)
+			texts[i] = short(o, about, rest-about)
 		}
 	}
 	return texts
