@@ -91,6 +91,29 @@ func TestComplete(t *testing.T) {
 	}
 }
 
+// Prices are for one token there and for a million here.
+func TestThePricesOfAGateway(t *testing.T) {
+	nested := func(fields string) string { return `{"model_name":"loaf","model_info":{` + fields + `}}` }
+	const all = `"input_cost_per_token":4e-06,"output_cost_per_token":0.00002,"cache_read_input_token_cost":"2e-7","cache_creation_input_token_cost":0.000005`
+	for name, c := range map[string]struct{ path, entries, want string }{
+		"all of them":      {"/v1/model/info", nested(all), `{"input":4,"cache_read":0.2,"cache_write":5,"output":20}`},
+		"a group":          {"/model_group/info", `{"model_group":"loaf",` + all + `}`, `{"input":4,"cache_read":0.2,"cache_write":5,"output":20}`},
+		"two that agree":   {"/v1/model/info", nested(all) + "," + nested(all), `{"input":4,"cache_read":0.2,"cache_write":5,"output":20}`},
+		"two that don't":   {"/v1/model/info", nested(all) + "," + nested(`"input_cost_per_token":1e-6`) + "," + nested(all), "null"},
+		"one says nothing": {"/v1/model/info", nested(`"mode":"chat"`) + "," + nested(`"input_cost_per_token":1e-6`), `{"input":1}`},
+		"zeros":            {"/v1/model/info", nested(`"input_cost_per_token":0,"output_cost_per_token":0.0`), "null"},
+		"free to ask":      {"/v1/model/info", nested(`"input_cost_per_token":0,"output_cost_per_token":1e-6`), `{"input":0,"output":1}`},
+		"odd ones":         {"/v1/model/info", nested(`"input_cost_per_token":-1,"output_cost_per_token":[1],"cache_read_input_token_cost":null`), "null"},
+	} {
+		models := []Model{{ID: "loaf"}}
+		var asked []string
+		gateway(&asked, map[string]string{c.path: `{"data":[` + c.entries + `]}`}).complete(t.Context(), true, models)
+		if got, _ := json.Marshal(models[0].Prices); string(got) != c.want {
+			t.Errorf("%s: got %s", name, got)
+		}
+	}
+}
+
 // If the list has both limits they stand, and an address is only asked for what is
 // still missing. Whichever of the three a limit comes
 // from, a reply leaves room for the chat.

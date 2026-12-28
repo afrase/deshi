@@ -87,6 +87,7 @@ type savedModel struct {
 	APIs     []API    `json:"apis,omitempty"`
 	Adaptive *bool    `json:"adaptive,omitempty"`
 	Efforts  []string `json:"efforts,omitzero"` // an empty list is an answer too
+	Prices   *Prices  `json:"prices,omitempty"`
 }
 
 // Listing gives what c's server said when it was last asked, and after its
@@ -119,7 +120,7 @@ func (s *Store) Listing(c Connection) (Listing, error) {
 	}
 	for _, m := range saved.Models {
 		l.Models = append(l.Models, Model{
-			ID: m.ID, Name: m.Name, Limits: m.limits(typed[m.ID]), APIs: m.APIs, Adaptive: m.Adaptive, Efforts: m.Efforts,
+			ID: m.ID, Name: m.Name, Limits: m.limits(typed[m.ID]), APIs: m.APIs, Adaptive: m.Adaptive, Efforts: m.Efforts, Prices: m.Prices,
 		})
 		delete(typed, m.ID)
 	}
@@ -147,7 +148,7 @@ func (s *Store) SaveListing(c Connection, l Listing) error {
 	for _, m := range l.Models {
 		saved.Models = append(saved.Models, savedModel{
 			ID: m.ID, Name: m.Name, Window: m.Limits.Window, Output: m.Limits.Output,
-			APIs: m.APIs, Adaptive: m.Adaptive, Efforts: m.Efforts,
+			APIs: m.APIs, Adaptive: m.Adaptive, Efforts: m.Efforts, Prices: m.Prices,
 		})
 	}
 	return s.locked(func() error {

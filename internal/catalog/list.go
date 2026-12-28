@@ -142,6 +142,32 @@ func (l *List) At(address string) func(id string) connect.Public {
 	}
 }
 
+// Latest gives the prices of the model that an alias as "mill/rye-latest" stands
+// for: the newest that its maker calls "rye" and a version. The maker has to stand in
+// front. nil is for any other id. Which model answers only the server knows, so
+// nothing else is taken from here.
+func (l *List) Latest(id string) *connect.Prices {
+	maker, model := split(id)
+	family, ok := strings.CutSuffix(alike(model), "latest")
+	p := l.provider(maker)
+	if !ok || p == nil || len(family) < 2 || !strings.HasSuffix(family, "-") {
+		return nil
+	}
+	var newest entry
+	for id, e := range p.models {
+		_, name := split(id)
+		version, ok := strings.CutPrefix(alike(name), family)
+		if !ok || version == "" || strings.Trim(version, "0123456789-") != "" || e.Since == "" || e.Since < newest.Since {
+			continue
+		}
+		if e.Since == newest.Since && !reflect.DeepEqual(e.Prices, newest.Prices) {
+			e.Prices = nil // nobody knows which of the two it is
+		}
+		newest = e
+	}
+	return newest.Prices
+}
+
 // of gives a provider's entry for a model. Some have their own name in front of the
 // ids of what they make.
 func (l *List) of(maker, model string) (entry, bool) {

@@ -119,6 +119,12 @@ type Model struct {
 	// answers as Elsewhere says. nil is all of them, and then the list says
 	// nothing of it.
 	APIs []string
+	// Serves is the model that a reply says it is from, as if this one were an alias.
+	// "" is this one.
+	Serves string
+	// Costs are in what InfoDeployments and InfoGroups say of it, in USD for a token and
+	// by the names there, as "input_cost_per_token".
+	Costs map[string]float64
 	// Elsewhere answers over an API that doesn't take the model. It is no step
 	// of the script. nil is a 404 that says there is no such model.
 	Elsewhere Step

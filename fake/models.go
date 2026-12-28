@@ -124,6 +124,9 @@ func (m Model) info(form Info) object {
 	if m.Output > 0 {
 		info["max_output_tokens"] = json.RawMessage(strconv.FormatInt(m.Output, 10) + point)
 	}
+	for name, usd := range m.Costs {
+		info[name] = usd
+	}
 	if form == InfoDeployments {
 		return object{"model_name": m.ID, "litellm_params": object{"model": "oven/" + m.ID}, "model_info": info}
 	}

@@ -52,10 +52,13 @@ var stops = map[string]string{
 // event has the fields of all events that matter here.
 type event struct {
 	Index   int
-	Message struct{ Usage json.RawMessage }
-	Block   json.RawMessage `json:"content_block"`
-	Delta   delta
-	Usage   json.RawMessage
+	Message struct {
+		Model any // in a string an odd one would break the reply
+		Usage json.RawMessage
+	}
+	Block json.RawMessage `json:"content_block"`
+	Delta delta
+	Usage json.RawMessage
 }
 
 type delta struct {
@@ -83,6 +86,7 @@ type reader struct {
 	blocks map[int]*block // by their place in the reply
 	order  []*block
 	usage  *usage
+	model  string // the server's name of it
 	stop   string // the API's word
 	over   bool
 
@@ -110,6 +114,7 @@ func (r *reader) take(data []byte) error {
 	}
 	switch kind.Type {
 	case "message_start":
+		r.model, _ = e.Message.Model.(string)
 		r.count(e.Message.Usage)
 	case "message_delta":
 		r.count(e.Usage)
@@ -233,6 +238,7 @@ func (r *reader) part() log.Reply {
 			Output: u.Output, Thinking: u.Details.Thinking,
 		}
 		reply.Usage.ReadCost(u.Cost)
+		reply.Usage.Model = r.model
 	}
 	return reply
 }

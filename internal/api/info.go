@@ -4,11 +4,15 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/afrase/deshi/internal/connect"
 )
 
 const (
@@ -96,6 +100,8 @@ type info struct {
 	plain, thinks  bool  // a deployment doesn't reason, one does
 	other          bool  // it isn't for a chat
 	efforts, paths []string
+	prices         *connect.Prices
+	unlike         bool // two deployments have different prices
 }
 
 type infoFields struct {
@@ -105,12 +111,40 @@ type infoFields struct {
 	Efforts   []string `json:"supported_reasoning_efforts"`
 	Endpoints []string `json:"supported_endpoints"`
 	Mode      string   `json:"mode"`
+
+	// USD for one token.
+	Input      rate `json:"input_cost_per_token"`
+	Reply      rate `json:"output_cost_per_token"`
+	CacheRead  rate `json:"cache_read_input_token_cost"`
+	CacheWrite rate `json:"cache_creation_input_token_cost"`
+}
+
+// rate is a price for one token. What is none is nil.
+type rate struct{ usd *float64 }
+
+// UnmarshalJSON gives no error, as that of count.
+func (r *rate) UnmarshalJSON(data []byte) error {
+	r.usd = nil
+	f, err := strconv.ParseFloat(strings.Trim(string(data), `" `), 64)
+	if err == nil && f >= 0 && f < 1 {
+		r.usd = new(math.Round(f*1e12) / 1e6) // for a million, without the dust of the multiplication
+	}
+	return nil
+}
+
+// prices are nil if none is said. The proxy writes zeros for a model whose prices
+// it doesn't know, so they aren't taken for free.
+func (f infoFields) prices() *connect.Prices {
+	if (f.Input.usd == nil || *f.Input.usd == 0) && (f.Reply.usd == nil || *f.Reply.usd == 0) {
+		return nil
+	}
+	return &connect.Prices{Input: f.Input.usd, Output: f.Reply.usd, CacheRead: f.CacheRead.usd, CacheWrite: f.CacheWrite.usd}
 }
 
 // empty says that nothing is said that counts.
 func (f infoFields) empty() bool {
 	_, said := f.Reasoning.(bool)
-	return !said && f.Window == 0 && f.Output == 0 && f.Efforts == nil && f.Endpoints == nil && f.Mode == ""
+	return !said && f.Window == 0 && f.Output == 0 && f.Efforts == nil && f.Endpoints == nil && f.Mode == "" && f.prices() == nil
 }
 
 // count is a number of tokens, in whatever way it is written. What is none is 0.
@@ -171,6 +205,11 @@ func (i *info) add(f infoFields) {
 		i.plain = i.plain || !yes
 	}
 	i.other = i.other || otherMode(f.Mode)
+	if p := f.prices(); p != nil {
+		// Nobody knows which deployment answers.
+		i.unlike = i.unlike || i.prices != nil && !reflect.DeepEqual(i.prices, p)
+		i.prices = p
+	}
 	i.efforts, i.paths = shared(i.efforts, f.Efforts), shared(i.paths, f.Endpoints)
 }
 
@@ -207,6 +246,9 @@ func (i *info) fill(m *Model) {
 	}
 	if m.Efforts == nil {
 		m.Efforts = i.efforts
+	}
+	if m.Prices == nil && !i.unlike {
+		m.Prices = i.prices
 	}
 	if m.APIs == nil {
 		var other bool

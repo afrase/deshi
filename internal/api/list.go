@@ -99,7 +99,7 @@ func known(models []Model) []connect.Model {
 		if !m.Other {
 			all = append(all, connect.Model{
 				ID: m.ID, Name: m.Name, Limits: connect.Limits{Window: m.Window, Output: m.Output},
-				APIs: m.APIs, Adaptive: m.Adaptive, Efforts: m.Efforts,
+				APIs: m.APIs, Adaptive: m.Adaptive, Efforts: m.Efforts, Prices: m.Prices,
 			})
 		}
 	}

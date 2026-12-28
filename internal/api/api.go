@@ -77,5 +77,6 @@ type Model struct {
 	Adaptive       *bool    // it takes adaptive thinking; nil: not said
 	Efforts        []string // nil: not said; empty: it takes none
 	APIs           []connect.API
-	Other          bool // the server says that it isn't for a chat
+	Prices         *connect.Prices // nil: not said
+	Other          bool            // the server says that it isn't for a chat
 }
