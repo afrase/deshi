@@ -169,7 +169,7 @@ func argumentsOf(received json.RawMessage) (arguments json.RawMessage, given boo
 func (s *Session) asked(call log.Call, e *errand, cancel context.CancelCauseFunc) bool {
 	t := s.turn
 	t.asks = e.tool.Asks
-	if t.asks && t.end == nil && len(t.steers) > 0 {
+	if t.asks && t.end == nil && slices.ContainsFunc(t.steers, func(m *steer) bool { return m.user }) {
 		s.ran(nil, log.Result{Call: call.Call, How: log.HowNotRun, Text: "[not run: the user has sent a message]"})
 		return false
 	}

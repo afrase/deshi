@@ -221,3 +221,56 @@ func TestACrashBehindAQuestion(t *testing.T) {
 		})
 	}
 }
+
+// A message that isn't the user's answers no question of theirs: one that is
+// there before the question, and one that comes while it is open, wait until
+// they have answered.
+func TestAnotherMessageLeavesTheQuestion(t *testing.T) {
+	hold := make(chan struct{})
+	b := newBakery(
+		t, nil,
+		fake.Reply{fake.Text("Hm."), fake.Silence(hold), uses(`{"server":"shop","tool":"ask","arguments":{}}`)},
+		fake.Reply{fake.Text("Fine.")},
+	)
+	b.time.stop()
+	c := b.create()
+	open, reply := make(chan struct{}, 1), make(chan struct{})
+	server := newOven(func(ctx context.Context, _ string) (ToolResult, error) {
+		open <- struct{}{}
+		select {
+		case <-reply:
+			return ToolResult{Text: "The user answered: no"}, nil
+		case <-ctx.Done():
+			return ToolResult{}, ctx.Err()
+		}
+	})
+	server.name, server.tools = "shop", []Tool{{Name: "ask", Asks: true}}
+	c.Serve(server)
+	c.say("Tidy up")
+	c.wait("text", func(events []Event) bool { return count[Text](events, nil) > 0 })
+	answers := make(chan bool, 2)
+	steer := func(text string, waiting int) {
+		go func() {
+			taken, err := c.Steer(t.Context(), Prompt{Text: text, Cause: "chat"})
+			answers <- taken && err == nil
+		}()
+		for waits := 0; waits < waiting; {
+			c.do(func() { waits = len(c.turn.steers) })
+		}
+	}
+	steer("The beds are dug.", 1)
+	close(hold)
+	<-open
+	steer("The seeds are in.", 2)
+	close(reply)
+	for range 2 {
+		if !<-answers {
+			t.Error("a message was not taken")
+		}
+	}
+	c.ends(1)
+	want := "command\nresult c1 ended The user answered: no\n[done in T s]\ninput The beds are dug.\ninput The seeds are in.\nrequest\nreply end Fine.\nend done"
+	if got := told(c.closeAndCompare()); !strings.HasSuffix(got, want) {
+		t.Errorf("got\n%s", got)
+	}
+}
