@@ -11,16 +11,22 @@ type Section struct {
 	Record int64  `json:"record"`
 	Kind   string `json:"kind"`
 	Source string `json:"source,omitempty"`
+	// Title names it for a reader: the start of a message, the command that ran, or
+	// the server and its tool. "" if Kind and Source say all there is.
+	Title  string `json:"title,omitempty"`
 	Tokens int64  `json:"tokens"`
 	Text   string `json:"text,omitempty"`
 }
 
-type sections []Section
+type sections struct {
+	parts []Section
+	calls map[string]string // the title of each call, for its result
+}
 
 // Inspect follows the same path, omissions and replacement text as Build.
 // It also works after an answer and while waiting for a tool result.
 func Inspect(records []log.Record) (int64, []Section, error) {
-	var parts sections
+	parts := sections{calls: map[string]string{}}
 	if s, ok := sessionOf(records); ok {
 		parts.text(1, "system", "", s.System)
 		for _, tool := range s.Offered() {
@@ -35,12 +41,14 @@ func Inspect(records []log.Record) (int64, []Section, error) {
 	}
 	total := b.tokens(records)
 	parts.scale(total)
-	return total, parts, nil
+	return total, parts.parts, nil
 }
 
-func (s *sections) text(n int64, kind, source, text string) {
+func (s *sections) text(n int64, kind, source, text string) { s.titled(n, kind, source, "", text) }
+
+func (s *sections) titled(n int64, kind, source, title, text string) {
 	if text != "" {
-		*s = append(*s, Section{Record: n, Kind: kind, Source: source, Text: text, Tokens: int64(len(text))})
+		s.parts = append(s.parts, Section{Record: n, Kind: kind, Source: source, Title: title, Text: text, Tokens: int64(len(text))})
 	}
 }
 
@@ -55,20 +63,25 @@ func (s *sections) visit(b *builder, r log.Record) {
 		if leftOut(v) {
 			return
 		}
-		s.text(n, "assistant", "", v.Text)
+		s.titled(n, "assistant", "", log.Title(v.Text), v.Text)
 		for _, c := range v.Calls {
-			text := c.Command
+			text, title := c.Command, log.Title(c.Command)
 			if len(c.Input) > 0 {
-				text = string(c.Input)
+				text, title = string(c.Input), c.Tool
 			}
-			s.text(n, "calls", c.Call, text)
+			s.calls[c.Call] = title
+			s.titled(n, "calls", c.Call, title, text)
+		}
+	case log.Command:
+		if v.Server != "" { // the call has only the name of the tool that reaches it
+			s.calls[v.Call] = v.Server + " " + v.Tool
 		}
 	case log.Result:
 		if b.skipped[v.Call] {
 			return
 		}
 		m := b.messages[len(b.messages)-1]
-		s.text(n, "results", v.Call, m.Results[len(m.Results)-1].Text)
+		s.titled(n, "results", v.Call, s.calls[v.Call], m.Results[len(m.Results)-1].Text)
 		s.images(n, b.pictures(n, v.Images))
 	default:
 	}
@@ -95,14 +108,14 @@ func (s *sections) input(b *builder, n int64, in log.Input, kind string) {
 	parts = parts[len(in.Files):]
 	s.images(n, parts[:len(in.Images)])
 	if !blank(in.Text) {
-		s.text(n, kind, "", in.Text)
+		s.titled(n, kind, "", log.Title(in.Text), in.Text)
 	}
 }
 
 func (s *sections) images(n int64, parts []Part) {
 	for _, p := range parts {
 		if p.Image != nil {
-			*s = append(*s, Section{Record: n, Kind: "images", Source: p.Image.File, Tokens: ImageTokens * tokenBytes})
+			s.parts = append(s.parts, Section{Record: n, Kind: "images", Source: p.Image.File, Tokens: ImageTokens * tokenBytes})
 		} else {
 			s.text(n, "notes", "", p.Text)
 		}
@@ -112,7 +125,7 @@ func (s *sections) images(n int64, parts []Part) {
 // Scale byte weights to the same total the compactor uses, which may
 // include a server count. Round cumulative weights so entries sum exactly.
 func (s *sections) scale(tokens int64) {
-	parts := *s
+	parts := s.parts
 	var weight int64
 	for _, p := range parts {
 		weight += p.Tokens

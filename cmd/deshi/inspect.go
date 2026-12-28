@@ -45,7 +45,7 @@ func inspect(ctx context.Context, args []string, std streams) error {
 		}
 		if !text {
 			for i := range c.Sections {
-				c.Sections[i].Text = ""
+				c.Sections[i].Text, c.Sections[i].Title = "", ""
 			}
 		}
 		return enc.Encode(c)
@@ -60,6 +60,9 @@ func inspect(ctx context.Context, args []string, std streams) error {
 	a, err := h.Accounting(ctx, id)
 	if err != nil {
 		return err
+	}
+	for i := range a.Turns {
+		a.Turns[i].Title = "" // private text, which only context --text prints
 	}
 	return enc.Encode(a)
 }

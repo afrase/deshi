@@ -50,7 +50,7 @@ func TestAccountingKeepsRewoundSpendOnlyInParent(t *testing.T) {
 	for _, chat := range []*chat{c, f} {
 		_, a, err := chat.Snapshot(t.Context())
 		b.must(err)
-		if a.Total.Requests != 1 || len(a.Turns) != 1 || a.Turns[0].Rewound != (chat == c) || a.Turns[0].Attempts[0].Rewound != (chat == c) {
+		if a.Total.Requests != 1 || len(a.Turns) != 1 || a.Turns[0].Title != map[bool]string{true: "bake", false: "cool"}[chat == c] || a.Turns[0].Rewound != (chat == c) || a.Turns[0].Attempts[0].Rewound != (chat == c) {
 			t.Fatalf("account: %+v", a)
 		}
 	}
