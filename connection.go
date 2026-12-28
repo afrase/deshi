@@ -31,6 +31,8 @@ type (
 	Limits = connect.Limits
 	// Said is what the user says of a model. It comes before all that a server says.
 	Said = connect.Said
+	// Prices are USD per million tokens for estimates when the server gives no cost.
+	Prices = connect.Prices
 	// Source is who said something of a model.
 	Source = connect.Source
 )

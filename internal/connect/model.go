@@ -29,6 +29,7 @@ func SortEfforts(levels []string) {
 // Public is what a public list says of a model. It is believed where the user and
 // the server say nothing.
 type Public struct {
+	Prices  *Prices
 	API     API // over which it is served by the one who has it; "": not said
 	Efforts []string
 	Limits  Limits

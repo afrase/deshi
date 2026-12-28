@@ -38,6 +38,15 @@ of the MCP servers that you give it.
       asking a server: the API it is asked over, the efforts it takes and its
       window, and who said so.
 
+  deshi usage [ID]
+      Print JSON totals by folder and provider, or every turn and request
+      of one chat.
+
+  deshi capabilities ID
+  deshi context ID [--at RECORD] [--text]
+      Print the retained context and estimated token counts as JSON.
+      Include private message and tool text only with --text.
+
   deshi prompt
       Prints the text that a new chat begins with, to change it for --prompt.
 
@@ -59,8 +68,8 @@ of the MCP servers that you give it.
 
   deshi skills
       Prints the skills for the current folder: those of the project, in
-      .agents/skills and .claude/skills from here up to the top of the
-      repository, and yours in the same two in your home folder.
+      .agents/skills from here up to the top of the repository, and
+      yours in ~/.agents/skills.
 
   deshi skills off NAME
   deshi skills on NAME
@@ -135,6 +144,8 @@ func command(ctx context.Context, args []string, std streams) error {
 		return prompt(ctx, args, std)
 	}
 	switch {
+	case args[0] == "usage" || args[0] == "context" || args[0] == "capabilities":
+		return inspect(ctx, args, std)
 	case args[0] == "models":
 		return printModels(args[1:], std)
 	case args[0] == "mcp":

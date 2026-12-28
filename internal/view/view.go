@@ -116,6 +116,14 @@ func messages(records []log.Record) ([]Message, error) {
 // build goes through what the model is sent. Beside an error the builder has
 // all up to there.
 func build(records []log.Record) (*builder, error) {
+	b, err := buildWith(records, nil)
+	if err == nil {
+		err = b.answered()
+	}
+	return b, err
+}
+
+func buildWith(records []log.Record, visit func(*builder, log.Record)) (*builder, error) {
 	path := sent(records)
 	b := &builder{by: pickedBy(records), open: map[string]string{}, skipped: map[string]bool{}}
 	b.dropped, b.shrunk, b.forgot = drops(path)
@@ -123,9 +131,11 @@ func build(records []log.Record) (*builder, error) {
 		if err := b.add(r); err != nil {
 			return b, fmt.Errorf("record %d: %w", r.N, err)
 		}
+		if visit != nil {
+			visit(b, r)
+		}
 	}
-	err := b.answered()
-	return b, err
+	return b, nil
 }
 
 // sent gives the part of the path that the model is sent: from the last

@@ -11,28 +11,26 @@ import (
 func TestList(t *testing.T) {
 	top := tree(t, map[string]string{
 		"shop/.git/":                              "",
-		"shop/oven/.claude/skills/heat/SKILL.md":  "",
+		"shop/oven/.agents/skills/heat/SKILL.md":  "",
 		"shop/.agents/skills/proof/SKILL.md":      "",
 		"shop/.agents/skills/b/SKILL.md":          "---\nname: apron\n---\n",
 		"shop/.agents/skills/group/deep/SKILL.md": "", "shop/.agents/skills/single.md": "x", "shop/.agents/skills/.hidden/SKILL.md": "",
 		"shop/.agents/skills/empty/":         "",
 		"shop/.claude/skills/proof/SKILL.md": "",
 		"home/.agents/skills/proof/SKILL.md": "", "home/.agents/skills/glaze/SKILL.md": "---\nname: glaze",
-		"home/.claude/skills/glaze/SKILL.md": "", "home/.claude/skills/heat/SKILL.md": "",
+		"home/.claude/skills/glaze/SKILL.md": "", "home/.agents/skills/heat/SKILL.md": "",
 	})
 	s := newStore(t, top)
 	want(t, "all", told(top, list(t, s, top+"/shop/oven")),
-		"heat: shop/oven/.claude/skills/heat",
+		"heat: shop/oven/.agents/skills/heat",
 		"apron: shop/.agents/skills/b",
 		"proof: shop/.agents/skills/proof",
-		"proof: shop/.claude/skills/proof, hidden by shop/.agents/skills/proof",
 		"glaze: home/.agents/skills/glaze, its front matter has no closing ---",
+		"heat: home/.agents/skills/heat, hidden by shop/oven/.agents/skills/heat",
 		"proof: home/.agents/skills/proof, hidden by shop/.agents/skills/proof",
-		"glaze: home/.claude/skills/glaze", // the other one can't be used, so it hides none
-		"heat: home/.claude/skills/heat, hidden by shop/oven/.claude/skills/heat",
 	)
 	all, places, err := s.List(top + "/gone")
-	if err == nil || len(all) != 4 || len(places) != 2 {
+	if err == nil || len(all) != 3 || len(places) != 1 {
 		t.Errorf("a folder that is gone gave %d skills in %d places, %v", len(all), len(places), err)
 	}
 }
@@ -48,7 +46,7 @@ func TestLinks(t *testing.T) {
 		"shop/.agents/skills/round":          "-> round",
 		"shop/.agents/skills/text":           "-> TOP/else/notes.txt",
 		"shop/.claude/skills":                "-> ../.agents/skills",
-		"home/.claude/skills/sift":           "-> TOP/else/sift",
+		"home/.agents/skills/sift":           "-> TOP/else/sift",
 	})
 	want(t, "links", told(top, list(t, newStore(t, top), top+"/shop")),
 		"gone: shop/.agents/skills/gone, it can't be read: it is a link to nothing, away",
@@ -57,10 +55,6 @@ func TestLinks(t *testing.T) {
 		"round: shop/.agents/skills/round, it can't be read: too many levels of symbolic links, away",
 		"sift: shop/.agents/skills/sift",
 		"spy: shop/.agents/skills/spy, its SKILL.md is a link to a file with another name",
-		// Nobody knows that these are the same.
-		"gone: shop/.claude/skills/gone, it can't be read: it is a link to nothing, away",
-		"lost: shop/.claude/skills/lost, it can't be read: it is a link to nothing, away",
-		"round: shop/.claude/skills/round, it can't be read: too many levels of symbolic links, away",
 	)
 }
 

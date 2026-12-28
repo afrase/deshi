@@ -37,11 +37,9 @@ type place struct {
 	names []string // of all that is in it
 }
 
-// kinds are the folders that count in each folder, those that win first.
-var kinds = [...]struct {
-	path   string
-	shared bool
-}{{filepath.Join(".agents", "skills"), true}, {filepath.Join(".claude", "skills"), false}}
+func location(dir string, project bool) Place {
+	return Place{Folder: filepath.Join(dir, ".agents", "skills"), Project: project, Shared: true}
+}
 
 // Store finds skills, and keeps which of them the user has turned off.
 type Store struct {
@@ -74,9 +72,7 @@ func (s *Store) look(folder string) (all []place, err error) {
 		all, err = projectPlaces(folder, s.user)
 	}
 	if s.user != "" {
-		for _, k := range kinds {
-			all = append(all, read(Place{Folder: filepath.Join(s.user, k.path), Shared: k.shared}))
-		}
+		all = append(all, read(location(s.user, false)))
 	}
 	return all, err
 }
@@ -85,9 +81,7 @@ func (s *Store) look(folder string) (all []place, err error) {
 // only folder itself counts, since anybody can write to some of the folders above.
 // The home folder and those above it are no project.
 //
-// What git doesn't keep is missing in a new worktree. So for each kind that the top
-// of one lacks, that of the main one stands in. If nobody can reach that one now, the
-// place says so.
+// Use the main checkout when a worktree lacks its shared skills folder.
 func projectPlaces(folder, home string) ([]place, error) {
 	if !filepath.IsAbs(folder) {
 		return nil, fmt.Errorf("the folder %q is not an absolute path", folder)
@@ -101,18 +95,16 @@ func projectPlaces(folder, home string) ([]place, error) {
 	standsIn := main != top && !project.Holds(main, home)
 	var all []place
 	for dir := folder; !project.Holds(dir, home); dir = filepath.Dir(dir) {
-		for _, k := range kinds {
-			p := read(Place{Folder: filepath.Join(dir, k.path), Project: true, Shared: k.shared})
-			if dir == top && !p.there {
-				p.Err = away
-				if standsIn {
-					if other := read(Place{Folder: filepath.Join(main, k.path), Project: true, Shared: k.shared}); other.there {
-						p = other
-					}
+		p := read(location(dir, true))
+		if dir == top && !p.there {
+			p.Err = away
+			if standsIn {
+				if other := read(location(main, true)); other.there {
+					p = other
 				}
 			}
-			all = append(all, p)
 		}
+		all = append(all, p)
 		if dir == top || dir == filepath.Dir(dir) {
 			break
 		}

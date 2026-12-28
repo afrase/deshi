@@ -53,15 +53,20 @@ func (s *Session) consult(call log.Call) {
 	t.busy, t.command, t.cancel, t.handOver = true, nil, func() { cancel(nil) }, func() {}
 	s.work(func() {
 		defer cancel(nil)
-		e, found := s.lookUp(ctx, call.Input)
+		obs := new(connectionTime)
+		measured := context.WithValue(ctx, connectionKey{}, obs)
+		beganLookup := time.Now()
+		e, found := s.lookUp(measured, call.Input)
+		ms := time.Since(beganLookup).Milliseconds()
 		if ctx.Err() != nil {
 			s.report(t, s.calledOff)
 			return
 		}
 		if e == nil {
 			r := log.Result{Call: call.Call, How: found.how, Bytes: int64(len(found.text))}
-			r.Text, r.Out = s.keepText(call.Call, found.text, "", found.last, share(t.options.Window))
+			r.Text, r.Out, r.Clipped = s.keepText(call.Call, found.text, "", found.last, share(t.options.Window))
 			s.report(t, func() {
+				obs.record(&r, ms)
 				t.asks = found.asks
 				s.ran(nil, r)
 			})
@@ -72,7 +77,8 @@ func (s *Session) consult(call log.Call) {
 		if !began {
 			return
 		}
-		r := s.carryOut(ctx, t, call.Call, e)
+		r := s.carryOut(measured, t, call.Call, e)
+		obs.record(&r, ms)
 		s.report(t, func() { s.ran(nil, r) })
 	}, func(err error) {
 		if s.turn == t {
@@ -242,7 +248,7 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 		r.How = log.HowStopped
 		s.report(t, func() { last = stoppedCall(took, t.end) })
 	}
-	r.Text, _ = s.keepText(call, came.Text, s.develop(came.shots, &r), last, share(t.options.Window))
+	r.Text, _, r.Clipped = s.keepText(call, came.Text, s.develop(came.shots, &r), last, share(t.options.Window))
 	return r
 }
 
@@ -272,7 +278,7 @@ func outputFile(call string) string { return filepath.Join("out", call+".txt") }
 // call's output file. It gives what the model gets: at most so many bytes, with
 // the line that says how it went as the last one. If there is nothing to write
 // there is no file.
-func (s *Session) keepText(call, text, pictures, last string, limit int) (shown, file string) {
+func (s *Session) keepText(call, text, pictures, last string, limit int) (shown, file string, clipped bool) {
 	whole := text
 	switch {
 	case strings.TrimSpace(text) == "":
@@ -281,7 +287,7 @@ func (s *Session) keepText(call, text, pictures, last string, limit int) (shown,
 		whole = above(text, pictures)
 	}
 	if whole == "" {
-		return last, ""
+		return last, "", false
 	}
 	file = outputFile(call)
 	if err := writeNew(filepath.Join(s.dir, file), whole); err != nil {
@@ -290,12 +296,16 @@ func (s *Session) keepText(call, text, pictures, last string, limit int) (shown,
 	}
 	// The lines on the pictures stay beside a long text.
 	if pictures != "" {
-		last = above(shell.Cut(pictures, view.Shown(file), limit/2), last)
+		part := shell.Cut(pictures, view.Shown(file), limit/2)
+		clipped = part != pictures
+		last = above(part, last)
 	}
 	if text != "" {
-		last = above(shell.Cut(text, view.Shown(file), limit-len(last)-1), last) // and a newline
+		part := shell.Cut(text, view.Shown(file), limit-len(last)-1)
+		clipped = clipped || part != text
+		last = above(part, last) // and a newline
 	}
-	return last, file
+	return last, file, clipped
 }
 
 func above(text, below string) string { return strings.TrimSuffix(text, "\n") + "\n" + below }

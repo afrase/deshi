@@ -92,6 +92,8 @@ func (s *Session) anew(how, text string) log.Compact {
 	c.More = more // the file has them then, as the text says
 	if len(more) > 0 {
 		news.told.Servers = nil // theirs is among those, so it is told again
+	} else if c.Told != nil && len(c.Told.Servers) > 0 {
+		c.CatalogBytes = len(news.notes[0])
 	}
 	left := min(third, maxSummary) - len(state) - len(whereText) - len(view.Note("summary", nil, ""))
 	if how == log.CompactPlain {

@@ -254,3 +254,62 @@ Use the [`fake` package](../fake) for a scripted model server. Call
 `fake.KeysInMemory(m)` in `TestMain` to keep tests away from the system
 key store. Use `fake.LockKeys(t)` to simulate a key store that refuses
 access until the test ends.
+
+## Accounting and context
+
+For a live meter, use `session.AccountingAt(ctx, last)` with the highest
+record number from `History`, then count new events starting at `last+1`.
+This preserves spending on rewound requests even as a new reply arrives.
+
+`session.Snapshot(ctx)` reads context and accounting together at one record.
+`session.Accounting(ctx)` groups requests by turn and connection. It counts
+each attempt including failed retries, background turns and summaries.
+Rewinding keeps expenditure. Forking starts a new account after the copied
+prefix. `Ask` returns its own usage outside the chat. `h.Spending(ctx)` groups
+all saved chats by folder and connection. Deleted logs no longer contribute.
+
+Both reports count explicit `/name` loads and the tokens in their skill
+notes. Reading a file with Bash counts only as Bash activity.
+Catalogue and result tokens estimate text and images when first supplied,
+without charging for them again on each turn.
+
+Tools are grouped by server, name and operation. Lookups and rejected
+attempts are separate from execution. Failures include nonzero exits and
+stops. Repeats compare identical commands or compact JSON arguments within
+each chat. Wait includes discovery and startup, excluding background time.
+Older logs lack clipping and startup observations. The report omits
+commands, argument values and results.
+
+`session.Capabilities(ctx, at)` compares the current skill and server
+inventory with the catalogue retained at that record. Zero means now.
+The report includes built-in tool names, skill precedence, availability,
+description detail, saved sign-in state and known tool schemas. Omitted
+means a description is absent and would not fit now. Older notes may only
+say listed. An absent entry may have been removed since that record.
+
+This reads local files, saved sign-in status and the host's tool definitions.
+It never starts or probes an MCP server. Cached lists can be stale.
+`h.Capabilities(ctx, id)` works without a live chat and cannot see live
+connections or host definitions. Treat paths and server-supplied content
+as private. The report omits connection settings and full skill instructions.
+A skill without a description uses its first line as usual.
+
+Input, cache reads, cache writes and output are disjoint. Thinking, when
+reported, is part of output. Divide cache reads by all three input counts
+combined for the cache hit rate. `missing` counts attempts without usage.
+`unpriced` includes those and attempts with no reported or estimated cost.
+See [token prices](connections.md#token-prices). Model durations span
+request to outcome. Shell and MCP durations count the foreground wait,
+excluding later background work. Times need not sum to elapsed time.
+
+`session.Inspect(ctx, at)` shows retained context at a record, or now for
+zero. `h.Inspect(ctx, id, at)` and `h.Accounting(ctx, id)` also work on
+closed chats. Compare a compaction at record N with N−1 to see the change.
+This follows the request builder, including shortened results and rewinds.
+It shows the text and source of each part, omitting raw provider payloads
+and image bytes. Treat this text as private. It can contain credentials.
+
+The total follows the compactor's estimate, using the last applicable
+server count plus subsequent text and images. Categories divide that
+total by text bytes, weighting each image like 3,000 tokens. They are
+estimates. A zero window means there is no known automatic threshold.

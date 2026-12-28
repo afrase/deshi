@@ -28,6 +28,9 @@ func changedSkills(lines string) string {
 func inPlace(place, lines string) string { return skillHeading(place) + "\n" + lines }
 
 func TestSkillsNote(t *testing.T) {
+	if strings.Contains(skillsText, "must") || !strings.Contains(skillsText, "when useful") {
+		t.Fatal("automatic skills should be optional")
+	}
 	const near, far = "/bakery/.agents/skills", "/ida/.agents/skills"
 	skill := func(place, name, about string) skills.Found {
 		return skills.Found{
@@ -203,10 +206,10 @@ func TestTheMarksInTheListOfSkills(t *testing.T) {
 	c.asks("Two")
 	notes := c.skillNotes()
 	const folder, command, arguments = "${CLAUDE_SKILL_DIR} in a skill stands", "A command written as !`...` has not been run.", "$ARGUMENTS in a skill stands"
-	if !strings.Contains(notes[0], "what has changed. "+folder) || !strings.Contains(notes[0], arguments) || strings.Contains(notes[0], command) {
+	if !strings.Contains(notes[0], skillsText+" "+folder) || !strings.Contains(notes[0], arguments) || strings.Contains(notes[0], command) {
 		t.Errorf("the first is %s", notes[0])
 	}
-	if !strings.Contains(notes[1], "read it before. "+command) || strings.Contains(notes[1], arguments) || strings.Contains(notes[1], folder) {
+	if !strings.Contains(notes[1], newSkillsText+" "+command) || strings.Contains(notes[1], arguments) || strings.Contains(notes[1], folder) {
 		t.Errorf("the second is %s", notes[1])
 	}
 }

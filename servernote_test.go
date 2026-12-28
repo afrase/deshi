@@ -90,6 +90,16 @@ func big(name string, size int) offer {
 
 // The note stays within its size: a server that is too big has only names, and
 // if all together are, the biggest go first.
+func TestServerDisclosure(t *testing.T) {
+	o := big("oven", 700)
+	for limit, want := range map[int]string{maxNote: "signatures", 500: "names", 110: "partial"} {
+		_, told := serversNote(nil, []offer{o}, limit)
+		if got := told[o.name].Display; got != want {
+			t.Errorf("at %d got %s, want %s", limit, got, want)
+		}
+	}
+}
+
 func TestTheSizeOfTheServersNote(t *testing.T) {
 	long := offer{name: "long", listed: true}
 	for i := range 900 {

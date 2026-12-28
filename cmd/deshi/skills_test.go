@@ -59,8 +59,6 @@ func TestSkillsOnTheCommandLine(t *testing.T) {
          ~/.agents/skills/tidy
 /zest    (only by its name, the model isn't told of it)
          ~/.agents/skills/zest
-
-~/bakery/.claude/skills can't be read: it is a link to nothing
 `
 	if out, errs, code := s.run("skills"); out != list || errs != "" || code != 0 {
 		t.Errorf("the list is\n%s%s, exit %d", out, errs, code)

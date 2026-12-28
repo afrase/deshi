@@ -35,7 +35,9 @@ func TestSkills(t *testing.T) {
 	b := newBakery(t, nil)
 	folder, err := filepath.EvalSymlinks(b.folder)
 	b.must(err)
-	theirs := filepath.Join(folder, ".claude", "skills")
+	theirs := filepath.Join(folder, ".agents", "skills")
+	writeSkill(t, filepath.Join(folder, ".claude", "skills"), "other", "Hidden.")
+	writeSkill(t, filepath.Join(filepath.Dir(filepath.Dir(own)), ".codex", "skills"), "own-other", "Hidden.")
 	tidy := writeSkill(t, own, "tidy", "---\ndescription: Tidies up.\nargument-hint: [shelf]\n---\n")
 	hidden := writeSkill(t, own, "proof", "Checks a page.")
 	proof := writeSkill(t, theirs, "proof", "---\ndescription: Checks a recipe.\ndisable-model-invocation: true\n---\n")
@@ -48,8 +50,7 @@ func TestSkills(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s project=%v shared=%v %v", p.Folder, p.Project, p.Shared, p.Err))
 	}
 	want := []string{
-		filepath.Join(folder, ".agents", "skills") + " project=true shared=true <nil>", theirs + " project=true shared=false <nil>",
-		own + " project=false shared=true <nil>", filepath.Join(filepath.Dir(filepath.Dir(own)), ".claude", "skills") + " project=false shared=false <nil>",
+		theirs + " project=true shared=true <nil>", own + " project=false shared=true <nil>",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the places are\n%s", strings.Join(got, "\n"))
@@ -58,7 +59,10 @@ func TestSkills(t *testing.T) {
 	b.must(b.TurnSkill("tidy", false))
 	all, err := b.Skills(b.folder)
 	b.must(err)
-	ours, users := places[1], places[2]
+	if len(all) != 4 {
+		t.Fatal("expected only shared skills")
+	}
+	ours, users := places[0], places[1]
 	for i, want := range []Skill{
 		{Name: "glaze", File: glaze, Place: ours},
 		{Name: "proof", Description: "Checks a recipe.", File: proof, Place: ours, OnlyUser: true},
