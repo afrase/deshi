@@ -97,6 +97,14 @@ func (h *Harness) client(c Connection) (*http.Client, error) {
 	}
 }
 
+// secrets gives what may not be in an error of a connection, beside its key.
+func (h *Harness) secrets(c Connection) func() []string {
+	if c.Account != AccountChatGPT {
+		return nil
+	}
+	return func() []string { return h.plans.Secrets(c.Name) }
+}
+
 // checkAccount says what is wrong with a change of a connection as far as it is about
 // an account. A key and an account never take each other's place unnoticed.
 func (h *Harness) checkAccount(c Connection) error {

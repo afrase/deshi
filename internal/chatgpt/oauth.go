@@ -92,12 +92,12 @@ func (s *Service) ask(req *http.Request, into any, secrets ...string) error {
 		if wrong, ok := errors.AsType[*url.Error](err); ok {
 			err = wrong.Err // its own words have the whole address
 		}
-		return fmt.Errorf("%s can't be reached: %w", req.URL.Host, err)
+		return fmt.Errorf("%s can't be reached: %w", req.URL.Host, cleanError(err, secrets...))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return fmt.Errorf("the connection to %s broke off: %w", req.URL.Host, err)
+		return fmt.Errorf("the connection to %s broke off: %w", req.URL.Host, cleanError(err, secrets...))
 	}
 	if resp.StatusCode != http.StatusOK {
 		code, words := saidIn(body)

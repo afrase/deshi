@@ -198,7 +198,7 @@ func (h *Harness) reach(ctx context.Context, c Connection, over API, session str
 	}
 	conn := api.Connection{
 		URL: c.Address(), Root: api.Roots(c.Address())[0], RootKnown: l.Root != nil, Key: key, KeyForm: l.Key,
-		Session: session, Headers: c.Headers, Env: env, Extra: c.Extra[over], Reasoning: c.Reasoning, Silence: c.Silence, HTTP: web,
+		Session: session, Headers: c.Headers, Env: env, Extra: c.Extra[over], Reasoning: c.Reasoning, Silence: c.Silence, HTTP: web, Secrets: h.secrets(c),
 		Learned: func(form connect.KeyForm, root string) {
 			if err := h.connections.Reached(c, form, root); err != nil {
 				h.config.Log.Warn("how a server is reached could not be kept", "connection", c.Name, "error", err)

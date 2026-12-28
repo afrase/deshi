@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -71,6 +72,15 @@ func (s *Service) account(connection string) *account {
 		s.accounts[connection] = a
 	}
 	return a
+}
+
+// Secrets are the tokens that a server may have seen from a connection lately. None may
+// be in what is said of its answers.
+func (s *Service) Secrets(connection string) []string {
+	a := s.account(connection)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.shown)
 }
 
 // Status says who is signed in, without a question to anybody. Only OpenAI knows
@@ -191,6 +201,15 @@ func (s *Service) Forget(ctx context.Context, connection string) error {
 		return err
 	}
 	return s.change(func(b *book) { delete(b.Accounts, connection) })
+}
+
+// cleanError gives an error as it is, unless a secret is in its words. Go's own never
+// have one, but the program may bring a client of its own.
+func cleanError(err error, secrets ...string) error {
+	if words := err.Error(); clean(words, secrets...) != words {
+		return errors.New(clean(words, secrets...))
+	}
+	return err
 }
 
 // clean takes secrets out of a text that came from outside.

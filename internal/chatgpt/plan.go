@@ -144,9 +144,11 @@ func refused(resp *http.Response, token string) (*http.Response, error) {
 	_ = json.Unmarshal(body, &said) // what doesn't fit is not said
 	_ = json.Unmarshal(body, &early)
 	if k, ok := known[said.Error.Code]; ok {
-		return nil, &api.Error{
-			Kind: k.kind, Status: resp.StatusCode, Code: said.Error.Code, Param: line(said.Error.Param),
-			Message: cmp.Or(k.words, line(said.Error.Message)), RequestID: line(resp.Header.Get("X-Request-ID")),
+		after, never := api.Again(resp.Header)
+		return nil, &api.Error{ // cleaned again, as an escape in the JSON can hide a token
+			Kind: k.kind, Status: resp.StatusCode, Code: said.Error.Code, Param: line(clean(said.Error.Param, token)),
+			Message: cmp.Or(k.words, line(clean(said.Error.Message, token))), RequestID: line(clean(resp.Header.Get("X-Request-ID"), token)),
+			RetryAfter: after, NoRetry: never,
 		}
 	}
 	if len(early.Detail) == 0 || string(early.Detail) == "null" {

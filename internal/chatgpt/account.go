@@ -21,6 +21,8 @@ const (
 	renewLimit = 90 * time.Second
 	// margin is how long before its end a token is renewed.
 	margin = time.Minute
+	// remembered is how many access tokens a request may still be out with.
+	remembered = 4
 )
 
 // account is the sign-in of one connection. All its chats share it.
@@ -30,8 +32,9 @@ type account struct {
 	turn    chan struct{} // holds a word while a request renews the token
 
 	mu     sync.Mutex
-	grant  grant // as far as this program knows
-	unkept bool  // the key store could not take it, so it is known until this program ends
+	grant  grant    // as far as this program knows
+	unkept bool     // the key store could not take it, so it is known until this program ends
+	shown  []string // the last access tokens, the newest at the end
 }
 
 // grant is what the key store has of an account, as JSON.
@@ -69,6 +72,10 @@ func (a *account) take(g grant, unkept bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.grant, a.unkept = g, unkept
+	if g.Access != "" && !slices.Contains(a.shown, g.Access) {
+		a.shown = append(a.shown, g.Access)
+		a.shown = a.shown[max(0, len(a.shown)-remembered):]
+	}
 }
 
 func (a *account) isUnkept() bool {

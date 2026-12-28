@@ -89,7 +89,13 @@ func (b *bakery) status() ChatGPTStatus {
 // again is another program with the same folder and key store.
 func (b *bakery) again() *bakery {
 	b.t.Helper()
-	h, err := newHarness(b.config, b.memory.Store())
+	return b.another(b.config)
+}
+
+// another is a program with the same key store.
+func (b *bakery) another(c Config) *bakery {
+	b.t.Helper()
+	h, err := newHarness(c, b.memory.Store())
 	b.must(err)
 	h.clock = b.time.clock()
 	b.t.Cleanup(func() { b.must(h.Close(context.Background())) })
