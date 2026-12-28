@@ -84,6 +84,7 @@ type Model struct {
 	// longer among them.
 	Efforts     []string
 	EffortsFrom Source
+	Prices      *Prices // that the server lists; nil: it doesn't
 }
 
 // Source is who said something of a model.

@@ -38,6 +38,7 @@ type TurnSpend struct {
 	Connection string         `json:"connection"`
 	Model      string         `json:"model"`
 	Cause      string         `json:"cause,omitempty"`
+	Title      string         `json:"title,omitempty"` // the start of its first message
 	Started    time.Time      `json:"started"`
 	ElapsedMS  int64          `json:"elapsed_ms"`
 	How        string         `json:"how"`
@@ -161,6 +162,10 @@ type receipts struct {
 
 func (l *receipts) take(t *TurnSpend, r log.Record, retained bool) {
 	switch b := r.Body.(type) {
+	case log.Input:
+		if t.Title == "" && !b.Steered { // what is said meanwhile didn't begin it
+			t.Title = log.Title(b.Text)
+		}
 	case log.Request:
 		n := len(t.Attempts)
 		retry := n > 0 && t.Attempts[n-1].Status == "void"

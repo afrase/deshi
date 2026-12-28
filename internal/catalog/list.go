@@ -118,12 +118,10 @@ func usual(providers map[string]savedProvider) []string {
 // the id, or the list itself says who it is. Nothing is made out from a mere
 // likeness of names.
 func (l *List) At(address string) func(id string) connect.Public {
-	here := l.serving(address)
+	here := l.Here(address)
 	return func(id string) connect.Public {
-		for _, group := range here {
-			if e, ok := same(group, id); ok {
-				return e.public()
-			}
+		if p, ok := here(id); ok {
+			return p
 		}
 		maker, model := split(id)
 		if e, ok := l.of(maker, model); ok {
@@ -139,6 +137,19 @@ func (l *List) At(address string) func(id string) connect.Public {
 		}
 		e, _ := l.of(maker, model)
 		return e.public()
+	}
+}
+
+// Here is At for only what the provider at that address says.
+func (l *List) Here(address string) func(id string) (connect.Public, bool) {
+	here := l.serving(address)
+	return func(id string) (connect.Public, bool) {
+		for _, group := range here {
+			if e, ok := same(group, id); ok {
+				return e.public(), true
+			}
+		}
+		return connect.Public{}, false
 	}
 }
 

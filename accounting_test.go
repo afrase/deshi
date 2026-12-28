@@ -50,8 +50,20 @@ func TestAccountingKeepsRewoundSpendOnlyInParent(t *testing.T) {
 	for _, chat := range []*chat{c, f} {
 		_, a, err := chat.Snapshot(t.Context())
 		b.must(err)
-		if a.Total.Requests != 1 || len(a.Turns) != 1 || a.Turns[0].Rewound != (chat == c) || a.Turns[0].Attempts[0].Rewound != (chat == c) {
+		if a.Total.Requests != 1 || len(a.Turns) != 1 || a.Turns[0].Title != map[bool]string{true: "bake", false: "cool"}[chat == c] || a.Turns[0].Rewound != (chat == c) || a.Turns[0].Attempts[0].Rewound != (chat == c) {
 			t.Fatalf("account: %+v", a)
+		}
+	}
+}
+
+func TestATurnIsNamedByWhatBeganIt(t *testing.T) {
+	for want, said := range map[string]log.Input{"": {Notes: []string{"it ended"}}, "Bake rye": {Text: "Bake\n rye"}} {
+		var rs []log.Record
+		for i, b := range []log.Body{log.Session{}, log.Turn{Turn: 1}, said, log.Input{Text: "and oats", Steered: true}} {
+			rs = append(rs, log.Record{N: int64(i + 1), Body: b})
+		}
+		if got := account(rs).Turns[0].Title; got != want {
+			t.Errorf("got %q, want %q", got, want)
 		}
 	}
 }

@@ -52,6 +52,7 @@ type event struct {
 // response is the reply as it stands in the last event.
 type response struct {
 	ID, Status string
+	Model      any // in a string an odd one would break the reply
 
 	Output     []json.RawMessage
 	Usage      json.RawMessage
@@ -183,6 +184,7 @@ func (r *reader) usage() *log.Usage {
 		Output: u.Output, Thinking: u.OutputDetails.Reasoning,
 	}
 	used.ReadCost(u.Cost)
+	used.Model, _ = r.end.Model.(string)
 	return used
 }
 

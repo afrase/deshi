@@ -21,6 +21,9 @@ func TestInspectChat(t *testing.T) {
 		if strings.Contains(out, "Sourdough") != (len(args) == 3) {
 			t.Errorf("unexpected text for %s", args)
 		}
+		if strings.Contains(out, "Bake") != (len(args) == 3) {
+			t.Errorf("the message is in %s", args)
+		}
 		if args[0] == "usage" && !strings.Contains(out, `"requests":1`) {
 			t.Error("missed the request")
 		}

@@ -52,6 +52,7 @@ type chunk struct {
 		Reason string `json:"finish_reason"`
 	}
 	Usage json.RawMessage
+	Model any // in a string an odd one would break the reply
 }
 
 type usage struct {
@@ -104,6 +105,7 @@ type reader struct {
 	calls          []*madeCall
 	refused        bool
 	reason         string // why the reply ended; "" while it hasn't
+	model          string // the server's name of it
 	used           *log.Usage
 	over           bool // nothing more comes
 }
@@ -129,6 +131,9 @@ func (r *reader) take(data []byte) error {
 	var c chunk
 	if err := json.Unmarshal(data, &c); err != nil {
 		return r.events.Broken("the server sent a piece of an unknown form")
+	}
+	if name, _ := c.Model.(string); name != "" {
+		r.model = name
 	}
 	r.count(c.Usage)
 	for _, choice := range c.Choices[:min(1, len(c.Choices))] { // only one was asked for
@@ -158,6 +163,7 @@ func (r *reader) count(raw json.RawMessage) {
 		Output: u.Output, Thinking: u.OutputDetails.Reasoning,
 	}
 	r.used.ReadCost(u.Cost)
+	r.used.Model = r.model
 }
 
 func (r *reader) add(delta map[string]json.RawMessage) error {

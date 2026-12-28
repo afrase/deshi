@@ -213,8 +213,18 @@ the host configures one.
 ## Token prices
 
 A numeric `usage.cost` from the server gives the USD amount, including zero.
-Otherwise deshi estimates it from your prices or, if absent, the cached
-public catalog. For a gateway with different rates, add prices to the model
+Otherwise deshi estimates it from the first of these that has prices:
+
+1. yours
+2. the server's, where it lists them as LiteLLM does (`input_cost_per_token`)
+3. the cached public catalog, for the model the reply names, then the one
+   you picked. What the provider at the connection's address takes comes
+   before what the maker of the model takes
+
+Deshi never guesses which model an alias such as `loaf-latest` stands for.
+If neither the server's prices nor its reply says, the cost stays unknown.
+
+For a gateway with different rates, add prices to the model
 in the connection's `models` object. These sample rates are USD per million
 tokens.
 

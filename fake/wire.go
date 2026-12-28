@@ -1,6 +1,7 @@
 package fake
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -80,6 +81,7 @@ func (s *Server) converse(w http.ResponseWriter, r *http.Request, number int, bo
 		api.refuse(w, err)
 		return
 	}
+	c.model = cmp.Or(model.Serves, c.model)
 	step, ok := s.next()
 	if !ok {
 		err := invalid("the script has no step left")

@@ -264,7 +264,9 @@ func (c *chat) events() []Event {
 // asked again now and then also when none come.
 func (c *chat) wait(what string, enough func([]Event) bool) {
 	c.b.t.Helper()
-	late := time.After(20 * time.Second)
+	// Only for what hangs: some turns take twelve seconds on their own, and a busy
+	// machine makes that much more.
+	late := time.After(time.Minute)
 	for {
 		c.mu.Lock()
 		events, fresh := c.came, c.fresh

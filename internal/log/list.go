@@ -90,7 +90,7 @@ func ReadInfo(dir string) (Info, bool) {
 		switch b := r.Body.(type) {
 		case Input:
 			if info.Title == "" {
-				info.Title = title(b.Text)
+				info.Title = Title(b.Text)
 			}
 		case Rewind:
 			info.Title = titles[b.To]
@@ -104,7 +104,8 @@ func ReadInfo(dir string) (Info, bool) {
 	}
 }
 
-func title(text string) string {
+// Title gives the start of a text, on one line, to name what it is of.
+func Title(text string) string {
 	runes := []rune(strings.Join(strings.Fields(text), " "))
 	return string(runes[:min(len(runes), titleLength)])
 }

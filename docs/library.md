@@ -287,6 +287,8 @@ This preserves spending on rewound requests even as a new reply arrives.
 `session.Snapshot(ctx)` reads context and accounting together at one record.
 `session.Accounting(ctx)` groups requests by turn and connection. It counts
 each attempt including failed retries, background turns and summaries.
+A turn's `Title` is the start of its first message. In a context report it
+is the start of a message, or the command or tool a result came from.
 Rewinding keeps expenditure. Forking starts a new account after the copied
 prefix. `Ask` returns its own usage outside the chat. `h.Spending(ctx)` groups
 all saved chats by folder and connection. Deleted logs no longer contribute.
