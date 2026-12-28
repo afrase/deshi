@@ -20,8 +20,10 @@ request, and turns the model list and errors into the usual formats. The
 Responses adapter does not know about the login.
 
 A connection has an `Account` field. In [chatgpt.go](../../chatgpt.go), the
-harness uses it to choose the client. The core has no other special case,
-except that it looks up no public price for an account.
+harness uses it to choose the client. A few hooks in
+[connection.go](../../connection.go) keep a key and a login from replacing
+each other, sign out on delete, and take tokens out of error messages. The
+core looks up no public price for an account.
 
 Tokens go in the system key store, as API keys do. The refresh runs under
 the store's lock between processes, so two programs never use the same

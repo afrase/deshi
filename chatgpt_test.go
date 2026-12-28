@@ -340,6 +340,10 @@ func TestPlanWithoutAKeyStore(t *testing.T) {
 	if !b.status().SignedIn || b.again().status().SignedIn {
 		t.Errorf("here %+v, elsewhere %+v", b.status(), b.again().status())
 	}
+	_ = b.SignOutChatGPT(t.Context(), plan) // which says that the store may still have it
+	if o.Count("revoke") != 1 || b.status().SignedIn {
+		t.Errorf("revoked %d times, %+v", o.Count("revoke"), b.status())
+	}
 }
 
 // What a plan is used for has no price, and the settings of a key have no place there.

@@ -266,3 +266,38 @@ func TestSignInChatGPTLeavesTheNameToOthers(t *testing.T) {
 		t.Errorf("the name was taken meanwhile: %v, %+v", err, b.status())
 	}
 }
+
+// The user may edit the file, and still has to get rid of the sign-in.
+func TestSignInOutlivesItsConnection(t *testing.T) {
+	for _, name := range []string{"broken", "gone"} {
+		for way, end := range map[string]func(*bakery) error{
+			"deleted":    func(b *bakery) error { return b.DeleteConnection(plan) },
+			"signed out": func(b *bakery) error { return b.SignOutChatGPT(b.t.Context(), plan) },
+		} {
+			t.Run(name+" and "+way, func(t *testing.T) {
+				b, o := planned(t)
+				path := filepath.Join(b.config.Home, "connections.json")
+				data, err := os.ReadFile(path)
+				b.must(err)
+				text := strings.Replace(string(data), `"account"`, `"silence":"long","account"`, 1)
+				if name == "gone" { // it is the last one
+					text = strings.TrimRight(text[:strings.LastIndex(text, "{")], " \n,") + "]}"
+				}
+				b.must(os.WriteFile(path, []byte(text), 0o600))
+				all, _ := b.Connections()
+				if len(all) != 1 {
+					t.Fatalf("the edit did not work: %s", text)
+				}
+				if name == "broken" && b.SaveConnection(Connection{Name: plan, API: APIMessages, BaseURL: "https://garden.example"}) == nil {
+					t.Error("one with a key took its place")
+				}
+				if err := end(b); err != nil && (name != "gone" || way != "deleted") {
+					t.Error(err)
+				}
+				if o.Count("revoke") != 1 || b.status() != (ChatGPTStatus{}) {
+					t.Errorf("revoked %d times, %+v", o.Count("revoke"), b.status())
+				}
+			})
+		}
+	}
+}

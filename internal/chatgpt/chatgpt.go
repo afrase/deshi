@@ -202,15 +202,18 @@ func (s *Service) Begin(connection string) (end func(), err error) {
 	return func() { a.signing.Store(false) }, nil
 }
 
-// Forget signs out and drops all that is known of an account, for a connection that is
-// deleted. That OpenAI didn't hear of it is only logged.
-func (s *Service) Forget(ctx context.Context, connection string) error {
+// Knows says whether anything is known of an account, also if its connection is gone.
+func (s *Service) Knows(connection string) (bool, error) {
 	b, err := s.read()
-	if err != nil {
+	_, ok := b.Accounts[connection]
+	return ok, err
+}
+
+// Forget signs out and drops all that is known of an account, for a connection that is
+// deleted or gone. That OpenAI didn't hear of it is only logged.
+func (s *Service) Forget(ctx context.Context, connection string) error {
+	if known, err := s.Knows(connection); err != nil || !known {
 		return err
-	}
-	if _, ok := b.Accounts[connection]; !ok {
-		return nil
 	}
 	if err := s.SignOut(ctx, connection); errors.Is(err, ErrNotRevoked) {
 		s.host.Log.Warn("a ChatGPT sign-in is gone here, but OpenAI did not confirm it", "connection", connection)

@@ -69,7 +69,11 @@ func chatGPTLogin(ctx context.Context, harness *deshi.Harness, name string, std 
 		return nil // the user can still go there
 	})
 	if errors.Is(err, deshi.ErrNotKept) { // which would be of no use, as this program ends now
-		return fmt.Errorf("the sign-in worked, but this machine has no key store that could keep it: %w", err)
+		err = fmt.Errorf("the sign-in worked, but this machine has no key store that could keep it: %w", err)
+		if failed := harness.SignOutChatGPT(ctx, name); errors.Is(failed, deshi.ErrChatGPTNotRevoked) {
+			err = errors.Join(err, failed)
+		}
+		return err
 	}
 	if err != nil {
 		return err

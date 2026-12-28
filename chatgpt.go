@@ -99,8 +99,12 @@ func (h *Harness) withAccount(c Connection) error {
 // and its chats say that somebody has to sign in. That nobody was signed in is no error.
 func (h *Harness) SignOutChatGPT(ctx context.Context, connection string) error {
 	c, err := h.connections.Get(connection)
-	if err != nil {
-		return err
+	if err != nil { // somebody may have edited the file, and the sign-in is still there
+		known, failed := h.plans.Knows(connection)
+		if failed != nil || !known {
+			return errors.Join(err, failed)
+		}
+		return h.plans.Forget(ctx, connection)
 	}
 	if c.Account != AccountChatGPT {
 		return fmt.Errorf("the connection %q has no ChatGPT sign-in", connection)
@@ -145,7 +149,13 @@ func (h *Harness) checkAccount(c Connection) error {
 		old, err = h.connections.Get(c.Name)
 	}
 	switch {
-	case c.Account == "" && old.Account == "": // also if the old one can't be used: this mends it
+	case c.Account == "" && err != nil: // this mends the old one, unless that has an account
+		known, failed := h.plans.Knows(c.Name)
+		if failed == nil && known {
+			failed = fmt.Errorf("the connection %q has a ChatGPT sign-in and can't be used as it is: delete it first, or pick another name", c.Name)
+		}
+		return failed
+	case c.Account == "" && old.Account == "":
 		return nil
 	case err != nil:
 		return err
@@ -165,8 +175,12 @@ func (h *Harness) checkAccount(c Connection) error {
 }
 
 func (h *Harness) forgetAccount(name string) error {
-	if c, err := h.connections.Get(name); err != nil || c.Account != AccountChatGPT {
-		return nil //nolint:nilerr // Delete says what is wrong
+	there, err := h.connections.Has(name)
+	if err != nil {
+		return err
 	}
-	return h.plans.Forget(context.Background(), name)
+	if c, err := h.connections.Get(name); there && err == nil && c.Account != AccountChatGPT {
+		return nil
+	}
+	return h.plans.Forget(context.Background(), name) // also of one that can't be used or is gone
 }
