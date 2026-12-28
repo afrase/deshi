@@ -94,6 +94,19 @@ func (s *Session) Accounting(ctx context.Context) (Account, error) {
 	return s.h.Accounting(ctx, s.id)
 }
 
+// AccountingAt reads spending through the last event of a History read.
+// A follower can then add usage from later events exactly once.
+func (s *Session) AccountingAt(ctx context.Context, at int64) (Account, error) {
+	rs, err := s.h.snapshot(ctx, s.id)
+	if err != nil {
+		return Account{}, err
+	}
+	if at <= 0 || at > int64(len(rs)) {
+		return Account{}, errors.New("no such record in the chat")
+	}
+	return account(rs[:at]), nil
+}
+
 func account(rs []log.Record) Account {
 	var a Account
 	active := map[int64]bool{}

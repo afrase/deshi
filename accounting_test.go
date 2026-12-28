@@ -36,6 +36,14 @@ func TestAccountingKeepsRewoundSpendOnlyInParent(t *testing.T) {
 	b := newBakery(t, nil, fake.Reply{fake.Text("done")}, fake.Reply{fake.Text("again")})
 	c := b.create()
 	c.asks("bake")
+	before, err := c.AccountingAt(t.Context(), find(t, c.events(), func(Input) bool { return true }))
+	b.must(err)
+	if before.Total.Requests != 0 {
+		t.Fatal("included a later request")
+	}
+	if _, err := c.AccountingAt(t.Context(), -1); err == nil {
+		t.Fatal("invalid record accepted")
+	}
 	f := c.fork(0, "")
 	f.asks("cool")
 	c.rewind(find(t, c.events(), func(Input) bool { return true }))

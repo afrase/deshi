@@ -257,6 +257,10 @@ access until the test ends.
 
 ## Accounting and context
 
+For a live meter, use `session.AccountingAt(ctx, last)` with the highest
+record number from `History`, then count new events starting at `last+1`.
+This preserves spending on rewound requests even as a new reply arrives.
+
 `session.Snapshot(ctx)` reads context and accounting together at one record.
 `session.Accounting(ctx)` groups requests by turn and connection. It counts
 each attempt including failed retries, background turns and summaries.
