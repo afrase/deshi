@@ -74,6 +74,7 @@ var codes = map[string]Kind{
 	"slow_down":                         RateLimit,
 	"rate_limit_exceeded":               RateLimit,
 	"server_is_overloaded":              Overloaded,
+	"capacity_exceeded":                 Overloaded,
 	"model_not_found":                   NotFound,
 	"bio_policy":                        NotAllowed,
 	"misalignment_policy_violation":     NotAllowed,
