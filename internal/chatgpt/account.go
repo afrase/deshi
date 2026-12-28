@@ -196,56 +196,82 @@ func (a *account) renewNow(used string) error {
 	if g := a.now(); g.Access != "" && g.Access != used && !g.isDue() { // another request was faster
 		return nil
 	}
-	before := a.isUnkept()
-	// The next one here, or the same as before if there was nothing to do.
-	var next grant
-	over := false
-	err := a.service.host.Keys.Update(ctx, a.service.host.Folder, a.keyName(), func(ctx context.Context, kept []byte) ([]byte, error) {
-		next = readGrant(kept)
-		if next.Refresh == "" || next.Access != used && !next.isDue() { // another program was faster
-			over = next.Access == ""
-			return nil, nil
-		}
-		was := next
-		if err := a.service.refresh(ctx, &next); err != nil {
-			if !isOver(err) {
-				return nil, unreachable(err)
-			}
-			over, next = true, grant{Client: was.Client}
-			if err := a.service.changeProfile(a.name, func(p *profile) {
-				if p.SignIn == was.SignIn {
-					p.SignIn, p.NoPlan = "", errors.Is(err, ErrNoPlan)
-				}
-				if isUnknownClient(err) {
-					p.Client = ""
-				}
-			}); err != nil {
-				a.service.host.Log.Warn("that a ChatGPT sign-in has ended could not be kept", "connection", a.name, "error", err)
-			}
-		}
-		return encode(next)
-	})
-	unkept := errors.Is(err, keys.ErrNotKept)
-	switch {
-	case unkept:
-		a.service.host.Log.Warn("a new ChatGPT token could not be stored", "connection", a.name, "error", err)
-	case ctx.Err() != nil:
-		return busy()
-	case err != nil:
-		if _, ok := errors.AsType[*api.Error](err); ok {
-			return err
-		}
-		return &api.Error{Kind: api.KeyStore, Message: err.Error()}
+	unlock, err := keys.Lock(ctx, a.service.host.Folder, a.keyName())
+	if err == nil {
+		defer unlock()
+		err = a.exchange(ctx, used)
 	}
-	if over {
+	if _, ok := errors.AsType[*api.Error](err); ok || err == nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return busy()
+	}
+	return &api.Error{Kind: api.KeyStore, Message: err.Error()}
+}
+
+// exchange does it while no other program has the tokens. Until the lock is let go the
+// book has to say what became of them, since the next one may be waiting for it.
+func (a *account) exchange(ctx context.Context, used string) error {
+	before := a.isUnkept()
+	kept, err := a.service.host.Keys.Fresh(ctx, a.keyName())
+	if err != nil && !errors.Is(err, keys.ErrNotFound) {
+		return err
+	}
+	b, err := a.service.read()
+	if err != nil {
+		return err
+	}
+	next := readGrant(kept)
+	switch p := b.Accounts[a.name]; {
+	case p.SignIn == "" && !before: // what the store has is spent, or was given back
+		a.take(grant{}, false)
+		return a.signedOut(p)
+	case next.Access == "":
 		a.take(grant{}, false)
 		return a.ended()
+	case next.Refresh == "", next.Access != used && !next.isDue(): // another program was faster
+		if !before {
+			a.take(next, false)
+			return nil
+		}
+	default:
+		if err := a.service.refresh(ctx, &next); isOver(err) {
+			a.end(ctx, next, err)
+			return a.ended()
+		} else if err != nil {
+			return unreachable(err)
+		}
 	}
-	if unkept || before {
-		a.publish(next, unkept)
+	raw, err := encode(next)
+	if err != nil {
+		return err
 	}
-	a.take(next, unkept)
+	err = a.service.host.Keys.Keep(ctx, a.keyName(), raw)
+	if err != nil {
+		a.service.host.Log.Warn("a new ChatGPT token could not be stored", "connection", a.name, "error", err)
+	}
+	if err != nil || before {
+		a.publish(next, err != nil)
+	}
+	a.take(next, err != nil)
 	return nil
+}
+
+// end drops a sign-in that OpenAI takes no more. why is what it said.
+func (a *account) end(ctx context.Context, g grant, why error) {
+	a.take(grant{}, false)
+	err := a.service.changeProfile(a.name, func(p *profile) {
+		if p.SignIn == g.SignIn {
+			p.SignIn, p.NoPlan = "", errors.Is(why, ErrNoPlan)
+		}
+		if isUnknownClient(why) {
+			p.Client = ""
+		}
+	})
+	if err = errors.Join(err, a.service.host.Keys.Delete(context.WithoutCancel(ctx), a.keyName())); err != nil {
+		a.service.host.Log.Warn("that a ChatGPT sign-in has ended could not be kept", "connection", a.name, "error", err)
+	}
 }
 
 // publish tells other programs whether the tokens are in the key store. If they aren't,
