@@ -108,8 +108,9 @@ func Accounting(rs []log.Record) Account {
 
 // Only one model request can be in flight at a time.
 type receipts struct {
-	sent time.Time
-	mcp  string
+	sent  time.Time
+	mcp   string
+	image string
 }
 
 func (l *receipts) take(t *TurnSpend, r log.Record, retained bool) {
@@ -136,11 +137,13 @@ func (l *receipts) take(t *TurnSpend, r log.Record, retained bool) {
 	case log.Command:
 		if b.Server != "" {
 			l.mcp = b.Call
+		} else if b.Tool == log.ViewImage {
+			l.image = b.Call
 		}
 	case log.Result:
 		if b.Call == l.mcp || b.LookupMS > 0 {
 			t.Total.MCPMS += b.Took + b.LookupMS
-		} else {
+		} else if b.Call != l.image { // local reads have their own ToolActivity.WaitMS
 			t.Total.ShellMS += b.Took
 		}
 	case log.End:

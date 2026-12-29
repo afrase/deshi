@@ -61,7 +61,7 @@ func candidate(n int64, cmd log.Command, r log.Result, dropped map[place]string)
 		c.Images++
 	}
 	if len(c.Drop) > 0 {
-		c.Title = cmp.Or(log.Title(cmd.Command), "tool lookup")
+		c.Title = cmp.Or(log.Title(cmd.Command), cmd.Tool, "tool lookup")
 		if cmd.Server != "" {
 			c.Title = log.Title(cmd.Server + " " + cmd.Tool)
 		}

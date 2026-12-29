@@ -287,8 +287,8 @@ func (s *Session) next() {
 		case why != "":
 			s.answer(log.Result{Call: c.Call, How: log.HowNotRun, Text: why})
 			continue
-		case c.Tool == mcp:
-			s.consult(c)
+		case c.Tool == mcp || c.Tool == log.ViewImage:
+			s.runTool(c)
 		default:
 			s.launch(c)
 		}

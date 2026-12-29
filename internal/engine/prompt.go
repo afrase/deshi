@@ -60,6 +60,12 @@ func tools() []log.Tool {
 			`"properties":{"server":{"type":"string"},"tool":{"type":"string"},` +
 			`"arguments":{"type":"object","description":"The tool's own arguments; {} if it takes none."}},` +
 			`"required":["server"],"additionalProperties":false}`),
+	}, {
+		Name: log.ViewImage,
+		Description: "Inspect a local image yourself, for example a screenshot or a render saved by a command. " +
+			"Takes a PNG, JPEG, GIF or WebP file, up to 16 MiB. The path is absolute or relative to the chat's folder.",
+		Schema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","minLength":1}},` +
+			`"required":["path"],"additionalProperties":false}`),
 	}}
 }
 

@@ -16,7 +16,7 @@ type books struct {
 	started []log.Command // whose end nobody saw
 	open    []log.Call    // without a result, all of one reply
 	reply   log.Reply     // the one they are of, or the last of the turn
-	asked   string        // the last call that was on its way to a tool server
+	asked   string        // the last tool call without a process
 	behind  bool          // a command before them went to the background
 	asks    bool          // a call before them was a question to the user
 	crashed bool          // one before them has got its result after the crash
@@ -66,7 +66,7 @@ func (b *books) read(r log.Record) {
 		b.request, b.reply, b.last = 0, body, true
 		b.open, b.behind, b.asks, b.crashed = body.Calls, false, false, false
 	case log.Command:
-		if body.Server != "" { // it has no process to look for
+		if body.Tool != "" || body.Server != "" { // it has no process to look for
 			b.asked = body.Call
 			break
 		}
@@ -181,7 +181,7 @@ func (s *Session) results(b *books, stuck [][]int) []log.Body {
 			r.Text = notRunAsked
 		case b.crashed || c.Call != b.firstRun():
 			r.Text = notRun(log.EndInterrupted)
-		case i < 0 && c.Call != b.asked: // the record comes before a command begins or a server is asked
+		case i < 0 && c.Call != b.asked: // the record comes before a command or tool begins
 			r.Text = notRun(log.EndInterrupted)
 		default:
 			r.How, r.Text = log.HowUnknown, shell.CutOff

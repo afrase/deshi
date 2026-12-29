@@ -23,7 +23,7 @@ import (
 // So the model learns of them in notes, and from this tool itself.
 const mcp = log.MCP
 
-// errand is a call that is to go to a server.
+// errand is a tool ready to run. Only the native image reader has no server.
 type errand struct {
 	server    served
 	tool      Tool
@@ -42,11 +42,11 @@ func notCalled(format string, args ...any) finding {
 	return finding{how: log.HowNotRun, last: "[not run: " + fmt.Sprintf(format, args...) + "]"}
 }
 
-// consult does a call of the tool mcp, all in a goroutine of its own. It
-// returns as soon as the turn is halted, whatever the server does then.
+// runTool runs a non-shell call in its own goroutine. A local read uses the
+// same start record, cancellation and result handling as a server call.
 //
 //nolint:contextcheck // a call outlives the one that began the turn
-func (s *Session) consult(call log.Call) {
+func (s *Session) runTool(call log.Call) {
 	t := s.turn
 	ctx, cancel := context.WithCancelCause(context.Background())
 	// It can't go on in the background, so a message waits for it.
@@ -55,9 +55,14 @@ func (s *Session) consult(call log.Call) {
 		defer cancel(nil)
 		obs := new(connectionTime)
 		measured := context.WithValue(ctx, connectionKey{}, obs)
-		beganLookup := time.Now()
-		e, found := s.lookUp(measured, call.Input)
-		ms := time.Since(beganLookup).Milliseconds()
+		var found finding
+		var ms int64
+		e := &errand{tool: Tool{Name: call.Tool}, arguments: call.Input}
+		if call.Tool == mcp {
+			beganLookup := time.Now()
+			e, found = s.lookUp(measured, call.Input)
+			ms = time.Since(beganLookup).Milliseconds()
+		}
 		if ctx.Err() != nil {
 			s.report(t, s.calledOff)
 			return
@@ -154,7 +159,7 @@ func (s *Session) ready(ctx context.Context, server served, tool string) (offer,
 	return o, err
 }
 
-// asked logs that a server is about to be asked. It says no if that is needed no
+// asked records the call before the tool runs. It says no if that is needed no
 // more: the turn has ended meanwhile, or the user has said something already.
 func (s *Session) asked(call log.Call, e *errand, cancel context.CancelCauseFunc) bool {
 	t := s.turn
@@ -213,7 +218,15 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 
 		shots []shot
 	}
+	localImage := e.server.ToolServer == nil && e.tool.Name == log.ViewImage
 	came, err := away(ctx, s, func() (answer, error) {
+		if localImage {
+			image, err := s.viewImage(e.arguments)
+			if err != nil {
+				return answer{ToolResult: ToolResult{Failed: true, Text: wordsOf(err)}}, nil
+			}
+			return answer{shots: []shot{image}}, nil
+		}
 		result, err := s.invoke(ctx, t, e)
 		if err != nil {
 			return answer{}, err
@@ -222,8 +235,12 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 	})
 	took := time.Since(began)
 	r := log.Result{Call: call, How: log.HowEnded, Took: took.Milliseconds(), Failed: came.Failed, Bytes: int64(len(came.Text))}
+	pictures := s.develop(came.shots, &r)
+	if localImage && err == nil && len(r.Images) == 0 {
+		r.Failed = true
+	}
 	last := fmt.Sprintf("[done in %.1f s", took.Seconds())
-	if came.Failed {
+	if r.Failed {
 		last = fmt.Sprintf("[the tool reported an error, %.1f s", took.Seconds())
 	}
 	if came.lost != "" {
@@ -250,7 +267,7 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 		r.How = log.HowStopped
 		s.report(t, func() { last = stoppedCall(took, t.end) })
 	}
-	r.Text, _, r.Clipped = s.keepText(call, came.Text, s.develop(came.shots, &r), last, share(t.plan.Options.Window))
+	r.Text, _, r.Clipped = s.keepText(call, came.Text, pictures, last, share(t.plan.Options.Window))
 	return r
 }
 

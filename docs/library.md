@@ -178,6 +178,18 @@ check a template before saving it, and `prompt.Render` to expand it here.
 Use only trusted templates. Pass the error back to stop `Create` without
 writing a chat. A chat and its forks keep the rendered text.
 
+## Inspect local images
+
+`view_image` is a native tool in new sessions. Its `CommandStarted` has
+`Tool` set to `view_image`, an empty `Server` and no process. The result
+references a copy in the session, so replay never reads the source again.
+The [CLI guide](cli.md#inspect-images) explains which files the model can read.
+
+Set `Config.Fit` to validate and resize pictures before storing and sending
+them. Without it, deshi checks the image header but does not decode the
+pixels or resize the file. A read or fitting error produces a failed
+`CommandResult` without copying the rejected file into the chat.
+
 ## Provide tools
 
 Implement [`deshi.ToolServer`](../tool.go) to provide tools from your
@@ -361,7 +373,9 @@ prefix. `Ask` returns its own usage outside the chat. `h.Spending(ctx)` groups
 all saved chats by folder and connection. Deleted logs no longer contribute.
 
 Both reports count explicit `/name` loads and the tokens in their skill
-notes. Reading a file with Bash counts only as Bash activity.
+notes. Reading a file with Bash counts only as Bash activity. Image reads
+have their own `view_image` activity, including wait time, outside the
+shell and MCP totals.
 Catalogue and result tokens estimate text and images when first supplied,
 without charging for them again on each turn.
 

@@ -135,15 +135,15 @@ type Call struct {
 	Input   json.RawMessage `json:"input,omitempty"` // the arguments of Tool, a JSON object; nil if it isn't one
 }
 
-// CommandStarted says that a command runs, or that a tool server is asked. That
-// one has no process here.
+// CommandStarted says that a command or tool runs. Only a shell command
+// has a PID. A local view_image call has a Tool but no Server.
 type CommandStarted struct {
 	Call    string    `json:"call"`
 	Command string    `json:"command"`
-	Server  string    `json:"server,omitempty"` // "" for a command
-	Tool    string    `json:"tool,omitempty"`   // the server's
+	Server  string    `json:"server,omitempty"` // "" for a local call
+	Tool    string    `json:"tool,omitempty"`   // "" for a shell command
 	PID     int       `json:"pid"`
-	Started time.Time `json:"started"` // by the process table
+	Started time.Time `json:"started"` // process start or time of the tool call
 	Output  string    `json:"output"`  // its output file, relative to the chat's folder; a tool that says nothing leaves none
 }
 
@@ -156,7 +156,7 @@ type CommandResult struct {
 	Text string        `json:"text"`           // what the model gets
 	Left bool          `json:"left,omitempty"` // it ended, but processes it started live on
 
-	Failed bool         `json:"failed,omitempty"` // the tool of a server reported an error
+	Failed bool         `json:"failed,omitempty"` // the tool reported an error
 	Images []InputImage `json:"images,omitempty"`
 	Output string       `json:"output,omitempty"` // its output file, if there is no CommandStarted to name it
 }

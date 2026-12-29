@@ -11,7 +11,7 @@ the model's prior reasoning.
 ## Decision
 
 Store the [tool definitions](../../internal/engine/prompt.go) in the first record of the
-chat. New chats start with `bash` and `mcp`. The model uses `bash` for
+chat. New chats start with `bash`, `mcp` and `view_image`. The model uses `bash` for
 shell commands, including searches and edits. All server tools share
 the same `mcp` interface.
 
@@ -24,6 +24,18 @@ the same `mcp` interface.
 [Notes](../../internal/engine/tool_notes.go) describe available servers and tools.
 The log records what the model saw, so later messages can report
 changes without replacing the original definitions.
+
+## Local images (format 3)
+
+Bash returns text. A model needs the pixels of a screenshot even when
+there is no host or MCP server. The native [image reader](../../internal/engine/view_image.go)
+uses the same start record, cancellation, image storage and replay as
+server tools. It has no server or process. It never interprets command
+output as an instruction to send a file.
+
+New logs use format 3 so an older program can read but not run them:
+it would mistake the new tool for a shell command. Existing chats and
+forks keep their original tool definitions.
 
 ## Consequences
 
