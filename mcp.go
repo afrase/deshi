@@ -202,6 +202,24 @@ func (s *Session) asked(call log.Call, e *errand, cancel context.CancelCauseFunc
 	return false
 }
 
+// invoke keeps a built-in tool on the session that requested it. A late
+// callback after a Stop must not change this turn or a later one.
+func (s *Session) invoke(ctx context.Context, t *turn, e *errand) (ToolResult, error) {
+	if !e.tool.prune {
+		return e.server.Call(ctx, e.tool.Name, e.arguments)
+	}
+	var result ToolResult
+	err := s.ask(ctx, func() error {
+		if s.turn != t || t.end != nil {
+			return errNotBegun
+		}
+		var err error
+		result, err = s.prune(e.arguments)
+		return err
+	})
+	return result, err
+}
+
 // carryOut calls the tool. It is never called twice, so what came of a call that
 // broke off nobody can say.
 func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand) log.Result {
@@ -212,7 +230,7 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 		shots []shot
 	}
 	came, err := away(ctx, s, func() (answer, error) {
-		result, err := e.server.Call(ctx, e.tool.Name, e.arguments)
+		result, err := s.invoke(ctx, t, e)
 		if err != nil {
 			return answer{}, err
 		}

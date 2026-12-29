@@ -20,12 +20,15 @@ from the log. [The API adapters](../../internal/api) encode it for the
 selected server. Given the same log and connection settings, deshi
 produces the same request bytes.
 
-Only three operations change which earlier content the model sees.
+Only these operations change which earlier content the model sees.
 Each adds a record to the log.
 
 - Compaction replaces earlier messages with a summary.
 - Halving reduces the size of old images and tool outputs in the request
   by omitting the oldest items first.
+- With [host permission](../library.md#let-the-model-choose-tool-outputs-to-omit),
+  the model can select completed tool outputs. This uses the same shrink
+  record and file references as halving. The log keeps the originals.
 - Rewind returns the conversation to an earlier event.
 
 ## Consequences
