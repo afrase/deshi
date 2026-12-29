@@ -12,13 +12,13 @@ import (
 func (b *bakery) sentFields(names ...string) string {
 	var all []string
 	for _, r := range b.posts() {
-		sent := ""
+		var sent strings.Builder
 		for _, name := range names {
 			if strings.Contains(string(r.Body), `"`+name+`":`) {
-				sent += name[:1]
+				sent.WriteString(name[:1])
 			}
 		}
-		all = append(all, sent)
+		all = append(all, sent.String())
 	}
 	return strings.Join(all, " ")
 }
@@ -126,7 +126,7 @@ func TestAModelThatCachesUnasked(t *testing.T) {
 	chat := b.createSilent("")
 	chat.asks("Bake")
 	chat.asks("Again")
-	if got := b.sentFields("cache_control", "store", "prompt_cache_key"); got != "sp sp" {
+	if got := b.sentFields("cache_control", "store", "prompt_cache_key"); got != strings.Repeat(" sp", 2)[1:] {
 		t.Errorf("the requests had %q", got)
 	}
 	chat.closeAndCompare()
