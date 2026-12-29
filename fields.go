@@ -141,7 +141,7 @@ func levelsIn(message, refused string) []string {
 	// A lone quoted word could be the model or the field. Only take it
 	// when the server explicitly identifies it as the supported value.
 	if found == nil {
-		if m := oneLevel.FindStringSubmatch(message); m != nil && m[1] != refused {
+		if m := oneLevel.FindStringSubmatch(message); len(m) == 2 && m[1] != refused {
 			return []string{m[1]}
 		}
 	}
