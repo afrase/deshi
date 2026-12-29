@@ -116,7 +116,7 @@ func checkResponses(_ http.Header, body []byte, models []Model) (*conversation, 
 	case len(b.Input) == 0:
 		return nil, coded("missing_required_parameter", "input", "Missing required parameter: 'input'.")
 	}
-	if err := checkTyped("cache_control", b.CacheControl, "ephemeral"); err != nil {
+	if err := checkCache(b.CacheControl); err != nil {
 		return nil, err
 	}
 	tool, err := checkFunctions(b.Tools)

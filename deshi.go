@@ -74,6 +74,10 @@ type Config struct {
 	// UseCatalog says whether the list may be used now. It is asked each time the
 	// harness reads the list, not by a snapshot from CatalogEstimator. nil: always.
 	UseCatalog func() bool
+	// Cache is how long a chat is cached with a model that charges for writing to its
+	// cache, where the connection says nothing. "" is CacheHour: a user goes away and
+	// comes back. CacheMinutes is cheaper for a program that sends one message and ends.
+	Cache Cache
 }
 
 // ModelsDev is the address of the list of https://models.dev, for Config.Catalog.
@@ -116,6 +120,9 @@ func New(c Config) (*Harness, error) {
 func newHarness(c Config, kept *keys.Store) (*Harness, error) {
 	if !filepath.IsAbs(c.Home) {
 		return nil, fmt.Errorf("the home folder %q is not an absolute path", c.Home)
+	}
+	if err := c.Cache.Check(); err != nil {
+		return nil, err
 	}
 	if c.Env == nil {
 		c.Env = func(string) []string { return os.Environ() }

@@ -92,7 +92,7 @@ func checkChat(_ http.Header, body []byte, models []Model) (*conversation, error
 	case b.ToolChoice != "" && b.Tools == nil:
 		return nil, coded("", "tool_choice", "'tool_choice' is only allowed when 'tools' are specified.")
 	}
-	if err := checkTyped("cache_control", b.CacheControl, "ephemeral"); err != nil {
+	if err := checkCache(b.CacheControl); err != nil {
 		return nil, err
 	}
 	tool, err := checkChatTools(b.Tools)

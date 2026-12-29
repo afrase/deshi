@@ -123,6 +123,7 @@ type infoFields struct {
 	Reply      rate `json:"output_cost_per_token"`
 	CacheRead  rate `json:"cache_read_input_token_cost"`
 	CacheWrite rate `json:"cache_creation_input_token_cost"`
+	CacheHour  rate `json:"cache_creation_input_token_cost_above_1hr"`
 }
 
 // rate is a price for one token. What is none is nil.
@@ -144,7 +145,7 @@ func (f infoFields) prices() *connect.Prices {
 	if (f.Input.usd == nil || *f.Input.usd == 0) && (f.Reply.usd == nil || *f.Reply.usd == 0) {
 		return nil
 	}
-	return &connect.Prices{Input: f.Input.usd, Output: f.Reply.usd, CacheRead: f.CacheRead.usd, CacheWrite: f.CacheWrite.usd}
+	return &connect.Prices{Input: f.Input.usd, Output: f.Reply.usd, CacheRead: f.CacheRead.usd, CacheWrite: f.CacheWrite.usd, CacheWriteHour: f.CacheHour.usd}
 }
 
 // empty says that nothing is said that counts.

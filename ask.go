@@ -118,7 +118,7 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 		}
 		began := time.Now()
 		reply, err := adapter.Stream(ctx, body, func(api.Delta) {})
-		q.s.h.price(reply.Usage, q.conn, q.options.Model)
+		q.s.h.price(reply.Usage, q.conn, q.options)
 		q.usage.add(reply.Usage)
 		if err == nil {
 			q.before, q.unsure = nil, false // the server took it, so there is nothing to go back to
@@ -172,6 +172,7 @@ func (u *Usage) add(more *log.Usage) {
 	u.Input += more.Input
 	u.CacheRead += more.CacheRead
 	u.CacheWrite += more.CacheWrite
+	u.CacheWriteHour += more.CacheWriteHour
 	u.Output += more.Output
 	u.Thinking += more.Thinking
 	u.Cost += more.Cost

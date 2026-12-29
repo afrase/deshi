@@ -23,7 +23,7 @@ func checkOptions(b *messagesBody, models []Model) error {
 	if t := b.Thinking; t != (messagesThinking{}) && t.Type != "adaptive" {
 		return invalid("thinking.type: %q is not supported", t.Type)
 	}
-	if err := checkTyped("cache_control", b.CacheControl, "ephemeral"); err != nil {
+	if err := checkCache(b.CacheControl); err != nil {
 		return err
 	}
 	// The newest models can't be forced to call a tool.
@@ -37,6 +37,21 @@ func (m Model) takes(b *messagesBody) error {
 	}
 	if e := b.OutputConfig.Effort; e != "" && !slices.Contains(m.Efforts, e) {
 		return invalid("output_config.effort: the model doesn't take %q", e)
+	}
+	return nil
+}
+
+// checkCache checks the mark for the cache, if it is there.
+func checkCache(raw json.RawMessage) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	var v struct {
+		Type string `json:"type"`
+		TTL  string `json:"ttl"`
+	}
+	if err := strict(raw, &v); err != nil || v.Type != "ephemeral" || !slices.Contains([]string{"", "5m", "1h"}, v.TTL) {
+		return invalid("cache_control: it must be of the type ephemeral, with a ttl of 5m, 1h or none")
 	}
 	return nil
 }

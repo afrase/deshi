@@ -87,6 +87,7 @@ type Options struct {
 	Named      []string `json:"named,omitempty"`      // those it named then
 	Without    []string `json:"without,omitempty"`    // fields that it doesn't take
 	AutoCache  bool     `json:"auto_cache,omitempty"` // the model caches a chat unasked, so it isn't asked to
+	Cache      string   `json:"cache,omitempty"`      // for how long it is asked to; "" is the server's default
 	Moved      string   `json:"moved,omitempty"`      // over which API before, and how the server refused the model there
 }
 
@@ -240,12 +241,13 @@ type Usage struct {
 	// that was asked for: that may be an alias.
 	Model string `json:"model,omitempty"`
 
-	Input      int64   `json:"input"`
-	CacheRead  int64   `json:"cache_read"`
-	CacheWrite int64   `json:"cache_write"`
-	Output     int64   `json:"output"`
-	Thinking   int64   `json:"thinking,omitempty"`
-	Cost       float64 `json:"cost,omitempty"` // only if the server said one
+	Input          int64   `json:"input"`
+	CacheRead      int64   `json:"cache_read"`
+	CacheWrite     int64   `json:"cache_write"`
+	CacheWriteHour int64   `json:"cache_write_1h,omitempty"` // the part of CacheWrite that is kept for an hour
+	Output         int64   `json:"output"`
+	Thinking       int64   `json:"thinking,omitempty"`
+	Cost           float64 `json:"cost,omitempty"` // only if the server said one
 }
 
 // Command is a command that is about to run. Its process is there already, but

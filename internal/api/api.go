@@ -6,6 +6,7 @@ package api
 import (
 	"context"
 	"regexp"
+	"slices"
 
 	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/log"
@@ -44,13 +45,41 @@ type Request struct {
 	// AutoCache says that the model caches a chat without CacheMark. The Messages API
 	// has that field for all models, and sends it still.
 	AutoCache bool
+	Cache     connect.Cache // for how long to cache it; "" is the server's default
 	// Image reads an image of the chat.
 	Image func(log.Image) ([]byte, error)
 }
 
 // CacheMark is the field that asks for a chat to be cached. It is of the Messages
-// API, and gateways to it take it over the others too.
-const CacheMark = "cache_control"
+// API, and gateways to it take it over the others too. CacheTTL is the one in it that
+// says for how long.
+const (
+	CacheMark = "cache_control"
+	CacheTTL  = "cache_control.ttl"
+)
+
+// OptionalTTL is CacheTTL for a list of Optional fields. It goes first: without it the
+// chat is still cached. The bare word is in others, as "throttled".
+var OptionalTTL = Optional{Name: CacheTTL, Words: []string{".ttl", "'ttl'", `"ttl"`, "`ttl`"}, Guess: true}
+
+// CacheControl is the value of CacheMark. It marks the last block of a request, whichever
+// that is.
+type CacheControl struct {
+	Type string        `json:"type"`
+	TTL  connect.Cache `json:"ttl,omitempty"`
+}
+
+// CacheControl gives what a request says of the cache, nil for nothing.
+func (r *Request) CacheControl() *CacheControl {
+	if r.AutoCache || slices.Contains(r.Without, CacheMark) {
+		return nil
+	}
+	c := &CacheControl{Type: "ephemeral", TTL: r.Cache}
+	if slices.Contains(r.Without, CacheTTL) {
+		c.TTL = ""
+	}
+	return c
+}
 
 // Optional is a field that an adapter adds to each request by itself. A server
 // that doesn't take it still gives a good reply without.

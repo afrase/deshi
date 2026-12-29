@@ -100,7 +100,7 @@ func (s *Session) begin(b log.Turn, conn Connection, options log.Options) error 
 func (s *Session) replied(reply log.Reply, err error) {
 	t := s.turn
 	t.busy = false
-	s.h.price(reply.Usage, t.conn, t.options.Model)
+	s.h.price(reply.Usage, t.conn, t.options)
 	reply.Request = t.request
 	reply.By = log.By{t.options.API, t.options.URL, t.options.Model}
 	switch {

@@ -2,7 +2,9 @@ package deshi
 
 import (
 	"math"
+	"slices"
 
+	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/log"
 )
@@ -20,9 +22,15 @@ const maxServed = 200
 
 // price records the estimate with the reply, before it can become a void
 // try or a compaction. A later price change never reprices earlier requests.
-func (h *Harness) price(u *log.Usage, c Connection, id string) {
+func (h *Harness) price(u *log.Usage, c Connection, o log.Options) {
 	if u == nil {
 		return
+	}
+	id := o.Model
+	// Only the Messages API counts what is kept for an hour apart. Over the others the
+	// server took the request with it.
+	if API(o.API) != APIMessages && o.Cache == string(CacheHour) && !slices.ContainsFunc(o.Without, isOfCache) {
+		u.CacheWriteHour = u.CacheWrite
 	}
 	if u.Model == id || len(u.Model) > maxServed {
 		u.Model = ""
@@ -31,7 +39,7 @@ func (h *Harness) price(u *log.Usage, c Connection, id string) {
 		return
 	}
 	p, source := h.prices(c, id, u.Model)
-	if usd, ok := estimate(p, u.Input, u.Output, u.CacheRead, u.CacheWrite); ok {
+	if usd, ok := estimate(p, u.Input, u.Output, u.CacheRead, u.CacheWrite, u.CacheWriteHour); ok {
 		u.Estimate, u.PriceSource = usd, source
 	}
 }
@@ -42,24 +50,26 @@ func (h *Harness) price(u *log.Usage, c Connection, id string) {
 // must stop using it on opt-out and take a new snapshot after a refresh.
 //
 // Estimates use the maker's API rates in USD for a bare model ID or MAKER/MODEL.
-// The four token counts are disjoint, as in Usage. Missing rates for any tokens
-// used, negative counts or no tokens give ok false. A known zero price gives ok true.
+// The four token counts are disjoint, as in Usage. All that was written to the cache
+// is taken to be kept for five minutes. Missing rates for any tokens used, negative
+// counts or no tokens give ok false. A known zero price gives ok true.
 func (h *Harness) CatalogEstimator() func(model string, input, output, cacheRead, cacheWrite int64) (usd float64, ok bool) {
 	list := h.publicList()
 	if list == nil {
 		return nil
 	}
 	return func(model string, input, output, cacheRead, cacheWrite int64) (float64, bool) {
-		return estimate(list.Prices(model), input, output, cacheRead, cacheWrite)
+		return estimate(list.Prices(model), input, output, cacheRead, cacheWrite, 0)
 	}
 }
 
-// cachesUnasked says whether a model caches a chat without being told to. Prices show
-// it: there is one for reading from the cache, and nobody has one for writing to it.
-// A list may have forgotten that one, and then each request would cost the whole chat
+// cachePrices says whether anybody has a price for reading from a model's cache, and
+// for writing to it. One for reading alone shows that the model caches a chat unasked.
+// A list may have forgotten the other, and then each request would cost the whole chat
 // again. So all of the lists are looked at, and where none has a price for reading the
-// field is sent: a server that doesn't take it costs one more request, and only once.
-func (h *Harness) cachesUnasked(c Connection, l connect.Listing, m Model) bool {
+// server is asked to cache: if it doesn't take that, it costs one more request, and only
+// once.
+func (h *Harness) cachePrices(c Connection, l connect.Listing, m Model) (reads, writes bool) {
 	all := []*Prices{c.Models[m.ID].Prices, m.Prices}
 	if l.Public != nil {
 		all = append(all, l.Public(m.ID).Prices)
@@ -67,20 +77,20 @@ func (h *Harness) cachesUnasked(c Connection, l connect.Listing, m Model) bool {
 	if list := h.publicList(); list != nil {
 		all = append(all, list.Prices(m.ID)) // the maker's, beside those at this address
 	}
-	reads := false
 	for _, p := range all {
-		if p == nil || p.Check() != nil {
-			continue
+		if p != nil && p.Check() == nil {
+			reads = reads || p.CacheRead != nil
+			writes = writes || p.CacheWrite != nil && *p.CacheWrite > 0
 		}
-		if p.CacheWrite != nil && *p.CacheWrite > 0 {
-			return false
-		}
-		reads = reads || p.CacheRead != nil
 	}
-	return reads
+	return reads, writes
 }
 
-func estimate(p *Prices, input, output, cacheRead, cacheWrite int64) (float64, bool) {
+// isOfCache says whether a field is one without which nothing is kept for an hour.
+func isOfCache(field string) bool { return field == api.CacheMark || field == api.CacheTTL }
+
+// estimate takes hour as a part of cacheWrite.
+func estimate(p *Prices, input, output, cacheRead, cacheWrite, hour int64) (float64, bool) {
 	if p == nil || p.Check() != nil {
 		return 0, false
 	}
@@ -90,7 +100,7 @@ func estimate(p *Prices, input, output, cacheRead, cacheWrite int64) (float64, b
 		n    int64
 		rate *float64
 	}{
-		{input, p.Input}, {output, p.Output}, {cacheRead, p.CacheRead}, {cacheWrite, p.CacheWrite},
+		{input, p.Input}, {output, p.Output}, {cacheRead, p.CacheRead}, {cacheWrite - hour, p.CacheWrite}, {hour, p.Hour()},
 	} {
 		if part.n == 0 {
 			continue

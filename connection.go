@@ -33,6 +33,9 @@ type (
 	Said = connect.Said
 	// Prices are USD per million tokens for estimates when the server gives no cost.
 	Prices = connect.Prices
+	// Cache is how long a server is asked to keep a chat for the next request. The hour
+	// costs more to write.
+	Cache = connect.Cache
 	// Source is who said something of a model.
 	Source = connect.Source
 )
@@ -52,6 +55,12 @@ const (
 	APIMessages  = connect.Messages  // Anthropic Messages
 	APIResponses = connect.Responses // OpenAI Responses
 	APIChat      = connect.Chat      // OpenAI Chat Completions
+)
+
+// The times for which a chat can be cached.
+const (
+	CacheMinutes = connect.CacheMinutes // five, the least
+	CacheHour    = connect.CacheHour
 )
 
 // Options pick the model that is asked.
@@ -291,7 +300,13 @@ func (h *Harness) optionsFor(c Connection, l connect.Listing, o Options, over AP
 		Connection: o.Connection, API: string(m.API), URL: c.Address(), Model: o.Model, Effort: o.Effort,
 		Window: m.Limits.Window, Output: m.Limits.Output, Without: l.Found[o.Model][m.API].Without,
 	}
-	picked.AutoCache = m.API != APIMessages && h.cachesUnasked(c, l, m)
+	reads, writes := h.cachePrices(c, l, m)
+	picked.AutoCache = m.API != APIMessages && reads && !writes
+	// An hour is asked for by itself only where writing has a price: there the server
+	// is likely to know it. What the user says goes wherever the mark does.
+	if c.Cache == CacheHour && !picked.AutoCache || c.Cache == "" && h.config.Cache != CacheMinutes && writes {
+		picked.Cache = string(CacheHour)
+	}
 	if c.Limits[o.Model].Output == 0 {
 		picked.Asked = l.Found[o.Model][m.API].Asked
 	}

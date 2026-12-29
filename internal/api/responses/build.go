@@ -28,6 +28,7 @@ const (
 
 // Optional has them, those first that the fewest servers know.
 var Optional = []api.Optional{
+	api.OptionalTTL,
 	{Name: api.CacheMark, Words: []string{api.CacheMark}, Guess: true},
 	{Name: cacheKey, Words: []string{cacheKey}, Guess: true},
 	{Name: summary, Words: []string{summary, "reasoning summar", "'summary'", "'reasoning'"}, Guess: true},
@@ -43,21 +44,17 @@ func New(conn api.Connection) *Adapter { return &Adapter{conn} }
 // The order of the fields is the order they are sent in.
 
 type body struct {
-	Model        string     `json:"model"`
-	Stream       bool       `json:"stream"`
-	Store        bool       `json:"store"` // the chat is ours to keep
-	MaxOutput    int64      `json:"max_output_tokens,omitempty"`
-	Reasoning    *reasoning `json:"reasoning,omitempty"`
-	Include      []string   `json:"include,omitempty"`
-	CacheKey     string     `json:"prompt_cache_key,omitempty"`
-	CacheControl *kind      `json:"cache_control,omitempty"`
-	Tools        []tool     `json:"tools"`
-	ToolChoice   string     `json:"tool_choice,omitempty"`
-	Input        []any      `json:"input"`
-}
-
-type kind struct {
-	Type string `json:"type"`
+	Model        string            `json:"model"`
+	Stream       bool              `json:"stream"`
+	Store        bool              `json:"store"` // the chat is ours to keep
+	MaxOutput    int64             `json:"max_output_tokens,omitempty"`
+	Reasoning    *reasoning        `json:"reasoning,omitempty"`
+	Include      []string          `json:"include,omitempty"`
+	CacheKey     string            `json:"prompt_cache_key,omitempty"`
+	CacheControl *api.CacheControl `json:"cache_control,omitempty"`
+	Tools        []tool            `json:"tools"`
+	ToolChoice   string            `json:"tool_choice,omitempty"`
+	Input        []any             `json:"input"`
 }
 
 type reasoning struct {
@@ -110,7 +107,7 @@ type resultItem struct {
 // Build makes the body of a request.
 func (a *Adapter) Build(r api.Request) ([]byte, error) {
 	takes := func(field string) bool { return !slices.Contains(r.Without, field) }
-	b := body{Model: r.Model, Stream: true, Tools: []tool{}}
+	b := body{Model: r.Model, Stream: true, Tools: []tool{}, CacheControl: r.CacheControl()}
 	if r.Typed { // else the server knows best, and what the model thinks would count too
 		b.MaxOutput = r.Output
 	}
@@ -126,9 +123,6 @@ func (a *Adapter) Build(r api.Request) ([]byte, error) {
 	}
 	if takes(cacheKey) {
 		b.CacheKey = r.Chat.CacheKey
-	}
-	if takes(api.CacheMark) && !r.AutoCache {
-		b.CacheControl = &kind{"ephemeral"}
 	}
 	for _, t := range r.Chat.Tools {
 		b.Tools = append(b.Tools, tool{"function", t.Name, t.Description, t.Schema, false})
