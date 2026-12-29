@@ -25,6 +25,19 @@ When the CLI exits, it stops any commands that still run.
 
 Run `deshi --help` for all commands and options.
 
+## Inspect images
+
+In a new chat, ask a model that accepts images to inspect a local file.
+For example, ask it to capture a page with a command and check the screenshot.
+The model calls `view_image` with an absolute path or a path relative to
+its chat directory. It needs no MCP server. Older chats keep their original
+tools, even after you resume or fork them.
+
+Deshi reads regular PNG, JPEG, GIF and WebP files up to 16 MiB, including
+files outside the project, with your permissions and without asking. It
+stores a copy in the chat and sends it to your model provider. The CLI
+sends the original bytes. Crop or resize large images first if needed.
+
 ## Resume a chat
 
 The CLI has no interactive mode. To continue the conversation, replace
@@ -128,7 +141,7 @@ deshi context ID --at 14 --text   # retained text immediately after record 14
 Review the output before sharing it. Even without text it can contain
 private file names, skill descriptions and tool definitions. Capabilities
 checks the current shared skill folders and cached MCP definitions without
-connecting. Usage includes explicit skill loads, Bash and MCP activity,
+connecting. Usage includes explicit skill loads, Bash, `view_image` and MCP activity,
 startup times and estimated result sizes.
 
 See [accounting and context](library.md#accounting-and-context) for what

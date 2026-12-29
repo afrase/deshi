@@ -122,7 +122,7 @@ func TestAForkOfAnOldChat(t *testing.T) {
 	data, err := os.ReadFile(path)
 	b.must(err)
 	first, rest, _ := strings.Cut(string(data), "\n")
-	old, _, _ := strings.Cut(strings.Replace(strings.Replace(first, `"v":2`, `"v":1`, 1), `"tools":[`, `"tool":`, 1), `,{"name":"mcp"`)
+	old, _, _ := strings.Cut(strings.Replace(strings.Replace(first, `"v":3`, `"v":1`, 1), `"tools":[`, `"tool":`, 1), `,{"name":"mcp"`)
 	old += "}"
 	b.must(os.WriteFile(path, []byte(old+"\n"+rest), 0o600))
 

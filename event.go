@@ -56,8 +56,8 @@ type Reply = engine.Reply
 // just the CommandResult.
 type Call = engine.Call
 
-// CommandStarted says that a command runs, or that a tool server is asked. That
-// one has no process here.
+// CommandStarted says that a command or tool runs. Only a shell command
+// has a PID. A local view_image call has a Tool but no Server.
 type CommandStarted = engine.CommandStarted
 
 // CommandResult is what the model is told of a call. Each Call gets one.

@@ -31,7 +31,7 @@ type SkillActivity struct {
 // ToolActivity separates local discovery, calls and rejected attempts.
 // StartupMS is included in time spent waiting. Repeats are per session.
 type ToolActivity struct {
-	Kind         string `json:"kind"` // bash, list, explain, call or rejected
+	Kind         string `json:"kind"` // bash, view_image, list, explain, call or rejected
 	Server       string `json:"server,omitempty"`
 	Tool         string `json:"tool,omitempty"`
 	Calls        int64  `json:"calls"`
@@ -188,6 +188,9 @@ func activity(rs []log.Record) Activity {
 func identify(c log.Call, started log.Command) (toolKey, []byte) {
 	if c.Tool == "" || c.Tool == log.Bash {
 		return toolKey{kind: "bash"}, []byte(c.Command)
+	}
+	if c.Tool == log.ViewImage && started.Server == "" && started.Tool == log.ViewImage {
+		return toolKey{kind: log.ViewImage}, c.Input
 	}
 	var q struct {
 		Server, Tool string

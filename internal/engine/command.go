@@ -57,8 +57,8 @@ func (s *Session) StopCommand(ctx context.Context, call string) error {
 		switch {
 		case c != nil:
 			return nil
-		case s.turn != nil && s.turn.command == nil && len(s.turn.calls) > 0 && s.turn.calls[0].Call == call && s.turn.calls[0].Tool == mcp:
-			return errors.New("a call to a tool server is ended only by Stop")
+		case s.turn != nil && s.turn.command == nil && len(s.turn.calls) > 0 && s.turn.calls[0].Call == call && s.turn.calls[0].Tool != "":
+			return errors.New("a tool call is ended only by Stop")
 		default:
 			return s.free()
 		}

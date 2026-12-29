@@ -85,7 +85,7 @@ func TestTheToolForServers(t *testing.T) {
 		`"required":["server"],"additionalProperties":false}}`
 	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")})
 	b.create().asks("Bake") // a chat without servers has it too
-	if body := string(b.last().Body); !strings.Contains(body, `},`+want+`],"messages"`) {
+	if body := string(b.last().Body); !strings.Contains(body, `},`+want+`,{`) {
 		t.Errorf("the request is %s", body)
 	}
 }
@@ -259,7 +259,7 @@ func TestStopDuringACall(t *testing.T) {
 			chat.say("Bake")
 			chat.wait("call", func([]Event) bool { return len(server.called()) == 1 })
 			// StopCommand must not say that it is gone.
-			if err := chat.StopCommand(t.Context(), "c1"); err == nil || err.Error() != "a call to a tool server is ended only by Stop" {
+			if err := chat.StopCommand(t.Context(), "c1"); err == nil || err.Error() != "a tool call is ended only by Stop" {
 				t.Errorf("StopCommand: %v", err)
 			}
 			b.must(chat.StopCommand(t.Context(), "c2")) // this one hasn't begun

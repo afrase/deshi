@@ -3,8 +3,9 @@
 deshi (弟子, Japanese for *apprentice*) is a coding agent for macOS and Linux.
 Run it from the terminal or [embed it in Go](docs/library.md).
 
-The model uses Bash to read files, edit code, and run tests. It can also
-call tools on your [MCP servers](docs/mcp.md). Each chat has an append-only
+The model uses Bash to read files, edit code, and run tests. It can inspect
+[local images](docs/cli.md#inspect-images) with `view_image` and call tools
+on your [MCP servers](docs/mcp.md). Each chat has an append-only
 log, so deshi can recover after a crash without repeating a command or
 tool call.
 

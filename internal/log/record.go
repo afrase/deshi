@@ -11,7 +11,9 @@ import (
 // Version is the format this code writes. A chat with a higher one can
 // only be read. A chat keeps the one it began with: those of format 1 have a
 // single tool, in Session.Tool, and go on.
-const Version = 2
+// Format 3 adds non-shell tools without a server. Earlier programs would
+// try to run those as shell commands and recover them as processes.
+const Version = 3
 
 // Record is one line of the log.
 type Record struct {
@@ -64,6 +66,9 @@ const Bash = "bash"
 
 // MCP is the single tool for all tool servers.
 const MCP = "mcp"
+
+// ViewImage reads a local picture without a shell or server.
+const ViewImage = "view_image"
 
 // Tool is a tool as the model is told of it. It goes into a request as it is.
 type Tool struct {
@@ -256,17 +261,17 @@ type Usage struct {
 // Command is a command that is about to run. Its process is there already, but
 // waits until this is written. Start and PID together name it after a restart.
 //
-// Or it is a call that is about to go to a tool server. That one has no
-// process here, and it is written before the server is asked.
+// Or it names a tool, with a server for MCP and none for a local read.
+// These have no process here. The record precedes the call.
 //
 // So a call without this record did nothing.
 type Command struct {
 	Call    string    `json:"call"`
 	Command string    `json:"command,omitempty"`
-	Server  string    `json:"server,omitempty"` // "" for a command
-	Tool    string    `json:"tool,omitempty"`   // the server's
+	Server  string    `json:"server,omitempty"` // "" for a local call
+	Tool    string    `json:"tool,omitempty"`   // "" for a shell command
 	PID     int       `json:"pid"`
-	Start   time.Time `json:"start"` // the process table's, not our clock's
+	Start   time.Time `json:"start"` // process start or time of the tool call
 	Out     string    `json:"out"`   // relative to the chat's folder
 }
 
