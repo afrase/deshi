@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/sys/unix"
 
 	"github.com/afrase/deshi/internal/mcp/mcptest"
@@ -282,8 +281,8 @@ func TestStructuredContent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var answer sdk.CallToolResult
-		if err := json.Unmarshal(raw, &answer); err != nil {
+		var answer toolResult
+		if err := unpack(raw, &answer); err != nil {
 			t.Fatal(err)
 		}
 		if got := resultOf(&answer).Text; got != c.want {
@@ -308,12 +307,12 @@ func TestSecretsInAnswers(t *testing.T) {
 
 func TestSecretsBesideTheText(t *testing.T) {
 	const secret = `rye"and\oat"`
-	r := resultOf(&sdk.CallToolResult{
+	r := resultOf(&toolResult{
 		IsError:           true,
 		StructuredContent: map[string]any{"key": secret},
-		Content: []sdk.Content{
-			&sdk.TextContent{Text: "refused: " + secret},
-			&sdk.EmbeddedResource{Resource: &sdk.ResourceContents{URI: "garden://" + secret + "/plan", MIMEType: "text/" + secret, Blob: []byte("%PDF")}},
+		Content: []content{
+			{Type: "text", Text: "refused: " + secret},
+			{Type: "resource", Resource: &resource{URI: "garden://" + secret + "/plan", MIMEType: "text/" + secret, Blob: []byte("%PDF")}},
 		},
 	})
 	r.clean(newBlank(Config{Secrets: []string{secret}}))

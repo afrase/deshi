@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -24,6 +24,7 @@ const (
 // agent makes the requests of a sign-in.
 type agent struct {
 	server *url.URL // the tool server
+	auth   *url.URL // metadata address from the user, if any
 	local  bool     // it is on this machine
 	http   *http.Client
 	clean  func(string) string // takes tokens out of a text
@@ -40,6 +41,9 @@ func newAgent(s Server, use *http.Client, clean func(string) string) (*agent, er
 	if err := a.safe(origin(u)); err != nil {
 		return nil, fmt.Errorf("a sign-in is not possible over its address: %w", err)
 	}
+	if s.MetadataURL != "" {
+		a.auth, _ = url.Parse(s.MetadataURL) // given checks it before use
+	}
 	next := use.Transport
 	if next == nil {
 		next = http.DefaultTransport
@@ -49,12 +53,30 @@ func newAgent(s Server, use *http.Client, clean func(string) string) (*agent, er
 }
 
 func isLoopback(host string) bool {
-	ip := net.ParseIP(host)
-	host = strings.ToLower(host)
-	return ip != nil && ip.IsLoopback() || host == "localhost" || strings.HasSuffix(host, ".localhost")
+	ip, _ := netip.ParseAddr(host)
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	return ip.IsLoopback() || host == "localhost" || strings.HasSuffix(host, ".localhost")
+}
+
+// Shared carrier addresses aren't public either, though IsPrivate excludes them.
+var shared = netip.MustParsePrefix("100.64.0.0/10")
+
+func nonPublic(host string) bool {
+	ip, err := netip.ParseAddr(strings.TrimSuffix(host, "."))
+	if err != nil {
+		return false // a name, not an IP literal
+	}
+	ip = ip.Unmap()
+	return !ip.IsGlobalUnicast() || ip.IsPrivate() || shared.Contains(ip)
 }
 
 func origin(u *url.URL) string { return u.Scheme + "://" + u.Host }
+
+// A private server or issuer is allowed only at a configured origin. A
+// challenge, metadata document or redirect cannot add another one.
+func (a *agent) configured(u *url.URL) bool {
+	return a.server != nil && sameOrigin(u, a.server) || a.auth != nil && sameOrigin(u, a.auth)
+}
 
 // safe refuses an address over which others could listen. And a server that is
 // somewhere else has no business with what runs on this machine.
@@ -70,6 +92,8 @@ func (a *agent) safe(address string) error {
 		if u.Scheme == "http" || u.Scheme == "https" {
 			return nil
 		}
+	case nonPublic(u.Hostname()) && !a.configured(u):
+		return errors.New("it leads to a non-public address")
 	case u.Scheme == "https":
 		return nil
 	}

@@ -2,12 +2,6 @@
 // authorization of the Model Context Protocol says it: OAuth 2.1 with a browser,
 // PKCE and a token that is only for that server. It keeps what comes of it in the
 // system's key store, and puts it on the requests.
-//
-// Of the SDK it uses what reads the challenge and the metadata. The SDK's own
-// handler for all of it can't keep a client that was registered, refreshes
-// without saying for which server, and sends a code or a refresh token a second
-// time in another form if the first one is refused, which some servers take for
-// a theft.
 package signin
 
 import (

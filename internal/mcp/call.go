@@ -9,10 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
-
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Result is what a server answered to a call.
@@ -33,36 +29,7 @@ type File struct {
 	URI  string // what the server calls it, "" for a picture or a sound
 }
 
-// callKey is for the delivery of a call. It becomes that of a request only for
-// the call itself: a list that the SDK asks for in between is no news of it.
-type callKey struct{}
-
-type callOnce struct {
-	*delivery
-
-	begun atomic.Bool
-}
-
 var errAgain = errors.New("the server refused it since its tools have changed. They are known now, so it can be called again")
-
-// once lets a call through to the server a single time. The SDK would repeat
-// one by itself if the server says that it was built from an old list. And no
-// list is kept for later by the SDK: whoever asks wants to know it now.
-func once(next sdk.MethodHandler) sdk.MethodHandler {
-	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
-		if call, ok := ctx.Value(callKey{}).(*callOnce); ok && method == "tools/call" {
-			if !call.begun.CompareAndSwap(false, true) {
-				return nil, errAgain
-			}
-			ctx = context.WithValue(ctx, deliveryKey{}, call.delivery)
-		}
-		result, err := next(ctx, method, req)
-		if list, ok := result.(*sdk.ListToolsResult); ok && err == nil {
-			list.TTLMs = 0
-		}
-		return result, err
-	}
-}
 
 // Call runs a tool with arguments that are a JSON object. alive is called for
 // each sign of life. ctx ends the wait, and the server is told then. It has no
@@ -88,15 +55,19 @@ func (c *Client) Call(ctx context.Context, tool string, arguments json.RawMessag
 	if len(arguments) == 0 {
 		arguments = json.RawMessage("{}")
 	}
-	params := &sdk.CallToolParams{Name: tool, Arguments: arguments}
-	params.SetProgressToken(token)
-
-	d := &delivery{over: wait.Done()}
-	result, err := c.session.CallTool(context.WithValue(wait, callKey{}, &callOnce{delivery: d}), params)
+	m := c.request("tools/call", object{"name": tool, "arguments": arguments, "_meta": object{"progressToken": token}})
+	var paths bindings
+	if c.version == modern {
+		paths = c.bindingsFor(tool)
+		m.headers = paths.headersFor(tool, arguments)
+	}
+	d := &delivery{}
+	var result toolResult
+	err := c.ask(context.WithValue(wait, deliveryKey{}, d), m, &result)
 	defer c.afterCall()
 	if err == nil {
 		soon(cancel)
-		r := resultOf(result)
+		r := resultOf(&result)
 		if r.Failed { // what a tool that worked says is its own, and stays as it is
 			r.clean(c.clean)
 		}
@@ -111,13 +82,18 @@ func (c *Client) Call(ctx context.Context, tool string, arguments json.RawMessag
 		}
 		return Result{}, wrong
 	}
-	if errors.Is(err, errAgain) {
-		wrong.NotRun, wrong.Text = true, errAgain.Error()
-		return Result{}, wrong
+	// A header mismatch is an explicit refusal. Refresh the definitions
+	// for the next call, never resend this one.
+	answer := wrong.refusal(err)
+	if answer != nil && answer.Code == headerMismatch && c.version == modern {
+		if c.Refresh(ctx) == nil && !reflect.DeepEqual(paths, c.bindingsFor(tool)) {
+			wrong.NotRun, wrong.Text, wrong.Said = true, errAgain.Error(), ""
+			return Result{}, wrong
+		}
 	}
-	if answer := said(err); answer != nil && wrong.Status == 0 {
+	if answer != nil && wrong.Status == 0 {
 		return Result{
-			Text: c.clean.Replace(answer.Message), Failed: true, BadArguments: answer.Code == jsonrpc.CodeInvalidParams,
+			Text: c.clean.Replace(answer.Message), Failed: true, BadArguments: answer.Code == invalidParams,
 		}, nil
 	}
 	if why := c.why(); why != nil && wrong.Text == context.Canceled.Error() {
@@ -194,23 +170,40 @@ func (c *Client) progress(token string) {
 	alive()
 }
 
-func resultOf(answer *sdk.CallToolResult) Result {
-	if answer.NeedsInput() {
+type toolResult struct {
+	ResultType        string
+	IsError           bool
+	Content           []content
+	StructuredContent any
+}
+
+type content struct {
+	Type, Text, MIMEType          string
+	Name, Title, Description, URI string
+	Data                          []byte
+	Resource                      *resource
+}
+
+type resource struct {
+	URI, Text, MIMEType string
+	Blob                []byte
+}
+
+func resultOf(answer *toolResult) Result {
+	if answer.ResultType == "input_required" {
 		return Result{Text: "The server wants to ask the user something first, and that is not possible here.", Failed: true}
 	}
 	result := Result{Failed: answer.IsError}
 	var texts []string
 	for _, content := range answer.Content {
-		switch content := content.(type) {
-		case *sdk.TextContent:
+		switch content.Type {
+		case "text":
 			texts = append(texts, content.Text)
-		case *sdk.ImageContent:
+		case "image", "audio":
 			result.Files = append(result.Files, File{Type: content.MIMEType, Data: content.Data})
-		case *sdk.AudioContent:
-			result.Files = append(result.Files, File{Type: content.MIMEType, Data: content.Data})
-		case *sdk.ResourceLink:
+		case "resource_link":
 			texts = append(texts, linkText(content))
-		case *sdk.EmbeddedResource:
+		case "resource":
 			switch resource := content.Resource; {
 			case resource == nil:
 			case resource.Blob != nil:
@@ -219,7 +212,7 @@ func resultOf(answer *sdk.CallToolResult) Result {
 				texts = append(texts, resource.URI+":\n"+resource.Text)
 			}
 		default: // the others are for what this client doesn't offer
-			texts = append(texts, fmt.Sprintf("[something of the type %T]", content))
+			texts = append(texts, fmt.Sprintf("[something of the type %q]", content.Type))
 		}
 	}
 	result.Text = strings.Join(texts, "\n")
@@ -266,7 +259,7 @@ func says(texts []string, data any) bool {
 		}
 		var read any
 		d := json.NewDecoder(strings.NewReader(text))
-		d.UseNumber() // as the SDK has read data
+		d.UseNumber() // as unpack has read data
 		return d.Decode(&read) == nil && !d.More() && reflect.DeepEqual(read, data)
 	}
 	if slices.ContainsFunc(texts, func(text string) bool { return same(text, data) }) || same(strings.Join(texts, "\n"), data) {
@@ -277,7 +270,7 @@ func says(texts []string, data any) bool {
 }
 
 // linkText names a file that the server has, for whoever can get it.
-func linkText(link *sdk.ResourceLink) string {
+func linkText(link content) string {
 	name := link.Title
 	if name == "" {
 		name = link.Name

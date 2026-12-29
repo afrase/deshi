@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
-
 	"github.com/afrase/deshi/internal/mcp/mcptest"
 )
 
@@ -85,22 +83,18 @@ func TestServerThatDoesNotRead(t *testing.T) {
 	}
 	defer func() { _ = r.Close() }()
 	p := &process{in: w, writing: make(chan struct{}, 1)}
-	id, err := jsonrpc.MakeID("1")
-	if err != nil {
-		t.Fatal(err)
-	}
 	long, _ := json.Marshal(strings.Repeat("flour ", 1<<20))
 	d := &delivery{}
 	ctx, cancel := context.WithCancel(context.WithValue(t.Context(), deliveryKey{}, d))
-	d.over = ctx.Done()
+
 	go func() {
 		_, _ = r.Read(make([]byte, 1))
 		cancel()
 	}()
-	if err := p.write(ctx, &jsonrpc.Request{ID: id, Method: "tools/call", Params: long}); err == nil || !d.sent {
+	if err := p.write(ctx, message{RPC: "2.0", ID: json.RawMessage("1"), Method: "tools/call", Params: long}); err == nil || !d.sent {
 		t.Errorf("the write: %v, sent: %v", err, d.sent)
 	}
-	if err := p.write(t.Context(), &jsonrpc.Request{Method: "ping"}); err == nil {
+	if err := p.write(t.Context(), message{RPC: "2.0", Method: "ping"}); err == nil {
 		t.Error("another message went behind half of one")
 	}
 }

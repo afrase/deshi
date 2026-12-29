@@ -12,9 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/afrase/deshi/internal/shell"
 )
 
@@ -29,7 +26,7 @@ const late = 200 * time.Millisecond
 var errTooLong = fmt.Errorf("it sent a message of more than %d MiB", maxMessage>>20)
 
 // process is a server that runs on this computer and speaks over its input and
-// output. The SDK gets whole messages from it and never sees what else it writes.
+// output. Only whole JSON-RPC messages reach a waiting caller.
 type process struct {
 	program *shell.Program
 	in      *os.File
@@ -37,13 +34,12 @@ type process struct {
 	sieve   *sieve
 	last    tail // of what it wrote that was no message
 
-	messages chan jsonrpc.Message
-	silent   chan struct{} // closed when its output has ended
-	err      error         // why; set before silent is closed
-	quiet    chan struct{} // closed when the last words are in too
-	dropped  chan struct{} // closed when nobody wants its messages any more
-	drop     sync.Once
-	writing  chan struct{} // holds a word while someone writes
+	mu      sync.Mutex
+	waiting map[string]chan message
+	silent  chan struct{} // closed when its output has ended
+	err     error         // why; set before silent is closed
+	quiet   chan struct{} // closed when the last words are in too
+	writing chan struct{} // holds a word while someone writes
 }
 
 // startProcess runs the server. It gives errors in words for the user.
@@ -74,11 +70,10 @@ func startProcess(config Config, clean blank, sieve *sieve) (*process, error) {
 	closeAll([]*os.File{stdin, stdout, stderr})
 	p := &process{
 		program: program, in: in, clean: clean, sieve: sieve,
-		messages: make(chan jsonrpc.Message),
-		silent:   make(chan struct{}),
-		quiet:    make(chan struct{}),
-		dropped:  make(chan struct{}),
-		writing:  make(chan struct{}, 1),
+		waiting: make(map[string]chan message),
+		silent:  make(chan struct{}),
+		quiet:   make(chan struct{}),
+		writing: make(chan struct{}, 1),
 	}
 	go func() {
 		defer close(p.silent)
@@ -131,14 +126,16 @@ func (p *process) listen(out io.Reader) error {
 			p.last.add(line)
 		}
 		for _, m := range messages {
-			if !p.sieve.lets(m) {
+			if m.Method != "" {
+				p.sieve.handle(m, p)
 				continue
 			}
-			select {
-			case p.messages <- m:
-			case <-p.dropped:
-				return io.EOF
+			p.mu.Lock()
+			if to := p.waiting[string(m.ID)]; to != nil {
+				delete(p.waiting, string(m.ID))
+				to <- m
 			}
+			p.mu.Unlock()
 		}
 		if err != nil {
 			return io.EOF
@@ -162,7 +159,7 @@ func readLine(r *bufio.Reader) ([]byte, error) {
 
 // decode gives the messages in a line, and none if it is something else. Older
 // versions of the protocol allow several in one.
-func decode(line []byte) []jsonrpc.Message {
+func decode(line []byte) []message {
 	line = bytes.TrimSpace(line)
 	if len(line) == 0 {
 		return nil
@@ -171,9 +168,9 @@ func decode(line []byte) []jsonrpc.Message {
 	if line[0] == '[' && json.Unmarshal(line, &parts) != nil {
 		return nil
 	}
-	var messages []jsonrpc.Message
+	var messages []message
 	for _, part := range parts {
-		if m, err := jsonrpc.DecodeMessage(part); err == nil {
+		if m, ok := parseMessage(part); ok {
 			messages = append(messages, m)
 		}
 	}
@@ -182,11 +179,8 @@ func decode(line []byte) []jsonrpc.Message {
 
 // write hands the server a message. It returns when ctx is done, also if the
 // server doesn't read.
-func (p *process) write(ctx context.Context, m jsonrpc.Message) error {
-	if r, ok := m.(*jsonrpc.Response); ok {
-		defer p.sieve.answered(r.ID)
-	}
-	data, err := jsonrpc.EncodeMessage(m)
+func (p *process) write(ctx context.Context, m message) error {
+	data, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
@@ -209,7 +203,7 @@ func (p *process) write(ctx context.Context, m jsonrpc.Message) error {
 		<-gaveUp
 		_ = p.in.SetWriteDeadline(time.Time{})
 	}
-	if r, ok := m.(*jsonrpc.Request); ok && r.IsCall() && n > 0 {
+	if m.call() && n > 0 {
 		deliveryOf(ctx).handedOver()
 	}
 	if err != nil && n > 0 {
@@ -218,20 +212,46 @@ func (p *process) write(ctx context.Context, m jsonrpc.Message) error {
 	return err
 }
 
-func (p *process) begin() sdk.Transport { return &pipe{process: p, closed: make(chan struct{})} }
-
-// leave closes the server's input, which ends all that waits for it to read.
-func (p *process) leave() {
-	p.drop.Do(func() { close(p.dropped) })
-	_ = p.in.Close()
+// send registers a waiter before writing. The reader never waits for a
+// caller, even if cancellation and its answer arrive together.
+func (p *process) send(ctx context.Context, m message) (message, error) {
+	if !m.call() {
+		return message{}, p.write(ctx, m)
+	}
+	answer := make(chan message, 1)
+	id := string(m.ID)
+	p.mu.Lock()
+	p.waiting[id] = answer
+	p.mu.Unlock()
+	defer func() { p.mu.Lock(); delete(p.waiting, id); p.mu.Unlock() }()
+	if err := p.write(ctx, m); err != nil {
+		return message{}, err
+	}
+	select {
+	case got := <-answer:
+		return got, nil
+	case <-ctx.Done():
+		return message{}, ctx.Err()
+	case <-p.silent:
+		// A server can close its output immediately after its last answer.
+		select {
+		case got := <-answer:
+			return got, nil
+		default:
+			return message{}, p.err
+		}
+	}
 }
 
-// end returns when nothing of the server is left.
-func (p *process) end(session io.Closer) {
-	p.leave()
-	if session != nil {
-		_ = session.Close()
+// A legacy server already has a way to send notifications on stdout.
+func (p *process) watch(ctx context.Context, m message) {
+	if m.call() {
+		_ = p.write(ctx, m)
 	}
+}
+
+func (p *process) end() {
+	_ = p.in.Close()
 	p.program.Stop()
 	<-p.quiet
 }
@@ -280,48 +300,3 @@ func (p *process) wrong(d *delivery, err error) *Error {
 }
 
 func (p *process) words() string { return p.last.words(p.clean) }
-
-// pipe is one connection of the SDK over the process. It may have a second one,
-// if the server refuses to begin in the way that the first one did.
-type pipe struct {
-	*process
-
-	closed chan struct{}
-	once   sync.Once
-}
-
-func (c *pipe) Connect(context.Context) (sdk.Connection, error) { return c, nil }
-
-func (c *pipe) SessionID() string { return "" }
-
-func (c *pipe) Read(ctx context.Context) (jsonrpc.Message, error) {
-	select {
-	case <-c.closed:
-		return nil, io.EOF
-	default:
-	}
-	select {
-	case m := <-c.messages:
-		return m, nil
-	case <-c.silent:
-		return nil, c.err
-	case <-c.closed:
-		return nil, io.EOF
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func (c *pipe) Write(ctx context.Context, m jsonrpc.Message) error {
-	select {
-	case <-c.closed:
-		return io.ErrClosedPipe
-	default:
-		return c.write(ctx, m)
-	}
-}
-
-func (c *pipe) Close() error {
-	c.once.Do(func() { close(c.closed) })
-	return nil
-}

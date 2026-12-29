@@ -1,6 +1,6 @@
 // Package mcptest is a tool server for tests that does what it is told, also
 // what no server should do. It runs as a program or behind an HTTP address, and
-// it speaks the protocol by itself, so that a fault of an SDK shows.
+// it speaks the protocol by itself, independently of the client.
 package mcptest
 
 import (
@@ -20,15 +20,16 @@ const (
 // Script says how a server behaves. The zero Script speaks both eras and does
 // everything right. The rest is up to its tools: see Tools.
 type Script struct {
-	Era     string // "old" or "new" for a server that knows only that one
-	Extra   int    // how many tools it has besides its own: extra_1 and so on
-	Page    int    // how many of them it gives at a time; 0 is all
-	About   string // its instructions
-	More    string // a JSON list of tools that stand before its own and do nothing
-	Mute    string // a method that it never answers
-	Endless bool   // its list of tools has no last page
-	Restive bool   // it says with each list that its tools have changed
-	Flood   string // a method that it sends without an end, "ping" as a request; it writes "flooded" at the 50,000th
+	Era        string // "old" or "new" for a server that knows only that one
+	Extra      int    // how many tools it has besides its own: extra_1 and so on
+	Page       int    // how many of them it gives at a time; 0 is all
+	About      string // its instructions
+	More       string // a JSON list of tools that stand before its own and do nothing
+	RefuseInit string // why it refuses initialize, even on an old server
+	Mute       string // a method that it never answers
+	Endless    bool   // its list of tools has no last page
+	Restive    bool   // it says with each list that its tools have changed
+	Flood      string // a method that it sends without an end, "ping" as a request; it writes "flooded" at the 50,000th
 
 	// Only of a program:
 	Rubbish  string // it prints that first
@@ -143,6 +144,8 @@ func (c *core) handle(ctx context.Context, m message, back line) {
 		"instructions": c.script.About,
 	}
 	switch {
+	case m.Method == "initialize" && c.script.RefuseInit != "":
+		back.send(refusal(m.ID, -32000, c.script.RefuseInit, nil))
 	case m.Method == "initialize" && c.script.Era != "new":
 		about["protocolVersion"] = OldVersion
 		back.send(answer(m.ID, about))
