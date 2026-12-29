@@ -19,7 +19,8 @@ type Tool struct {
 	// Asks says that the tool waits for the user. A message that they send
 	// meanwhile takes the question back at once, and what the model called after
 	// it in the same reply doesn't run: it was written before the answer.
-	Asks bool
+	Asks  bool
+	prune bool // only PruneContextTool; never from a server on the wire
 }
 
 // ToolResult is what a tool gave.

@@ -191,7 +191,8 @@ type CommandEnded struct {
 
 // Shrunk says that old images and outputs were taken out of what the model
 // is sent. They are still in the chat. New says that it is only pictures that
-// calls just gave, and that the server didn't take.
+// calls just gave, and that the server didn't take. Why is ShrinkByModel
+// for a selection by the model, otherwise the reason for a retry.
 type Shrunk struct {
 	New     bool   `json:"new,omitempty"`
 	Why     string `json:"why"`

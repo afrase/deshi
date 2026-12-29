@@ -31,6 +31,7 @@ type turn struct {
 	cuts    int        // how many replies in a row were cut inside a call
 	calls   []log.Call // of the last reply, those without a result
 	command *command   // the one that runs in front
+	prune   []string   // nil: not asked; empty: applied; else calls to prune after success
 	asks    bool       // or the call in front is a question to the user
 	steers  []*steer   // the messages that wait for the next step
 	end     *log.End   // set when the turn is to end as soon as it isn't busy
@@ -332,6 +333,9 @@ func (s *Session) finish() {
 	t := s.turn
 	for len(t.calls) > 0 {
 		s.answer(log.Result{Call: t.calls[0].Call, How: log.HowNotRun, Text: notRun(t.end.How)})
+	}
+	if err := s.finishPruning(t); err != nil {
+		t.end.How, t.end.Error = log.EndFailed, notWritten(err)
 	}
 	if err := s.settle(*t.end); err != nil {
 		t.unwritten = notWritten(err)

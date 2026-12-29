@@ -141,6 +141,26 @@ the model what to keep. If the server keeps refusing requests, call
 of the user's messages as the summary. It requires no model or network
 request.
 
+### Let the model choose tool outputs to omit
+
+To opt in, return `deshi.PruneContextTool()` from a host's
+[`ToolServer.Tools`](#provide-tools). Deshi handles this tool itself.
+Omit it to disable further calls, including in an open chat. This does
+not restore outputs omitted earlier.
+
+The model calls `prune_context` with `{}` to list up to 20 eligible results.
+It can select one batch per turn, for example `{"calls":["c1","c4"]}`.
+Only completed results the model has seen qualify. Deshi replaces tool
+images and text that saves at least 4 KiB with file references. It keeps
+exit status, tool calls, user messages and answers to questions.
+
+A `deshi.Shrunk` event with `Why == deshi.ShrinkByModel` marks the change.
+For the Messages API with signed thinking, deshi waits until the turn
+succeeds. Otherwise the next request uses the shorter context. Changing
+old input can invalidate cached tokens and earlier reasoning. The next
+request may cost more. [Rewind](#rewind-or-fork-a-chat) to before the change
+to restore the original context.
+
 ## Customize the system prompt
 
 Use `Config.System` to append instructions for your program. Use
