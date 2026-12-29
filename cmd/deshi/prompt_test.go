@@ -15,6 +15,14 @@ import (
 	"github.com/afrase/deshi/fake"
 )
 
+func TestLowerEffortNotice(t *testing.T) {
+	var errs bytes.Buffer
+	tellChanged(deshi.OptionsChanged{Refused: "ultra", Effort: "max"}, streams{err: &errs})
+	if got := errs.String(); got != "The server rejected effort ultra. Using max instead.\n" {
+		t.Errorf("got %q", got)
+	}
+}
+
 // Another program has a turn after the command has opened the chat. The answer to
 // that is not the one to print.
 func TestAnotherProgramAnswersFirst(t *testing.T) {

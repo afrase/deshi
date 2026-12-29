@@ -98,8 +98,8 @@ func (s *Session) Options() Options {
 // turn runs it is ErrRunning, and a *BusyError while another program works in
 // the chat.
 //
-// If the server refuses the effort, the turn goes on without one, and an
-// OptionsChanged says so.
+// If the server refuses the effort, OptionsChanged reports the lower level
+// it took instead, or an empty effort for the server's default.
 func (s *Session) SetOptions(ctx context.Context, o Options) error {
 	return s.ask(ctx, func() error {
 		if s.turn != nil {

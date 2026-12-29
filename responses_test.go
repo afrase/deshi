@@ -91,9 +91,10 @@ func TestResponsesRefusesAnEffort(t *testing.T) {
 	for name, c := range map[string]struct {
 		takes []string
 		want  []string
+		sent  string
 	}{
-		"one of them": {[]string{"low", "high"}, []string{"low", "high"}},
-		"all":         {nil, []string{}},
+		"one of them": {[]string{"low", "high"}, []string{"low", "high"}, "max|high|high"},
+		"all":         {nil, []string{}, "max|-|-"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")}, fake.Reply{fake.Text("Yes.")})
@@ -102,7 +103,7 @@ func TestResponsesRefusesAnEffort(t *testing.T) {
 			chat := b.createSilent("max")
 			chat.asks("Bake")
 			chat.asks("Again")
-			if got := b.efforts(); got != "max|-|-" {
+			if got := b.efforts(); got != c.sent {
 				t.Errorf("the requests had %s", got)
 			}
 			if m := b.loaf(); !slices.Equal(m.Efforts, c.want) || m.Efforts == nil || m.EffortsFrom != FromRefusal {

@@ -40,6 +40,10 @@ var samples = []struct {
 		`"k":"options","connection":"work","api":"messages","url":"https://api.example","model":"baker-1",` +
 			`"effort":"high","window":200000,"output":64000,"adaptive":true,"unsure":true,"efforts":["low","high"],"refused":"max"}`,
 	},
+	{
+		Options{Connection: "work", API: "messages", URL: "https://api.example", Model: "loaf", Effort: "high", Choices: []string{"low", "high"}},
+		`"k":"options","connection":"work","api":"messages","url":"https://api.example","model":"loaf","effort":"high","choices":["low","high"]}`,
+	},
 	{ // that there are no efforts is an answer too
 		Options{Connection: "work", API: "messages", URL: "https://api.example", Model: "baker-0", Efforts: []string{}},
 		`"k":"options","connection":"work","api":"messages","url":"https://api.example","model":"baker-0","efforts":[]}`,

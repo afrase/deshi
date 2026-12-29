@@ -11,9 +11,19 @@ import (
 // text.
 var Order = []API{Responses, Messages, Chat}
 
-// rank sorts levels that somebody has named in no order. No level is ever offered
-// because it stands here.
-var rank = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+// rank orders levels. No level is offered or tried just because it stands here.
+var rank = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+
+// LowerEffort gives the highest listed level strictly below the one refused.
+// Never guess the order of unfamiliar levels or turn reasoning off with "none".
+func LowerEffort(refused string, levels []string) string {
+	for i := slices.Index(rank, refused) - 1; i > 0; i-- {
+		if slices.Contains(levels, rank[i]) {
+			return rank[i]
+		}
+	}
+	return ""
+}
 
 // SortEfforts puts levels in their usual order, and at the end those that have none.
 func SortEfforts(levels []string) {

@@ -119,7 +119,7 @@ func TestARefusalOfWhatThePublicListSays(t *testing.T) {
 	if end := chat.ends(1); end.How != "done" {
 		t.Fatalf("it ended as %+v, %v", end, end.Error)
 	}
-	if got := b.asked() + " " + b.efforts(); got != "CRR high|high|-" {
+	if got := b.asked() + " " + b.efforts(); got != "CRR high|high|low" {
 		t.Errorf("it was asked over %s", got)
 	}
 	if m := b.loaf(); m.API != APIResponses || m.APIFrom != FromRefusal || slices.Contains(m.Efforts, "high") {

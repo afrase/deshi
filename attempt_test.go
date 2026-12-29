@@ -39,7 +39,8 @@ func TestLess(t *testing.T) {
 		"named after a guess":      {unsure, view.Proof{}, []string{"what?", "effort", "what?", "what?"}, "E, -, T no, T no"},
 		"named after a wrong one":  {unsure, view.Proof{}, []string{"what?", "what?", "what?", "effort", "what?", "thinking"}, "E, -, TE no, T, T no, -"},
 		"a guess after a name":     {unsure, view.Proof{}, []string{"thinking", "what?", "what?"}, "E, -, E no"},
-		"all is listed":            {listed, view.Proof{}, []string{"thinking", "effort", "what?"}, "TE no, T, T no"},
+		"all is listed":            {listed, view.Proof{}, []string{"thinking", "effort", "what?"}, "TE no, TE, TE no"},
+		"unknown effort field":     {listed, view.Proof{}, []string{"unknown parameter: reasoning.effort"}, "T"},
 		"all is proven":            {unsure, view.Proof{Effort: true, Thinking: true, Carries: true}, []string{"thinking", "effort"}, "TE no, TE no"},
 		"the effort is proven":     {unsure, view.Proof{Effort: true}, []string{"effort", "what?"}, "E, TE no"},
 		"it carries thinking":      {unsure, view.Proof{Effort: true, Carries: true}, []string{"signature in thinking", "what?"}, "EF, EF no"},
@@ -57,7 +58,7 @@ func TestLess(t *testing.T) {
 		a := newAttempt(c.options)
 		var got []string
 		for _, words := range c.words {
-			ok := a.less(c.proof, &log.Error{Status: 400, Message: words}, 7)
+			ok := a.less(c.proof, &log.Error{Status: 400, Kind: string(KindRefused), Message: words}, 7)
 			sent := ""
 			if a.options.Adaptive {
 				sent += "T"
@@ -78,7 +79,7 @@ func TestLess(t *testing.T) {
 				sent += " no"
 			}
 			got = append(got, sent)
-			if a.options.Refused != "" != (c.options.Effort != "" && a.options.Effort == "") || a.options.Unsure && !a.options.Adaptive {
+			if a.options.Refused != "" != (c.options.Effort != a.options.Effort) || a.options.Unsure && !a.options.Adaptive {
 				t.Errorf("%s: after %q the options are %+v", name, words, a.options)
 			}
 		}

@@ -297,6 +297,8 @@ func (h *Harness) optionsFor(c Connection, l connect.Listing, o Options, over AP
 	// What only the user has typed may be wrong.
 	if m.EffortsFrom == FromServer && !slices.Contains(c.Models[o.Model].Efforts, o.Effort) {
 		picked.Efforts = m.Efforts
+	} else if o.Effort != "" && len(m.Efforts) > 0 {
+		picked.Choices = m.Efforts
 	}
 	switch {
 	case m.API != APIMessages: // the others think without being asked

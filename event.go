@@ -54,7 +54,7 @@ type OptionsChanged struct {
 	Effort     string `json:"effort,omitempty"` // "" is the server's default
 	Limits     Limits `json:"limits,omitzero"`
 	Refused    string `json:"refused,omitempty"` // an effort that was picked and that the server didn't take
-	// Named are the efforts that it named when it did so. They may be those of its
+	// Named are the last efforts the server named during the retries. They may be those of its
 	// API and not all fit the model.
 	Named []string `json:"named,omitempty"`
 	API   API      `json:"api,omitempty"` // over which the model is asked

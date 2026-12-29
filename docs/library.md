@@ -79,7 +79,8 @@ all event types.
 - `deshi.RequestVoid` means an attempt produced no usable reply. Its
   `Again` field gives the next attempt time, or zero if no retry follows.
 - `deshi.OptionsChanged` reports changes such as an API switch or a
-  refusal of the requested effort.
+  refusal of the requested effort. On a refusal, `Refused` holds the original
+  choice and `Effort` the level that worked, or `""` for the server's default.
 - `deshi.TurnEnded` gives the outcome in `How`. Only `"done"` indicates
   success.
 
