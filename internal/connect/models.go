@@ -36,7 +36,8 @@ const (
 )
 
 // Found is what a server has said of a model in its refusals. It is only what
-// it named: a guess doesn't last.
+// it named, or a field that it spoke of and that proved to be the reason: any other
+// guess doesn't last.
 type Found struct {
 	No       bool     `json:"no,omitempty"`        // it doesn't take the model over this API
 	Efforts  []string `json:"efforts,omitempty"`   // that it takes

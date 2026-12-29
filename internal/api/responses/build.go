@@ -26,12 +26,12 @@ const (
 	encrypted = "reasoning.encrypted_content"
 )
 
-// Optional has them.
+// Optional has them, those first that the fewest servers know.
 var Optional = []api.Optional{
+	{Name: api.CacheMark, Words: []string{api.CacheMark}, Guess: true},
+	{Name: cacheKey, Words: []string{cacheKey}, Guess: true},
 	{Name: summary, Words: []string{summary, "reasoning summar", "'summary'", "'reasoning'"}, Guess: true},
 	{Name: include, Words: []string{"'include", encrypted, "encrypted content is not supported"}, Guess: true},
-	{Name: cacheKey, Words: []string{cacheKey}, Guess: true},
-	{Name: api.CacheMark, Words: []string{api.CacheMark}, Guess: true},
 }
 
 // Adapter is the api.Adapter for this API.

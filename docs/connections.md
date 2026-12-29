@@ -180,6 +180,20 @@ the other two APIs, it omits the field if a known price for the model
 covers cache reads and no known price covers cache writes. It checks your
 prices, the server's, and the catalog's.
 
+## Fields a server rejects
+
+deshi adds some optional fields, such as `cache_control` and
+`prompt_cache_key`. If the server rejects a field by name, deshi omits
+it from then on.
+
+If the server returns an error such as `400` without naming the field,
+deshi omits one field at a time until the request works. If the error
+mentions an unknown field, deshi remembers the last one it omitted for
+that model. Otherwise it forgets the result when the program ends.
+
+Refreshing the connection's model list with `deshi connect add` clears
+what deshi remembers.
+
 ## Request headers
 
 Chat requests include the chat ID in `X-Session-Id`. A header in the

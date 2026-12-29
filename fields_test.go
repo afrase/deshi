@@ -1,6 +1,7 @@
 package deshi
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,6 +21,56 @@ func (b *bakery) sentFields(names ...string) string {
 		all = append(all, sent)
 	}
 	return strings.Join(all, " ")
+}
+
+// A server may refuse a field and name only what is inside it. Ours go one by one then,
+// so that the others stay. What it said of a field is worth keeping for the next program
+// too. A word that may mean anything is not, nor is a fault that has passed.
+func TestAFieldThatNobodyNames(t *testing.T) {
+	yes := fake.Reply{fake.Text("Yes.")}
+	for name, c := range map[string]struct {
+		lacks, says string
+		first, then string // the fields of the first message's requests, and of another program's
+	}{
+		"inside it":      {"cache_control", "Failed to deserialize the JSON body: unknown field `type`, expected `ttl` at line 1", "csp sp", "sp"},
+		"a later one":    {"prompt_cache_key", "Extra inputs are not permitted", "csp sp p ", "cs"},
+		"no field":       {"cache_control", "what?", "csp sp", "csp sp"},
+		"unknown error":  {"cache_control", "an unknown error occurred", "csp sp", "csp sp"},
+		"named outright": {"store", "Unrecognized request argument supplied: 'store'", "csp cp", "cp"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBakery(t, nil, yes, yes, yes)
+			b.over(APIChat)
+			b.silent(fake.Model{Lacks: []string{c.lacks}, Refuses: fake.HTTPError{Status: 400, Body: `{"error":{"message":"` + c.says + `"}}`}})
+			fields := []string{"cache_control", "store", "prompt_cache_key"}
+			chat := b.createSilent("")
+			chat.asks("Bake")
+			if got := b.sentFields(fields...); got != c.first {
+				t.Errorf("the requests had %q", got)
+			}
+			chat.asks("Again") // this chat knows it
+			sent := len(b.posts())
+			chat.closeAndCompare()
+			next := b.again()
+			next.createSilent("").asks("Slice")
+			if got := strings.Join(strings.Split(b.sentFields(fields...), " ")[sent:], " "); got != c.then {
+				t.Errorf("after a restart the requests had %q", got)
+			}
+		})
+	}
+}
+
+// A server that fails has no word for the reason, and each try takes long. So all of the
+// fields go at once then.
+func TestFieldsOfAServerThatFails(t *testing.T) {
+	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")})
+	b.over(APIChat)
+	b.silent(fake.Model{Lacks: []string{"stream_options"}, Refuses: fake.HTTPError{Status: 500, Body: "what?"}})
+	b.createSilent("").asks("Bake")
+	sent := strings.Split(b.sentFields("cache_control", "store", "prompt_cache_key"), " ")
+	if n := len(sent); sent[n-1] != "" || slices.ContainsFunc(sent[:n-1], func(s string) bool { return s != "csp" }) {
+		t.Errorf("the requests had %q", sent)
+	}
 }
 
 // A price for reading from the cache and none for writing to it shows that a model

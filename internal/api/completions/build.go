@@ -26,14 +26,14 @@ const (
 	maxOutput  = "max_completion_tokens"
 )
 
-// Optional has them. The longest reply goes out by its older name where the newer
+// Optional has them, those first that the fewest servers know. The longest reply goes out by its older name where the newer
 // one is not known. The last one is what the server itself sent with a reply: a few
 // servers don't take it back.
 var Optional = []api.Optional{
-	{Name: usageAsked, Words: []string{usageAsked, "include_usage"}, Guess: true},
+	{Name: api.CacheMark, Words: []string{api.CacheMark}, Guess: true},
 	{Name: store, Words: []string{"'store'", `"store"`, "`store`"}, Guess: true},
 	{Name: cacheKey, Words: []string{cacheKey}, Guess: true},
-	{Name: api.CacheMark, Words: []string{api.CacheMark}, Guess: true},
+	{Name: usageAsked, Words: []string{usageAsked, "include_usage"}, Guess: true},
 	{Name: maxOutput, Words: []string{maxOutput}, Valued: true},
 	{Name: thought, Words: []string{
 		"property 'reasoning'", "property 'reasoning_content'", "property 'reasoning_details'", "property 'thinking_blocks'",

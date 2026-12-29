@@ -142,7 +142,7 @@ func TestAServerLacksFieldsOfChatCompletions(t *testing.T) {
 	}{
 		"one at a time": {nil, 5},
 		"all at once":   {fake.HTTPError{Status: 422, Body: `{"detail":[{"loc":["body","stream_options"]},{"loc":["body","store"]},{"loc":["body","prompt_cache_key"]},{"loc":["body","cache_control"]}]}`}, 2},
-		"in odd words":  {fake.HTTPError{Status: 400, Body: "what?"}, 2},
+		"in odd words":  {fake.HTTPError{Status: 400, Body: "what?"}, 5},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil, yes, yes, yes)
@@ -188,7 +188,7 @@ func TestTheOlderNameOfTheLongestReply(t *testing.T) {
 	c.closeAndCompare()
 
 	tooLong := fake.HTTPError{Status: 400, Body: `{"error":{"param":"max_completion_tokens","message":"max_completion_tokens is too large: 4000. This model supports at most 2000."}}`}
-	b = newBakery(t, nil, slices.Repeat([]fake.Step{tooLong}, 3)...)
+	b = newBakery(t, nil, slices.Repeat([]fake.Step{tooLong}, 6)...)
 	b.over(APIChat)
 	b.silent(fake.Model{})
 	b.edit(func(c *Connection) { c.Limits = map[string]Limits{"loaf": {Output: 4000}} })
