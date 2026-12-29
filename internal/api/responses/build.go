@@ -19,10 +19,9 @@ import (
 // The fields that Build adds by itself, beside the effort. Not every server that
 // speaks this API knows them all.
 const (
-	summary   = "reasoning.summary"
-	include   = "include"
-	cacheKey  = "prompt_cache_key"
-	cacheMark = "cache_control" // of gateways that hand the request on to another API
+	summary  = "reasoning.summary"
+	include  = "include"
+	cacheKey = "prompt_cache_key"
 
 	encrypted = "reasoning.encrypted_content"
 )
@@ -32,7 +31,7 @@ var Optional = []api.Optional{
 	{Name: summary, Words: []string{summary, "reasoning summar", "'summary'", "'reasoning'"}, Guess: true},
 	{Name: include, Words: []string{"'include", encrypted, "encrypted content is not supported"}, Guess: true},
 	{Name: cacheKey, Words: []string{cacheKey}, Guess: true},
-	{Name: cacheMark, Words: []string{cacheMark}, Guess: true},
+	{Name: api.CacheMark, Words: []string{api.CacheMark}, Guess: true},
 }
 
 // Adapter is the api.Adapter for this API.
@@ -128,7 +127,7 @@ func (a *Adapter) Build(r api.Request) ([]byte, error) {
 	if takes(cacheKey) {
 		b.CacheKey = r.Chat.CacheKey
 	}
-	if takes(cacheMark) {
+	if takes(api.CacheMark) && !r.AutoCache {
 		b.CacheControl = &kind{"ephemeral"}
 	}
 	for _, t := range r.Chat.Tools {

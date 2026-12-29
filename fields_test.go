@@ -1,0 +1,82 @@
+package deshi
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/afrase/deshi/fake"
+)
+
+// sentFields gives for each request which of these fields it had.
+func (b *bakery) sentFields(names ...string) string {
+	var all []string
+	for _, r := range b.posts() {
+		sent := ""
+		for _, name := range names {
+			if strings.Contains(string(r.Body), `"`+name+`":`) {
+				sent += name[:1]
+			}
+		}
+		all = append(all, sent)
+	}
+	return strings.Join(all, " ")
+}
+
+// A price for reading from the cache and none for writing to it shows that a model
+// caches unasked. The field stays if anybody has a price for writing, or if nobody
+// says anything: a chat that isn't cached costs far more than a refusal.
+func TestWhoIsAskedToCache(t *testing.T) {
+	const (
+		reads  = `"input":2,"output":4,"cache_read":0.2`
+		writes = reads + `,"cache_write":2.5`
+	)
+	for name, c := range map[string]struct {
+		over         API
+		here, maker  string // the prices of the provider at this address, and of the maker
+		mine, listed *Prices
+		unasked      bool
+	}{
+		"nobody knows":                   {over: APIChat},
+		"no word of a cache":             {over: APIChat, here: `"input":2,"output":4`},
+		"it only reads":                  {over: APIChat, here: reads, unasked: true},
+		"it only reads, Responses":       {over: APIResponses, here: reads, unasked: true},
+		"the Messages API has the field": {over: APIMessages, here: reads},
+		"writing is free":                {over: APIChat, here: reads + `,"cache_write":0`, unasked: true},
+		"it writes":                      {over: APIChat, here: writes},
+		"the list here has forgotten it": {over: APIChat, here: reads, maker: writes},
+		"the user says it writes":        {over: APIChat, here: reads, mine: &Prices{CacheWrite: new(1.0)}},
+		"the user says it reads":         {over: APIChat, mine: &Prices{CacheRead: new(0.0)}, unasked: true},
+		"the server says it writes":      {over: APIChat, here: reads, listed: &Prices{CacheWrite: new(1.0)}},
+		"the server says it reads":       {over: APIChat, listed: &Prices{CacheRead: new(1.0)}, unasked: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			list := newLibrary(t)
+			list.text = `{"shop": {"api": "https://shop.test/v1", "models": {"mill/loaf": {"cost": {` + c.here + `}}}},
+				"mill": {"models": {"loaf": {"cost": {` + c.maker + `}}}}}`
+			b := newBakery(t, list.use)
+			b.must(b.RefreshCatalog(t.Context()))
+			conn := Connection{Name: "shop", BaseURL: "https://shop.test/v1", Models: map[string]Said{"mill/loaf": {Prices: c.mine}}}
+			l, err := b.listing(conn)
+			b.must(err)
+			l.Models = []Model{{ID: "mill/loaf", Prices: c.listed}}
+			if got := b.optionsFor(conn, l, Options{Connection: "shop", Model: "mill/loaf"}, c.over).AutoCache; got != c.unasked {
+				t.Errorf("it caches unasked: %v", got)
+			}
+		})
+	}
+}
+
+// Such a model gets no field that it may refuse, and keeps the others.
+func TestAModelThatCachesUnasked(t *testing.T) {
+	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")}, fake.Reply{fake.Text("Yes.")})
+	b.over(APIChat)
+	b.edit(func(c *Connection) { c.Models = map[string]Said{"loaf": {Prices: &Prices{CacheRead: new(0.1)}}} })
+	b.silent(fake.Model{Lacks: []string{"cache_control"}})
+	chat := b.createSilent("")
+	chat.asks("Bake")
+	chat.asks("Again")
+	if got := b.sentFields("cache_control", "store", "prompt_cache_key"); got != "sp sp" {
+		t.Errorf("the requests had %q", got)
+	}
+	chat.closeAndCompare()
+}

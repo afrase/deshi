@@ -41,9 +41,16 @@ type Request struct {
 	NoCalls  bool   // the model has to answer in words
 	// Without has the Optional fields that the server doesn't take, by name.
 	Without []string
+	// AutoCache says that the model caches a chat without CacheMark. The Messages API
+	// has that field for all models, and sends it still.
+	AutoCache bool
 	// Image reads an image of the chat.
 	Image func(log.Image) ([]byte, error)
 }
+
+// CacheMark is the field that asks for a chat to be cached. It is of the Messages
+// API, and gateways to it take it over the others too.
+const CacheMark = "cache_control"
 
 // Optional is a field that an adapter adds to each request by itself. A server
 // that doesn't take it still gives a good reply without.

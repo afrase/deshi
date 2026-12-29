@@ -71,6 +71,9 @@ func isUnknown(failure *log.Error) bool {
 func (a *attempt) guessable(p view.Proof) []string {
 	var names []string
 	for _, f := range optional(a.options.API) {
+		if f.Name == api.CacheMark && a.options.AutoCache { // it wasn't sent
+			continue
+		}
 		if f.Guess && !p.Effort && !slices.Contains(a.options.Without, f.Name) {
 			names = append(names, f.Name)
 		}

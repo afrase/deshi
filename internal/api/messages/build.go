@@ -16,7 +16,7 @@ import (
 )
 
 // Optional has the fields that Build adds by itself, beside thinking.
-var Optional = []api.Optional{{Name: "cache_control", Words: []string{"cache_control"}}}
+var Optional = []api.Optional{{Name: api.CacheMark, Words: []string{api.CacheMark}}}
 
 // firstOutput is what is asked for if nobody has said how long a reply may be:
 // the API needs a number. It says nothing of any model.
@@ -103,7 +103,7 @@ func (a *Adapter) Build(r api.Request) ([]byte, error) {
 		Model: r.Model, MaxTokens: MaxTokens(r.Window, r.Output), Stream: true,
 		System: r.Chat.System, Tools: r.Chat.Tools,
 	}
-	if !slices.Contains(r.Without, "cache_control") {
+	if !slices.Contains(r.Without, api.CacheMark) {
 		b.CacheControl = &option{Type: "ephemeral"} // marks the last block, whichever that is
 	}
 	// Not always: some models refuse it, and the newest ones think without

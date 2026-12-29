@@ -172,6 +172,14 @@ unconfirmed suggestions. To select them, deshi considers catalog entries
 that list effort levels. It suggests each level that appears in at least
 half of those entries.
 
+## Prompt caching
+
+Some models cache a chat only if the request asks for it, with the field
+`cache_control`. deshi always sends the field over the Messages API. Over
+the other two APIs, it omits the field if a known price for the model
+covers cache reads and no known price covers cache writes. It checks your
+prices, the server's, and the catalog's.
+
 ## Request headers
 
 Chat requests include the chat ID in `X-Session-Id`. A header in the

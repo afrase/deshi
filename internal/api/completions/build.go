@@ -22,7 +22,6 @@ const (
 	usageAsked = "stream_options"
 	store      = "store"
 	cacheKey   = "prompt_cache_key"
-	cacheMark  = "cache_control" // of gateways that hand the request on to another API
 	thought    = "messages.reasoning"
 	maxOutput  = "max_completion_tokens"
 )
@@ -34,7 +33,7 @@ var Optional = []api.Optional{
 	{Name: usageAsked, Words: []string{usageAsked, "include_usage"}, Guess: true},
 	{Name: store, Words: []string{"'store'", `"store"`, "`store`"}, Guess: true},
 	{Name: cacheKey, Words: []string{cacheKey}, Guess: true},
-	{Name: cacheMark, Words: []string{cacheMark}, Guess: true},
+	{Name: api.CacheMark, Words: []string{api.CacheMark}, Guess: true},
 	{Name: maxOutput, Words: []string{maxOutput}, Valued: true},
 	{Name: thought, Words: []string{
 		"property 'reasoning'", "property 'reasoning_content'", "property 'reasoning_details'", "property 'thinking_blocks'",
@@ -146,7 +145,7 @@ func (a *Adapter) Build(r api.Request) ([]byte, error) {
 	if takes(cacheKey) {
 		b.CacheKey = r.Chat.CacheKey
 	}
-	if takes(cacheMark) {
+	if takes(api.CacheMark) && !r.AutoCache {
 		b.CacheControl = &kind{"ephemeral"}
 	}
 	for _, t := range r.Chat.Tools {
