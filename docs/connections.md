@@ -152,8 +152,13 @@ an estimated limit, deshi can double it for the next reply.
 
 Use `--effort` with a prompt to request a level. You can enter any single
 word, even if `deshi models` omits it. If the server rejects the level,
-deshi reports the refusal and continues with the server's default. It
-remembers any levels the server names.
+deshi tries lower levels in descending order. It uses the levels in the
+error, or the model's known choices if the error lists none. The chat
+keeps the first level that works and tells you which one it used.
+
+If no lower level works or the server rejects the field itself, deshi
+omits the field and uses the server's default. It never selects `none`
+on your behalf.
 
 deshi uses levels from the server's list, its refusals, and the public
 catalog. To add levels yourself, include

@@ -24,7 +24,7 @@ func TestAnEffortIsRefused(t *testing.T) { both(t, testAnEffortIsRefused) }
 func testAnEffortIsRefused(t *testing.T, over API) {
 	b := newBakery(t, nil, fake.Reply{fake.Command{Command: "echo rye"}}, fake.Reply{fake.Text("Baked.")}, fake.Reply{fake.Text("Again.")})
 	b.over(over)
-	b.silent(fake.Model{Adaptive: true, Efforts: []string{"low"}})
+	b.silent(fake.Model{Adaptive: true})
 	c := b.createSilent("max")
 	c.say("Bake")
 	if end := c.ends(1); end.How != "done" {
@@ -78,7 +78,7 @@ func TestAnEffortThatIsListed(t *testing.T) {
 	if end := c.ends(2); end.How != "done" {
 		t.Errorf("it ended as %+v, %v", end, end.Error)
 	}
-	if got := b.efforts(); got != "high|high|-" {
+	if got := b.efforts(); got != "high|high|low" {
 		t.Errorf("the requests had %q", got)
 	}
 	models, err := b.Models("work")
@@ -96,7 +96,7 @@ func testARefusalNamesTheEfforts(t *testing.T, over API) {
 	refusal := `{"error":{"message":"output_config.effort: Input should be 'low', 'mid' or 'high'","type":"invalid_request_error"}}`
 	b := newBakery(t, nil, fake.Reply{fake.Text("Baked.")})
 	b.over(over)
-	b.silent(fake.Model{Adaptive: true, Refuses: fake.HTTPError{Status: 400, Body: refusal}})
+	b.silent(fake.Model{Adaptive: true, Efforts: []string{"low", "high"}, Refuses: fake.HTTPError{Status: 400, Body: refusal}})
 	c := b.createSilent("max")
 	c.say("Bake")
 	c.ends(1)
@@ -130,10 +130,14 @@ func testAnEffortByAnotherName(t *testing.T, over API) {
 		}
 		b := newBakery(t, nil, fake.Reply{fake.Text("Baked.")})
 		b.over(over)
-		b.silent(fake.Model{Adaptive: true, Refuses: fake.HTTPError{Status: 400, Body: string(body)}})
+		b.silent(fake.Model{Adaptive: true, Efforts: want, Refuses: fake.HTTPError{Status: 400, Body: string(body)}})
 		c := b.createSilent("max")
 		c.asks("Bake")
-		if got := b.efforts(); got != "max|-" {
+		sent := "max|-"
+		if want != nil {
+			sent = "max|high"
+		}
+		if got := b.efforts(); got != sent {
 			t.Errorf("%s: the requests had %s", message, got)
 		}
 		if m := b.loaf(); !slices.Equal(m.Efforts, want) {

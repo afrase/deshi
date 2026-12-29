@@ -82,7 +82,8 @@ type Options struct {
 	Adaptive   bool     `json:"adaptive,omitempty"` // adaptive thinking is asked for
 	Unsure     bool     `json:"unsure,omitempty"`   // the server doesn't say whether the model takes Adaptive
 	Efforts    []string `json:"efforts,omitzero"`   // as the server lists them; nil: it doesn't
-	Refused    string   `json:"refused,omitempty"`  // the effort that the server didn't take, so that Effort is "" now
+	Choices    []string `json:"choices,omitempty"`  // other choices when the server hasn't confirmed the effort
+	Refused    string   `json:"refused,omitempty"`  // the original pick, before trying lower levels or the default
 	Named      []string `json:"named,omitempty"`    // those it named then
 	Without    []string `json:"without,omitempty"`  // fields that it doesn't take
 	Moved      string   `json:"moved,omitempty"`    // over which API before, and how the server refused the model there

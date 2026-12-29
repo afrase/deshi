@@ -78,7 +78,7 @@ func (a *attempt) leaveOut(records []log.Record, half *log.Shrink, failure *log.
 	return a.simpler(records, half, failure, bytes)
 }
 
-// less leaves one more field out after a failure, or says no if there is none
+// less lowers the effort or leaves one more field out, or says no if there is none
 // that the failure can be about. Only a field that the server has not been proven
 // to take is ever left out, and one that it has listed only if it names it: the
 // effort, since a list may be right for another API. That goes for the model's
@@ -129,11 +129,12 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 	// A server that speaks of thinking when none is asked for may have meant
 	// the effort all along.
 	a.doubt = !a.options.Adaptive && (a.before != nil && a.before.Adaptive || a.says(failure, thinkingWords...))
+	var next string
 	if namesEffort {
-		a.noted(failure)
+		next = a.lowerEffort(failure)
 	}
 	for _, o := range from {
-		o.Refused, o.Effort = o.Effort, ""
+		o.Refused, o.Effort, o.Named = a.start.Effort, next, a.found.Efforts
 	}
 	return true
 }

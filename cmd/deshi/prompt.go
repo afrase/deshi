@@ -251,6 +251,9 @@ func tellChanged(o deshi.OptionsChanged, std streams) {
 	}
 	if o.Refused != "" {
 		line := "The model doesn't take the effort " + o.Refused + ". It goes on with the server's default."
+		if o.Effort != "" {
+			line = "The server rejected effort " + o.Refused + ". Using " + o.Effort + " instead."
+		}
 		if len(o.Named) > 0 {
 			line += " The server named " + strings.Join(o.Named, ", ") + "."
 		}

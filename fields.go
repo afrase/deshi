@@ -9,6 +9,7 @@ import (
 	"github.com/afrase/deshi/internal/api/completions"
 	"github.com/afrase/deshi/internal/api/messages"
 	"github.com/afrase/deshi/internal/api/responses"
+	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -77,19 +78,32 @@ func (a *attempt) guessable(p view.Proof) []string {
 	return names
 }
 
-// noted keeps what a failure that names the effort says of the levels.
-func (a *attempt) noted(failure *log.Error) {
+// lowerEffort keeps each explicit refusal. The latest list in an error is
+// more specific than the model list, which may describe a different API.
+func (a *attempt) lowerEffort(failure *log.Error) string {
 	switch failure.Code {
 	case "unsupported_parameter", "unknown_parameter":
 		a.found.NoEffort = true
-		return
+		return ""
 	}
-	a.found.Refused = []string{a.options.Effort}
-	a.found.Efforts = levelsIn(failure.Message, a.options.Effort)
-	a.options.Named = a.found.Efforts
-	if a.before != nil {
-		a.before.Named = a.found.Efforts
+	effort := a.options.Effort
+	a.found.Refused = append(a.found.Refused, effort)
+	if named := levelsIn(failure.Message, effort); named != nil {
+		a.found.Efforts = named
+	} else if isUnknown(failure) && !strings.Contains(strings.ToLower(failure.Message), effort) {
+		return "" // an unknown field, not a particular value
 	}
+	if ErrorKind(failure.Kind) != KindRefused {
+		return "" // no extra tries after a broken connection or server failure
+	}
+	levels := a.found.Efforts
+	if levels == nil {
+		levels = a.options.Efforts
+	}
+	if levels == nil {
+		levels = a.options.Choices
+	}
+	return connect.LowerEffort(effort, levels)
 }
 
 const quoted = "['\"`]([a-z0-9_-]{1,32})['\"`]"
@@ -97,6 +111,7 @@ const quoted = "['\"`]([a-z0-9_-]{1,32})['\"`]"
 var (
 	levelRun = regexp.MustCompile(quoted + `(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+)` + quoted + `)+(\s*:)?`)
 	level    = regexp.MustCompile(quoted)
+	oneLevel = regexp.MustCompile(`\b(?i:supported values are|supported value is):\s*` + quoted + `\.?\s*$`)
 )
 
 // levelsIn gives the efforts that a refusal names: one unbroken list of quoted
@@ -122,6 +137,13 @@ func levelsIn(message, refused string) []string {
 			return nil
 		}
 		found = words
+	}
+	// A lone quoted word could be the model or the field. Only take it
+	// when the server explicitly identifies it as the supported value.
+	if found == nil {
+		if m := oneLevel.FindStringSubmatch(message); len(m) == 2 && m[1] != refused {
+			return []string{m[1]}
+		}
 	}
 	return found
 }
