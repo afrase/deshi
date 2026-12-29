@@ -71,8 +71,8 @@ type Config struct {
 	// request says nothing of the user or the models, and it is never part of a turn. ""
 	// is for no list: nothing is fetched, and a copy that is there isn't used.
 	Catalog string
-	// UseCatalog says whether the list may be used now. It is asked each time, so that
-	// a program can let its user turn it on and off. nil: always.
+	// UseCatalog says whether the list may be used now. It is asked each time the
+	// harness reads the list, not by a snapshot from CatalogEstimator. nil: always.
 	UseCatalog func() bool
 }
 

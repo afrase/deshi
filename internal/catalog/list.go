@@ -1,5 +1,5 @@
 // Package catalog keeps a copy of a public list of models. It says what many
-// servers leave out of their own: efforts, sizes and the API.
+// servers leave out of their own: efforts, sizes, prices and the API.
 package catalog
 
 import (
@@ -24,6 +24,8 @@ type List struct {
 	// front. "" is for several. said is what the list says of it, and named what the
 	// ids of other providers have in front.
 	said, named map[string]string
+	// For prices alone a bare id can also identify a single provider.
+	bare map[string]string
 }
 
 type provider struct {
@@ -47,7 +49,7 @@ func note(all map[string]string, key, value string) {
 func newList(providers map[string]savedProvider) *List {
 	l := &List{
 		Usual: usual(providers), providers: map[string]*provider{},
-		alike: map[string]string{}, said: map[string]string{}, named: map[string]string{},
+		alike: map[string]string{}, said: map[string]string{}, named: map[string]string{}, bare: map[string]string{},
 	}
 	for id, saved := range providers {
 		p := &provider{models: saved.Models, alike: map[string]string{}}
@@ -56,7 +58,11 @@ func newList(providers map[string]savedProvider) *List {
 			p.host, p.path = host(u), u.Path
 		}
 		for model := range saved.Models {
-			note(p.alike, alike(model), model)
+			key := alike(model)
+			note(p.alike, key, model)
+			if !strings.Contains(model, "/") {
+				note(l.bare, key, id)
+			}
 		}
 		l.providers[id] = p
 		note(l.alike, alike(id), id)
@@ -124,20 +130,47 @@ func (l *List) At(address string) func(id string) connect.Public {
 			return p
 		}
 		maker, model := split(id)
-		if e, ok := l.of(maker, model); ok {
-			return e.public()
-		}
-		key := alike(model)
-		if maker != "" {
-			key = alike(maker + "/" + model)
-		}
-		maker, ok := l.said[key]
-		if !ok {
-			maker = l.named[key]
-		}
-		e, _ := l.of(maker, model)
-		return e.public()
+		return l.byMaker(maker, model, nil).public()
 	}
+}
+
+// Prices gives the maker's API rates, not a plan's rates for the same model.
+// A sole provider of a bare id suffices for an estimate, but not to choose
+// how to talk to a server.
+func (l *List) Prices(id string) *connect.Prices {
+	if id == "" || len(id) > maxID || strings.HasPrefix(id, "/") || strings.HasSuffix(id, "/") || strings.Contains(id, "//") {
+		return nil
+	}
+	maker, model := split(id)
+	e := l.byMaker(maker, model, l.bare)
+	if e.Renamed {
+		return nil
+	}
+	if e.Maker != "" && maker != "" { // the prefix may name a reseller
+		e, _ = l.of(e.Maker, model)
+	}
+	return e.Prices
+}
+
+// byMaker tries a bare id only when nothing names a maker. An ambiguous
+// match or a maker with no entry must not fall through to another provider.
+func (l *List) byMaker(maker, model string, bare map[string]string) entry {
+	if e, ok := l.of(maker, model); ok {
+		return e
+	}
+	key := alike(model)
+	if maker != "" {
+		key = alike(maker + "/" + model)
+	}
+	maker, ok := l.said[key]
+	if !ok {
+		maker, ok = l.named[key]
+	}
+	if !ok {
+		maker = bare[key]
+	}
+	e, _ := l.of(maker, model)
+	return e
 }
 
 // Here is At for only what the provider at that address says.

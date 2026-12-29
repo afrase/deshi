@@ -214,3 +214,41 @@ func TestJunkInTheList(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIRatesByModel(t *testing.T) {
+	providers, err := reduce([]byte(`{
+		"mill": {"models": {
+			"oat": {"cost": {"input": 1}}, "rye": {"cost": {"input": 2}},
+			"bun": {"cost": {"input": 3}}, "roll": {"cost": {"input": 4}},
+			"corn": {"cost": {"input": 5}}, "cake": {"cost": {"input": 6}}
+		}},
+		"club": {"models": {
+			"rye": {"canonical_model_id": "mill/rye", "cost": {"input": 0}},
+			"bun": {"cost": {"input": 8}}, "roll": {},
+			"corn": {"cost": {"input": 9}}, "mill/corn": {},
+			"new": {"canonical_model_id": "mill/oat", "cost": {"input": 0}},
+			"lost": {"canonical_model_id": "gone/lost", "cost": {"input": 0}},
+			"mill/cake": {"canonical_model_id": "mill/cake"},
+			"shed/cake": {"canonical_model_id": "shed/cake"}
+		}}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := newList(providers)
+	if l.At("")("oat").Prices != nil {
+		t.Error("the pricing fallback also chose a provider for capabilities")
+	}
+	for id, want := range map[string]float64{
+		"oat": 1, "rye": 2, "club/rye": 2, "mill/bun": 3, "club/bun": 8, "corn": 5,
+	} {
+		if p := l.Prices(id); p == nil || p.Input == nil || *p.Input != want {
+			t.Errorf("%s: got %+v, want input %v", id, p, want)
+		}
+	}
+	for _, id := range []string{"bun", "roll", "cake", "new", "lost", "/rye"} {
+		if p := l.Prices(id); p != nil {
+			t.Errorf("%s: guessed %+v", id, p)
+		}
+	}
+}

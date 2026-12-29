@@ -3,7 +3,6 @@ package deshi
 import (
 	"math"
 
-	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/log"
 )
 
@@ -31,34 +30,61 @@ func (h *Harness) price(u *log.Usage, c Connection, id string) {
 		return
 	}
 	p, source := h.prices(c, id, u.Model)
-	if p == nil {
-		return
+	if usd, ok := estimate(p, u.Input, u.Output, u.CacheRead, u.CacheWrite); ok {
+		u.Estimate, u.PriceSource = usd, source
+	}
+}
+
+// CatalogEstimator reads the cached public list without fetching it. It returns
+// nil if the list is disabled or absent. The function it returns is safe for
+// concurrent use, does no I/O and never checks Config.UseCatalog again. The host
+// must stop using it on opt-out and take a new snapshot after a refresh.
+//
+// Estimates use the maker's API rates in USD for a bare model ID or MAKER/MODEL.
+// The four token counts are disjoint, as in Usage. Missing rates for any tokens
+// used, negative counts or no tokens give ok false. A known zero price gives ok true.
+func (h *Harness) CatalogEstimator() func(model string, input, output, cacheRead, cacheWrite int64) (usd float64, ok bool) {
+	list := h.publicList()
+	if list == nil {
+		return nil
+	}
+	return func(model string, input, output, cacheRead, cacheWrite int64) (float64, bool) {
+		return estimate(list.Prices(model), input, output, cacheRead, cacheWrite)
+	}
+}
+
+func estimate(p *Prices, input, output, cacheRead, cacheWrite int64) (float64, bool) {
+	if p == nil || p.Check() != nil {
+		return 0, false
 	}
 	var total float64
+	used := false
 	for _, part := range []struct {
 		n    int64
 		rate *float64
 	}{
-		{u.Input, p.Input}, {u.Output, p.Output}, {u.CacheRead, p.CacheRead}, {u.CacheWrite, p.CacheWrite},
+		{input, p.Input}, {output, p.Output}, {cacheRead, p.CacheRead}, {cacheWrite, p.CacheWrite},
 	} {
 		if part.n == 0 {
 			continue
 		}
 		if part.rate == nil || part.n < 0 {
-			return
+			return 0, false
 		}
+		used = true
 		total += float64(part.n) * *part.rate
 	}
-	if !math.IsInf(total, 0) && !math.IsNaN(total) {
-		u.Estimate, u.PriceSource = total/1_000_000, source
+	if !used || math.IsInf(total, 0) || math.IsNaN(total) {
+		return 0, false
 	}
+	return total / 1_000_000, true
 }
 
 // prices are the user's, else those the server lists, else the public list's: for the
 // model that the server says it was (served), else for the one that was asked for.
 // Which model an alias stands for is never guessed: without a word of the server the
 // price stays unknown.
-func (h *Harness) prices(c Connection, id, served string) (*connect.Prices, string) {
+func (h *Harness) prices(c Connection, id, served string) (*Prices, string) {
 	if p := c.Models[id].Prices; p != nil {
 		return p, pricedByUser
 	}
@@ -69,26 +95,26 @@ func (h *Harness) prices(c Connection, id, served string) (*connect.Prices, stri
 			}
 		}
 	}
-	if c.Account != "" { // a plan isn't paid by the token
-		return nil, ""
-	}
 	list := h.publicList()
 	if list == nil {
 		return nil, ""
 	}
-	// What the provider itself takes comes before what the maker of a model does.
-	here, at := list.Here(c.Address()), list.At(c.Address())
 	names := []string{id}
 	if served != "" {
 		names = []string{served, id}
 	}
-	for _, name := range names {
-		if e, ok := here(name); ok && e.Prices != nil {
-			return e.Prices, pricedByCatalog
+	// A plan may list zero at its own address. Estimate what the API would
+	// cost instead. For a key, the provider's own prices still come first.
+	if c.Account == "" {
+		here := list.Here(c.Address())
+		for _, name := range names {
+			if e, ok := here(name); ok && e.Prices != nil {
+				return e.Prices, pricedByCatalog
+			}
 		}
 	}
 	for _, name := range names {
-		if p := at(name).Prices; p != nil {
+		if p := list.Prices(name); p != nil {
 			return p, pricedByCatalog
 		}
 	}

@@ -22,8 +22,10 @@ Responses adapter does not know about the login.
 A connection has an `Account` field. In [chatgpt.go](../../chatgpt.go), the
 harness uses it to choose the client. A few hooks in
 [connection.go](../../connection.go) keep a key and a login from replacing
-each other, sign out on delete, and take tokens out of error messages. The
-core looks up no public price for an account.
+each other, sign out on delete, and take tokens out of error messages.
+For an account, [pricing](../../prices.go) uses the model maker's public
+API rates for estimates, not the plan's rates. Only a server report
+counts as an actual cost.
 
 Tokens go in the system key store, as API keys do. The refresh runs under
 the store's lock between processes, so two programs never use the same
