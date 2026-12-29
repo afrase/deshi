@@ -369,6 +369,36 @@ func TestTheAPIIsRefused(t *testing.T) {
 	}
 }
 
+// The user says for how long chats are cached, and takes that back. Another change of the
+// connection leaves it.
+func TestTheUserSaysHowLongToCache(t *testing.T) {
+	s := newShop(t)
+	s.connect()
+	add := "connect add work --key-env OVEN_KEY --url " + s.url
+	for _, step := range []struct {
+		args string
+		want deshi.Cache
+		code int
+	}{
+		{add + " --cache 1h", "1h", 0}, {add, "1h", 0}, {add + " --cache 2h", "1h", 1}, {add + " --cache 5m", "5m", 0}, {add + " --cache auto", "", 0},
+	} {
+		if _, errs, code := s.run(strings.Fields(step.args)...); code != step.code {
+			t.Fatalf("%s: it ended with %d: %s", step.args, code, errs)
+		}
+		h, err := deshi.New(deshi.Config{Home: s.home})
+		if err != nil {
+			t.Fatal(err)
+		}
+		all, err := h.Connections()
+		if err != nil || all[0].Cache != step.want {
+			t.Errorf("after %s it is %+v, %v", step.args, all, err)
+		}
+		if err := h.Close(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // The user names the API, for all models or for one, and takes that back.
 func TestTheUserNamesTheAPI(t *testing.T) {
 	s := newShop(t, slices.Repeat([]fake.Step{fake.Reply{fake.Text("Baked.")}}, 5)...)

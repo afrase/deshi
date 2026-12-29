@@ -73,8 +73,11 @@ type usage struct {
 	Input      int64 `json:"input_tokens"`
 	CacheRead  int64 `json:"cache_read_input_tokens"`
 	CacheWrite int64 `json:"cache_creation_input_tokens"`
-	Output     int64 `json:"output_tokens"`
-	Details    struct {
+	Written    struct {
+		Hour int64 `json:"ephemeral_1h_input_tokens"`
+	} `json:"cache_creation"`
+	Output  int64 `json:"output_tokens"`
+	Details struct {
 		Thinking int64 `json:"thinking_tokens"`
 	} `json:"output_tokens_details"`
 }
@@ -234,7 +237,7 @@ func (r *reader) part() log.Reply {
 	reply := log.Reply{Text: join(texts), Thinking: join(thinking)}
 	if u := r.usage; u != nil {
 		reply.Usage = &log.Usage{
-			Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
+			Input: u.Input, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, CacheWriteHour: min(u.Written.Hour, u.CacheWrite),
 			Output: u.Output, Thinking: u.Details.Thinking,
 		}
 		reply.Usage.ReadCost(u.Cost)

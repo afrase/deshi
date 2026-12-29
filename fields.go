@@ -36,12 +36,15 @@ func (a *attempt) withoutNamed(failure *log.Error) bool {
 	}
 	var names []string
 	for _, f := range optional(a.options.API) {
-		if !slices.Contains(a.options.Without, f.Name) && a.says(failure, f.Words...) && (!f.Valued || isUnknown(failure)) {
+		if a.sends(f.Name) && a.says(failure, f.Words...) && (!f.Valued || isUnknown(failure)) {
 			names = append(names, f.Name)
 		}
 	}
 	if names == nil {
 		return false
+	}
+	if i := slices.Index(names, api.CacheMark); i >= 0 && slices.Contains(names, api.CacheTTL) {
+		names = slices.Delete(names, i, i+1) // it only says where the other is
 	}
 	a.culprit = ""
 	a.found.Without = append(a.found.Without, names...)
@@ -50,6 +53,19 @@ func (a *attempt) withoutNamed(failure *log.Error) bool {
 		a.before.Without = slices.Concat(a.before.Without, names)
 	}
 	return true
+}
+
+// sends says whether the last request may have had a field of ours in it.
+func (a *attempt) sends(field string) bool {
+	o := a.options
+	switch field {
+	case api.CacheMark:
+		return !o.AutoCache && !slices.Contains(o.Without, field)
+	case api.CacheTTL:
+		return o.Cache != "" && !slices.ContainsFunc(o.Without, isOfCache)
+	default:
+		return !slices.Contains(o.Without, field)
+	}
 }
 
 // unknown is how servers say that they don't know a field, and not that its value is
@@ -94,10 +110,7 @@ func (a *attempt) guessNext(ours []string, failure *log.Error) {
 func (a *attempt) guessable(p view.Proof) []string {
 	var names []string
 	for _, f := range optional(a.options.API) {
-		if f.Name == api.CacheMark && a.options.AutoCache { // it wasn't sent
-			continue
-		}
-		if f.Guess && !p.Effort && !slices.Contains(a.options.Without, f.Name) {
+		if f.Guess && !p.Effort && a.sends(f.Name) {
 			names = append(names, f.Name)
 		}
 	}

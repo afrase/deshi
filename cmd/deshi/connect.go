@@ -19,6 +19,7 @@ func addConnection(ctx context.Context, args []string, std streams) error {
 	api := flags.String("api", "", "")
 	address := flags.String("url", "", "")
 	keyEnv := flags.String("key-env", "", "")
+	cache := flags.String("cache", "", "")
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		if err := parse(flags, args[1:]); err != nil {
 			return err
@@ -54,6 +55,13 @@ func addConnection(ctx context.Context, args []string, std streams) error {
 		c.API = ""
 	default:
 		c.API = deshi.API(*api)
+	}
+	switch *cache {
+	case "":
+	case "auto":
+		c.Cache = ""
+	default:
+		c.Cache = deshi.Cache(*cache)
 	}
 	if len(c.Headers) > 0 && server(before) != server(c) {
 		c.Headers = nil // they may hold a secret, as the key does

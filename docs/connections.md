@@ -180,9 +180,25 @@ the other two APIs, it omits the field if a known price for the model
 covers cache reads and no known price covers cache writes. It checks your
 prices, the server's, and the catalog's.
 
+Where a price for cache writes is known, deshi asks the server to keep
+the chat for an hour instead of five minutes. Writing costs more, but if
+you return to a chat after more than five minutes, the server doesn't
+have to read all of it again at the higher price. `deshi -p` asks for
+five minutes, since most of its chats have one message.
+
+To choose for all models of a connection, use `--cache`:
+
+```sh
+deshi connect add work --url ADDRESS --cache 1h    # or 5m, and auto to leave it to deshi
+```
+
+With `1h`, deshi asks for an hour wherever it sends `cache_control`, also
+where no price is known. If the server doesn't accept an hour, deshi
+falls back to the server's default for that model.
+
 ## Fields a server rejects
 
-deshi adds some optional fields, such as `cache_control` and
+deshi adds some optional fields, such as `cache_control`, its `ttl` and
 `prompt_cache_key`. If the server rejects a field by name, deshi omits
 it from then on.
 
@@ -264,6 +280,12 @@ tokens.
 ```json
 {"models":{"loaf":{"prices":{"input":2,"cache_read":0.2,"cache_write":3,"output":6}}}}
 ```
+
+Tokens cached for an hour cost twice the `input` rate, unless you or the
+server give another one: `cache_write_1h`, or
+`cache_creation_input_token_cost_above_1hr` from LiteLLM. Only the
+Messages API counts these tokens separately. Over the other APIs, deshi
+prices all cache writes at that rate if it asked for an hour.
 
 Without token counts or a rate for each kind of token used, the estimate
 stays unknown. Use zero for a free category. Reasoning tokens are part of

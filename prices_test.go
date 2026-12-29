@@ -20,25 +20,25 @@ func TestPriceSources(t *testing.T) {
 	c := Connection{Name: "work", BaseURL: "https://bread.example"}
 	base := log.Usage{Input: 1000, CacheRead: 5000, CacheWrite: 2000, Output: 500, Thinking: 400}
 	u := base
-	b.price(&u, c, "mill/loaf")
+	b.price(&u, c, log.Options{Model: "mill/loaf"})
 	if u.Estimate != 0.011 || u.PriceSource != "catalog" || u.Cost != 0 {
 		t.Fatalf("catalog: %+v", u)
 	}
 	c.Models = map[string]Said{"mill/loaf": {Prices: &Prices{Input: new(1.0), Output: new(2.0), CacheRead: new(0.0)}}}
 	u = base
-	b.price(&u, c, "mill/loaf")
+	b.price(&u, c, log.Options{Model: "mill/loaf"})
 	if u.PriceSource != "" {
 		t.Fatal("a missing write price was taken as zero")
 	}
 	u.CacheWrite = 0
-	b.price(&u, c, "mill/loaf")
+	b.price(&u, c, log.Options{Model: "mill/loaf"})
 	if u.Estimate != 0.002 || u.PriceSource != "user" {
 		t.Fatalf("user: %+v", u)
 	}
 	for _, n := range []string{"0", "0.12"} {
 		u = base
 		u.ReadCost([]byte(n))
-		b.price(&u, c, "mill/loaf")
+		b.price(&u, c, log.Options{Model: "mill/loaf"})
 		if u.PriceSource != "" || u.Free != (n == "0") || !u.Free && u.Cost != 0.12 {
 			t.Fatalf("reported: %+v", u)
 		}
@@ -150,13 +150,13 @@ func TestAPIPriceOnAPlan(t *testing.T) {
 	listed.Models = []Model{{ID: "baker-1", Prices: &Prices{Input: new(5.0)}}}
 	b.must(b.connections.SaveListing(c, listed))
 	u := log.Usage{Input: 1_000_000}
-	b.price(&u, c, "baker-1")
+	b.price(&u, c, log.Options{Model: "baker-1"})
 	if u.PriceSource != pricedByServer || u.Estimate != 5 {
 		t.Errorf("listed: %+v", u)
 	}
 	c.Models = map[string]Said{"baker-1": {Prices: &Prices{Input: new(0.0)}}}
 	u = log.Usage{Input: 1_000_000}
-	b.price(&u, c, "baker-1")
+	b.price(&u, c, log.Options{Model: "baker-1"})
 	if u.PriceSource != pricedByUser || u.Estimate != 0 {
 		t.Errorf("user: %+v", u)
 	}
@@ -166,7 +166,7 @@ func TestAPIPriceOnAPlan(t *testing.T) {
 		u := log.Usage{Input: 1_000_000}
 		u.ReadCost([]byte(cost))
 		want := u
-		b.price(&u, c, "baker-1")
+		b.price(&u, c, log.Options{Model: "baker-1"})
 		if u != want {
 			t.Errorf("the estimate replaced the report: %+v", u)
 		}
@@ -237,7 +237,7 @@ func TestCatalogEstimatorSnapshot(t *testing.T) {
 		t.Error("got an estimator while disabled")
 	}
 	u := log.Usage{Input: 1_000_000}
-	b.price(&u, Connection{Account: AccountChatGPT}, "loaf")
+	b.price(&u, Connection{Account: AccountChatGPT}, log.Options{Model: "loaf"})
 	if u.PriceSource != "" {
 		t.Errorf("priced a plan while disabled: %+v", u)
 	}

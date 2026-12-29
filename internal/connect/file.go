@@ -56,6 +56,7 @@ type entryFields struct {
 	Extra     json.RawMessage            `json:"extra,omitempty"` // of older versions, for API
 	Extras    map[API]json.RawMessage    `json:"extras,omitempty"`
 	Reasoning string                     `json:"reasoning,omitempty"`
+	Cache     Cache                      `json:"cache,omitempty"`
 	Silence   string                     `json:"silence,omitempty"` // as in 5m or 90s
 	Limits    map[string]json.RawMessage `json:"limits,omitempty"`
 	Models    map[string]json.RawMessage `json:"models,omitempty"`
@@ -77,7 +78,7 @@ func (f *file) find(name string) (int, error) {
 func (e *entry) connection() (Connection, error) {
 	c := Connection{
 		Name: e.Name, API: e.Speaks, old: e.API == Messages, BaseURL: e.URL, KeyEnv: e.KeyEnv, Account: e.Account,
-		Headers: e.Headers, Extra: e.Extras, Reasoning: e.Reasoning,
+		Headers: e.Headers, Extra: e.Extras, Reasoning: e.Reasoning, Cache: e.Cache,
 	}
 	err := e.err
 	if err == nil {
@@ -143,7 +144,7 @@ func writeEach[T any](old map[string]json.RawMessage, all map[string]T) (map[str
 func (e *entry) set(c Connection) error {
 	fields := entryFields{
 		Name: c.Name, API: e.API, Speaks: c.API, URL: c.BaseURL, KeyEnv: c.KeyEnv, KeyFor: e.KeyFor, Account: c.Account,
-		Headers: c.Headers, Extras: c.Extra, Reasoning: c.Reasoning,
+		Headers: c.Headers, Extras: c.Extra, Reasoning: c.Reasoning, Cache: c.Cache,
 	}
 	if e.URL != "" && (Connection{BaseURL: e.URL}).Address() != c.Address() {
 		fields.API = ""

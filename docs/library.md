@@ -270,6 +270,13 @@ The library uses no public catalog by default. Set `Config.Catalog` to
 - If the program exits after a refresh, call `harness.WaitForCatalog`
   before `harness.Close`. Closing the harness cancels an active download.
 
+### Cache length
+
+Where a model charges for cache writes, the library asks the server to
+keep the chat for an hour. Set `Config.Cache` to `deshi.CacheMinutes` if
+your program sends one message and exits. `Connection.Cache` takes
+precedence. See [prompt caching](connections.md#prompt-caching).
+
 ### Estimate API costs for other clients
 
 `harness.CatalogEstimator()` reads the cached catalog without downloading
@@ -290,7 +297,8 @@ if estimate := harness.CatalogEstimator(); estimate != nil {
 Pass a bare model ID or `MAKER/MODEL`. As in `deshi.Usage`, input excludes
 cache reads and writes, and output includes reasoning. The estimator uses
 only [catalog API rates](connections.md#token-prices), not connection
-settings or server reports. A zero estimate with `ok == true` means the
+settings or server reports. It prices all cache writes at the
+five-minute rate. A zero estimate with `ok == true` means the
 rates are zero. An unknown or ambiguous model, negative or all-zero
 counts, or a missing rate for any token used gives `ok == false`.
 

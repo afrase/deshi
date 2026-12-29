@@ -30,6 +30,7 @@ const (
 // one is not known. The last one is what the server itself sent with a reply: a few
 // servers don't take it back.
 var Optional = []api.Optional{
+	api.OptionalTTL,
 	{Name: api.CacheMark, Words: []string{api.CacheMark}, Guess: true},
 	{Name: store, Words: []string{"'store'", `"store"`, "`store`"}, Guess: true},
 	{Name: cacheKey, Words: []string{cacheKey}, Guess: true},
@@ -50,22 +51,18 @@ func New(conn api.Connection) *Adapter { return &Adapter{conn} }
 // The order of the fields is the order they are sent in.
 
 type body struct {
-	Model         string         `json:"model"`
-	Stream        bool           `json:"stream"`
-	StreamOptions *streamOptions `json:"stream_options,omitempty"`
-	Store         *bool          `json:"store,omitempty"` // the chat is ours to keep
-	MaxOutput     int64          `json:"max_completion_tokens,omitempty"`
-	MaxTokens     int64          `json:"max_tokens,omitempty"` // its older name
-	Effort        string         `json:"reasoning_effort,omitempty"`
-	CacheKey      string         `json:"prompt_cache_key,omitempty"`
-	CacheControl  *kind          `json:"cache_control,omitempty"`
-	Tools         []tool         `json:"tools,omitempty"`
-	ToolChoice    string         `json:"tool_choice,omitempty"`
-	Messages      []any          `json:"messages"`
-}
-
-type kind struct {
-	Type string `json:"type"`
+	Model         string            `json:"model"`
+	Stream        bool              `json:"stream"`
+	StreamOptions *streamOptions    `json:"stream_options,omitempty"`
+	Store         *bool             `json:"store,omitempty"` // the chat is ours to keep
+	MaxOutput     int64             `json:"max_completion_tokens,omitempty"`
+	MaxTokens     int64             `json:"max_tokens,omitempty"` // its older name
+	Effort        string            `json:"reasoning_effort,omitempty"`
+	CacheKey      string            `json:"prompt_cache_key,omitempty"`
+	CacheControl  *api.CacheControl `json:"cache_control,omitempty"`
+	Tools         []tool            `json:"tools,omitempty"`
+	ToolChoice    string            `json:"tool_choice,omitempty"`
+	Messages      []any             `json:"messages"`
 }
 
 type streamOptions struct {
@@ -130,7 +127,7 @@ type arguments struct {
 // Build makes the body of a request.
 func (a *Adapter) Build(r api.Request) ([]byte, error) {
 	takes := func(field string) bool { return !slices.Contains(r.Without, field) }
-	b := body{Model: r.Model, Stream: true, Effort: r.Effort}
+	b := body{Model: r.Model, Stream: true, Effort: r.Effort, CacheControl: r.CacheControl()}
 	if takes(usageAsked) {
 		b.StreamOptions = &streamOptions{true}
 	}
@@ -144,9 +141,6 @@ func (a *Adapter) Build(r api.Request) ([]byte, error) {
 	}
 	if takes(cacheKey) {
 		b.CacheKey = r.Chat.CacheKey
-	}
-	if takes(api.CacheMark) && !r.AutoCache {
-		b.CacheControl = &kind{"ephemeral"}
 	}
 	for _, t := range r.Chat.Tools {
 		b.Tools = append(b.Tools, tool{"function", function{t.Name, t.Description, t.Schema}})

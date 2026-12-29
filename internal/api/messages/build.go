@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/log"
@@ -16,7 +15,7 @@ import (
 )
 
 // Optional has the fields that Build adds by itself, beside thinking.
-var Optional = []api.Optional{{Name: api.CacheMark, Words: []string{api.CacheMark}}}
+var Optional = []api.Optional{api.OptionalTTL, {Name: api.CacheMark, Words: []string{api.CacheMark}}}
 
 // firstOutput is what is asked for if nobody has said how long a reply may be:
 // the API needs a number. It says nothing of any model.
@@ -37,16 +36,16 @@ func New(conn api.Connection) *Adapter { return &Adapter{conn} }
 // The order of the fields is the order they are sent in.
 
 type body struct {
-	Model        string        `json:"model"`
-	MaxTokens    int64         `json:"max_tokens"`
-	Stream       bool          `json:"stream"`
-	CacheControl *option       `json:"cache_control,omitempty"`
-	Thinking     *option       `json:"thinking,omitempty"`
-	OutputConfig *outputConfig `json:"output_config,omitempty"`
-	System       string        `json:"system,omitempty"`
-	Tools        []log.Tool    `json:"tools"`
-	ToolChoice   *option       `json:"tool_choice,omitempty"`
-	Messages     []message     `json:"messages"`
+	Model        string            `json:"model"`
+	MaxTokens    int64             `json:"max_tokens"`
+	Stream       bool              `json:"stream"`
+	CacheControl *api.CacheControl `json:"cache_control,omitempty"`
+	Thinking     *option           `json:"thinking,omitempty"`
+	OutputConfig *outputConfig     `json:"output_config,omitempty"`
+	System       string            `json:"system,omitempty"`
+	Tools        []log.Tool        `json:"tools"`
+	ToolChoice   *option           `json:"tool_choice,omitempty"`
+	Messages     []message         `json:"messages"`
 }
 
 type option struct {
@@ -101,10 +100,7 @@ type resultBlock struct {
 func (a *Adapter) Build(r api.Request) ([]byte, error) {
 	b := body{
 		Model: r.Model, MaxTokens: MaxTokens(r.Window, r.Output), Stream: true,
-		System: r.Chat.System, Tools: r.Chat.Tools,
-	}
-	if !slices.Contains(r.Without, api.CacheMark) {
-		b.CacheControl = &option{Type: "ephemeral"} // marks the last block, whichever that is
+		System: r.Chat.System, Tools: r.Chat.Tools, CacheControl: r.CacheControl(),
 	}
 	// Not always: some models refuse it, and the newest ones think without
 	// being asked.

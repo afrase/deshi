@@ -98,6 +98,7 @@ func TestThePricesOfAGateway(t *testing.T) {
 	for name, c := range map[string]struct{ path, entries, want string }{
 		"all of them":      {"/v1/model/info", nested(all), `{"input":4,"cache_read":0.2,"cache_write":5,"output":20}`},
 		"a group":          {"/model_group/info", `{"model_group":"loaf",` + all + `}`, `{"input":4,"cache_read":0.2,"cache_write":5,"output":20}`},
+		"an hour's too":    {"/v1/model/info", nested(all + `,"cache_creation_input_token_cost_above_1hr":0.000008`), `{"input":4,"cache_read":0.2,"cache_write":5,"cache_write_1h":8,"output":20}`},
 		"two that agree":   {"/v1/model/info", nested(all) + "," + nested(all), `{"input":4,"cache_read":0.2,"cache_write":5,"output":20}`},
 		"two that don't":   {"/v1/model/info", nested(all) + "," + nested(`"input_cost_per_token":1e-6`) + "," + nested(all), "null"},
 		"one says nothing": {"/v1/model/info", nested(`"mode":"chat"`) + "," + nested(`"input_cost_per_token":1e-6`), `{"input":1}`},

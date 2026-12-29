@@ -131,7 +131,7 @@ func TestStops(t *testing.T) {
 // What this code doesn't know goes back as it came, and in its place.
 func TestRawBlocks(t *testing.T) {
 	s := fake.New(canned(
-		`{"type":"message_start","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":90,"cache_creation_input_tokens":3,"output_tokens":1}}}`,
+		`{"type":"message_start","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":90,"cache_creation_input_tokens":3,"cache_creation":{"ephemeral_5m_input_tokens":1,"ephemeral_1h_input_tokens":2},"output_tokens":1}}}`,
 		`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":"","new":{"b":1,"a":2}}}`,
 		`{"type":"ping"}`,
 		`{"type":"from_later","index":0,"delta":[1]}`,
@@ -164,7 +164,7 @@ func TestRawBlocks(t *testing.T) {
 	want := log.Reply{
 		Stop: log.StopToolUse, Text: "First <b>\u2028\n\n\nSecond", Thinking: "never signed",
 		Calls: []log.Call{{ID: "t1", Tool: "bash", Input: json.RawMessage(`{"wait": 5, "command": "ls"}`)}},
-		Usage: &log.Usage{Input: 5, CacheRead: 90, CacheWrite: 3, Output: 44, Thinking: 30},
+		Usage: &log.Usage{Input: 5, CacheRead: 90, CacheWrite: 3, CacheWriteHour: 2, Output: 44, Thinking: 30},
 		Raw: json.RawMessage(`[{"type":"thinking","thinking":"","signature":"abc/+==","new":{"b":1,"a":2}},` +
 			`{"type":"text","text":"First <b>\u2028\n"},{"type":"later_block","data":[1.0,2]},` +
 			`{"type":"tool_use","id":"t1","name":"bash","input":{"wait":5,"command":"ls"},"caller":{"type":"direct"}},` +

@@ -122,10 +122,11 @@ type Usage struct {
 	// that was asked for: that may be an alias.
 	Model string `json:"model,omitempty"`
 
-	Input      int64 `json:"input"`
-	CacheRead  int64 `json:"cache_read"`
-	CacheWrite int64 `json:"cache_write"`
-	Output     int64 `json:"output"`
+	Input          int64 `json:"input"`
+	CacheRead      int64 `json:"cache_read"`
+	CacheWrite     int64 `json:"cache_write"`
+	CacheWriteHour int64 `json:"cache_write_1h,omitempty"` // the part of CacheWrite that is kept for an hour
+	Output         int64 `json:"output"`
 
 	Thinking int64   `json:"thinking,omitempty"` // the part of Output that was thinking; 0 if not said
 	Cost     float64 `json:"cost,omitempty"`     // 0 if the server said none
