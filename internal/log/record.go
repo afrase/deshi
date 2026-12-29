@@ -62,6 +62,9 @@ type First struct {
 // Bash is the name of the tool that a call without one is for.
 const Bash = "bash"
 
+// MCP is the single tool for all tool servers.
+const MCP = "mcp"
+
 // Tool is a tool as the model is told of it. It goes into a request as it is.
 type Tool struct {
 	Name        string          `json:"name"`

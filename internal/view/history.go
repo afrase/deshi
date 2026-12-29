@@ -36,7 +36,7 @@ func History(records []log.Record) []log.Record {
 	}
 
 	var extra []log.Record
-	if r, _, ok := picked(records); ok && !onPath[r.N] {
+	if r, _, ok := Picked(records); ok && !onPath[r.N] {
 		extra = append(extra, r)
 	}
 	for _, c := range commands {
@@ -120,4 +120,13 @@ func findCommands(records []log.Record) []*command {
 		}
 	}
 	return all
+}
+
+// With appends trial records without changing the log or the original slice.
+func With(records []log.Record, more ...log.Body) []log.Record {
+	records = slices.Clip(records)
+	for _, b := range more {
+		records = append(records, log.Record{N: int64(len(records)) + 1, Body: b})
+	}
+	return records
 }

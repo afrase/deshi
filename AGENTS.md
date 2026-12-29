@@ -14,6 +14,13 @@ A coding agent as a Go library (`deshi`) and a command (`cmd/deshi`), for macOS 
 - **A key is never logged**, put in an error, an event or a file, or passed as an argument.
 - Dependencies: the standard library, `golang.org/x/sys`, and what the Linux key store needs. No MCP or vendor SDK.
 
+## Where to look
+
+- The root package is the public API. `deshi.go` and `session.go` forward to `internal/engine/harness.go` and `internal/engine/session.go`. The CLI is in `cmd/deshi`.
+- In `internal/engine`, follow a turn from `turn.go` to `request.go`. `internal/attempt` handles model refusals. `internal/api` speaks to model servers.
+- `internal/log` stores the records. `internal/view` builds the model’s view, `internal/notes` prepares updates about commands, skills and tools, and `internal/report` builds context and spending reports.
+- In `internal/engine`, `tool*.go` and `mcp*.go` connect the session to tools. `internal/mcp` speaks the protocol, `internal/mcp/signin` handles sign-in, and `internal/servers` stores server settings.
+
 ## Working here
 
 - Idiomatic Go. Comments say why, in short plain sentences. Source files stay near 400 lines.

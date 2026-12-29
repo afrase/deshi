@@ -19,11 +19,11 @@ Its [HTTP client](../../internal/chatgpt/plan.go) adds the token, adapts the
 request, and turns the model list and errors into the usual formats. The
 Responses adapter does not know about the login.
 
-A connection has an `Account` field. In [chatgpt.go](../../chatgpt.go), the
-harness uses it to choose the client. A few hooks in
-[connection.go](../../connection.go) keep a key and a login from replacing
-each other, sign out on delete, and take tokens out of error messages.
-For an account, [pricing](../../prices.go) uses the model maker's public
+The [harness](../../internal/engine/chatgpt.go) uses a connection's `Account`
+field to choose the client. A few [hooks](../../internal/engine/connection.go)
+keep a key and a login from replacing each other, sign out on delete, and
+take tokens out of error messages. For an account,
+[pricing](../../internal/engine/prices.go) uses the model maker's public
 API rates for estimates, not the plan's rates. Only a server report
 counts as an actual cost.
 
@@ -38,9 +38,10 @@ It never reads another program's login.
 ## Consequences
 
 If OpenAI changes the flow, the change stays in one package. To remove the
-feature, delete the package, `chatgpt.go`, the CLI command, and a few hooks.
+feature, delete the package, the [public methods](../../chatgpt.go), their
+implementation in `internal/engine`, the CLI command, and a few hooks.
 
 The client rewrites request bodies, so the logged request differs from the
-one sent. The [tests](../../chatgpt_test.go) use a [fake](../../internal/chatgpt/chatgpttest/openai.go)
-written from OpenAI's documentation. They cannot show that OpenAI accepts
-the requests.
+one sent. The [tests](../../internal/engine/chatgpt_test.go) use a
+[fake](../../internal/chatgpt/chatgpttest/openai.go) written from OpenAI's
+documentation. They cannot show that OpenAI accepts the requests.

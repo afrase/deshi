@@ -58,6 +58,9 @@ const (
 	CacheTTL  = "cache_control.ttl"
 )
 
+// CacheField reports whether omitting this field rules out an hour of caching.
+func CacheField(field string) bool { return field == CacheMark || field == CacheTTL }
+
 // OptionalTTL is CacheTTL for a list of Optional fields. It goes first: without it the
 // chat is still cached. The bare word is in others, as "throttled".
 var OptionalTTL = Optional{Name: CacheTTL, Words: []string{".ttl", "'ttl'", `"ttl"`, "`ttl`"}, Guess: true}

@@ -196,9 +196,9 @@ func sessionOf(records []log.Record) (log.Session, bool) {
 	return s, ok
 }
 
-// picked gives the last options record. It counts even when a rewind cut
+// Picked gives the last options record. It counts even when a rewind cut
 // it: a rewind doesn't change the picked model.
-func picked(records []log.Record) (log.Record, log.Options, bool) {
+func Picked(records []log.Record) (log.Record, log.Options, bool) {
 	for _, r := range slices.Backward(records) {
 		if o, ok := r.Body.(log.Options); ok {
 			return r, o, true
@@ -209,7 +209,7 @@ func picked(records []log.Record) (log.Record, log.Options, bool) {
 
 // pickedBy names who will answer the next request.
 func pickedBy(records []log.Record) log.By {
-	_, o, _ := picked(records)
+	_, o, _ := Picked(records)
 	return log.By{o.API, o.URL, o.Model}
 }
 

@@ -64,3 +64,9 @@ func (s *size) parts(parts []Part) {
 
 // TextTokens estimates isolated text when no server count is available.
 func TextTokens(bytes int) int64 { return (int64(bytes) + tokenBytes - 1) / tokenBytes }
+
+// CompactAt is the token count above which the harness makes room for a
+// reply, or zero for an unknown window.
+func CompactAt(window int64) int64 {
+	return window - min(max(window*15/100, 16_000), window/4)
+}

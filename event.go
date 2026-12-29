@@ -1,279 +1,98 @@
 package deshi
 
 import (
-	"encoding/json"
-	"strings"
-	"time"
+	"github.com/afrase/deshi/internal/engine"
+	"github.com/afrase/deshi/internal/report"
 )
 
 // Event is one thing that happened in a chat. One with a number is a record
 // of the log, so a chat that is opened again gives the same events as it did
 // live. The others are Text, Thinking and Output, which are only for a
 // screen, and the TurnEnded of a turn that could not be written down.
-type Event struct {
-	N    int64 // its place in the log; 0 if it has none
-	Time time.Time
-	Body Body
-}
+//
+// N is the record number, or zero for a passing event. MarshalJSON writes
+// N, Time, the event type and the fields of Body as one flat object.
+type Event = engine.Event
 
 // Body is what happened: one of the types below, by value.
-type Body interface{ event() string }
-
-// MarshalJSON writes one flat object: the number and the time, a word for
-// the type, as "reply", and then the fields of the body.
-func (e Event) MarshalJSON() ([]byte, error) {
-	head, err := json.Marshal(struct {
-		N     int64     `json:"n,omitempty"`
-		Time  time.Time `json:"time"`
-		Event string    `json:"event"`
-	}{e.N, e.Time, e.Body.event()})
-	if err != nil {
-		return nil, err
-	}
-	body, err := json.Marshal(e.Body)
-	if err != nil || string(body) == "{}" {
-		return head, err
-	}
-	head[len(head)-1] = ',' // {head} and {body} become {head,body}
-	return append(head, body[1:]...), nil
-}
+type Body = engine.Body
 
 // Started is the first event of every chat.
-type Started struct {
-	ID     string `json:"id"`
-	Folder string `json:"folder"`
-	From   string `json:"from,omitempty"` // the chat it was forked from; "" for none
-	At     int64  `json:"at,omitempty"`   // the last event that was copied from there; a turn or a command that is open there is over here
-}
+type Started = engine.Started
 
 // OptionsChanged gives the model that is asked from here on. In the middle of a
 // turn it comes before the reply to the first request that was made so.
-type OptionsChanged struct {
-	Connection string `json:"connection"`
-	Model      string `json:"model"`
-	Effort     string `json:"effort,omitempty"` // "" is the server's default
-	Limits     Limits `json:"limits,omitzero"`
-	Refused    string `json:"refused,omitempty"` // an effort that was picked and that the server didn't take
-	// Named are the last efforts the server named during the retries. They may be those of its
-	// API and not all fit the model.
-	Named []string `json:"named,omitempty"`
-	API   API      `json:"api,omitempty"` // over which the model is asked
-	// Moved is set if deshi has changed the API by itself, since the server didn't
-	// take the model over the one before: that API, and the server's words. If it was
-	// another chat that got them, it only says so.
-	Moved string `json:"moved,omitempty"`
-}
+type OptionsChanged = engine.OptionsChanged
 
 // TurnStarted begins a turn. All up to its TurnEnded belongs to it.
-type TurnStarted struct {
-	Turn    int    `json:"turn"`
-	Cause   string `json:"cause,omitempty"`   // "" is the user, and "compact" a call of Compact
-	Program string `json:"program,omitempty"` // that runs the turn
-	Hint    string `json:"hint,omitempty"`    // that Compact was called with
-}
+type TurnStarted = engine.TurnStarted
 
 // Input is a message to the model.
-type Input struct {
-	ID      string       `json:"id,omitempty"` // the host's own; "" if it gave none
-	Text    string       `json:"text,omitempty"`
-	Images  []InputImage `json:"images,omitempty"`
-	Notes   []string     `json:"notes,omitempty"`   // what the host and the harness add, with their tags
-	Steered bool         `json:"steered,omitempty"` // it went into a turn that was running
-	Skill   *InputSkill  `json:"skill,omitempty"`   // that the user named with /name; its text is the last of Notes
-}
+type Input = engine.Input
 
 // InputSkill is a skill as it was when a message named it.
-type InputSkill struct {
-	Name string `json:"name"`
-	File string `json:"file"` // its SKILL.md
-}
+type InputSkill = engine.InputSkill
 
 // InputImage is an image to the model as it is kept.
-type InputImage struct {
-	Type string `json:"type"` // its media type
-	File string `json:"file"` // relative to the chat's folder
-}
+type InputImage = engine.InputImage
 
 // RequestStarted is one try to get a reply. Its N names the reply.
-type RequestStarted struct {
-	Bytes int64  `json:"bytes"`
-	For   string `json:"for"` // "turn", or "compact" for a summary
-}
+type RequestStarted = engine.RequestStarted
 
-// RequestVoid says that a try got no reply, or no summary if it was for one, and that what was shown of it
-// is void.
-type RequestVoid struct {
-	Request int64     `json:"request"`
-	Error   Error     `json:"error"`
-	Usage   *Usage    `json:"usage,omitempty"` // nil if the server didn't say
-	Again   time.Time `json:"again,omitzero"`  // when it goes on, with another try or a shorter chat; zero if it doesn't
-}
+// RequestVoid says that a try got no reply, or no summary if it was for one,
+// and that what was shown of it is void.
+type RequestVoid = engine.RequestVoid
 
 // Usage counts tokens. Input is without what was read from the cache or
-// written to it.
-type Usage struct {
-	// Estimate is separate from Cost, which is only what a server reported.
-	// PriceSource is "user", "listed" (by the server, with its models) or "catalog"
-	// for an estimate, even one of zero.
-	Estimate    float64 `json:"estimate,omitempty"`
-	PriceSource string  `json:"price_source,omitempty"`
-	Free        bool    `json:"free,omitempty"` // the server explicitly reported zero
-	// Model is what the server calls the model that answered, if it isn't the one
-	// that was asked for: that may be an alias.
-	Model string `json:"model,omitempty"`
-
-	Input          int64 `json:"input"`
-	CacheRead      int64 `json:"cache_read"`
-	CacheWrite     int64 `json:"cache_write"`
-	CacheWriteHour int64 `json:"cache_write_1h,omitempty"` // the part of CacheWrite that is kept for an hour
-	Output         int64 `json:"output"`
-
-	Thinking int64   `json:"thinking,omitempty"` // the part of Output that was thinking; 0 if not said
-	Cost     float64 `json:"cost,omitempty"`     // 0 if the server said none
-}
+// written to it. Thinking is part of Output. Cost is what the server
+// reported, separate from Estimate.
+type Usage = report.Usage
 
 // Reply is a complete reply, or the part that was there at a Stop.
-type Reply struct {
-	Request  int64  `json:"request"` // the N of its RequestStarted
-	Text     string `json:"text"`
-	Thinking string `json:"thinking,omitempty"`
-	Calls    []Call `json:"calls,omitempty"`
-	Stop     string `json:"stop,omitempty"` // end, tool_use, length, window or refusal; "" if it was cut
-	Cut      bool   `json:"cut,omitempty"`
-	Usage    *Usage `json:"usage,omitempty"` // nil if the server didn't say
-}
+type Reply = engine.Reply
 
 // Call is a command the model asks for, or another tool. The tool mcp calls a
 // tool of a server, or only looks up what there is: then no CommandStarted comes,
 // just the CommandResult.
-type Call struct {
-	Call    string          `json:"call"` // its id in this chat: c1, c2 and so on
-	Command string          `json:"command"`
-	Tool    string          `json:"tool,omitempty"`  // "" for a command; the chat need not have it
-	Input   json.RawMessage `json:"input,omitempty"` // the arguments of Tool, a JSON object; nil if it isn't one
-}
+type Call = engine.Call
 
 // CommandStarted says that a command runs, or that a tool server is asked. That
 // one has no process here.
-type CommandStarted struct {
-	Call    string    `json:"call"`
-	Command string    `json:"command"`
-	Server  string    `json:"server,omitempty"` // "" for a command
-	Tool    string    `json:"tool,omitempty"`   // the server's
-	PID     int       `json:"pid"`
-	Started time.Time `json:"started"` // by the process table
-	Output  string    `json:"output"`  // its output file, relative to the chat's folder; a tool that says nothing leaves none
-}
+type CommandStarted = engine.CommandStarted
 
 // CommandResult is what the model is told of a call. Each Call gets one.
-type CommandResult struct {
-	Call string        `json:"call"`
-	How  string        `json:"how"`            // ended, running, stopped, not run or unknown
-	Exit *int          `json:"exit,omitempty"` // nil if there is none
-	Took time.Duration `json:"took_ns"`
-	Text string        `json:"text"`           // what the model gets
-	Left bool          `json:"left,omitempty"` // it ended, but processes it started live on
-
-	Failed bool         `json:"failed,omitempty"` // the tool of a server reported an error
-	Images []InputImage `json:"images,omitempty"`
-	Output string       `json:"output,omitempty"` // its output file, if there is no CommandStarted to name it
-}
+type CommandResult = engine.CommandResult
 
 // CommandEnded is the end of a command that went on in the background, or
 // of what a command left behind.
-type CommandEnded struct {
-	Call   string        `json:"call"`
-	How    string        `json:"how"`              // ended, stopped or unknown
-	Exit   *int          `json:"exit,omitempty"`   // nil if there is none
-	Took   time.Duration `json:"took_ns"`          // 0 if unknown
-	Left   bool          `json:"left,omitempty"`   // processes it started live on; their end is another event
-	Reason string        `json:"reason,omitempty"` // why it was stopped, if not by the user, or what is still wrong
-}
+type CommandEnded = engine.CommandEnded
 
 // Shrunk says that old images and outputs were taken out of what the model
 // is sent. They are still in the chat. New says that it is only pictures that
 // calls just gave, and that the server didn't take. Why is ShrinkByModel
 // for a selection by the model, otherwise the reason for a retry.
-type Shrunk struct {
-	New     bool   `json:"new,omitempty"`
-	Why     string `json:"why"`
-	Images  int    `json:"images"` // how many were taken out
-	Outputs int    `json:"outputs"`
-	Before  int64  `json:"before"` // bytes
-	After   int64  `json:"after"`
-}
+type Shrunk = engine.Shrunk
 
 // Compacted says that the model now has Text instead of all before it, with
 // the instruction files and the images of a turn that goes on.
-type Compacted struct {
-	Request int64  `json:"request,omitempty"` // the N of the RequestStarted that got the summary; 0 if plain
-	By      string `json:"by"`                // user or harness
-	How     string `json:"how"`               // model, or plain for one that asked no model
-	Text    string `json:"text"`
-	Before  int64  `json:"before"` // tokens
-	After   int64  `json:"after"`
-	Usage   *Usage `json:"usage,omitempty"` // nil if the server didn't say, or wasn't asked
-}
+type Compacted = engine.Compacted
 
 // Rewound says that the chat is again as it was after event To. A turn
 // that was open there is over.
-type Rewound struct {
-	To   int64 `json:"to"`
-	Undo bool  `json:"undo,omitempty"` // it took back the Rewound at To+1
-}
+type Rewound = engine.Rewound
 
 // TurnEnded ends a turn. If it could not be written to the log it has no
 // number, and comes again with one when a write works.
-type TurnEnded struct {
-	Turn  int    `json:"turn"`
-	How   string `json:"how"`             // done, stopped, refused, length, interrupted or failed
-	Error *Error `json:"error,omitempty"` // set if it failed
-}
+type TurnEnded = engine.TurnEnded
 
 // Text is a piece of a reply that is coming in. The Reply has all of it, so
 // a reader that is too slow may miss some.
-type Text struct {
-	Request int64  `json:"request"` // the N of its RequestStarted
-	Text    string `json:"text"`
-}
+type Text = engine.Text
 
 // Thinking is a piece of the thinking before a reply, like Text.
-type Thinking struct {
-	Request int64  `json:"request"`
-	Text    string `json:"text"`
-}
+type Thinking = engine.Thinking
 
 // Output is what a command has just written. A piece may start further on
-// than the last one ended: the output file has all.
-type Output struct {
-	Call   string
-	Offset int64
-	Data   []byte // never cut inside a character
-}
-
-// MarshalJSON writes the data as text.
-func (o Output) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct {
-		Call   string `json:"call"`
-		Offset int64  `json:"offset"`
-		Text   string `json:"text"`
-	}{o.Call, o.Offset, strings.ToValidUTF8(string(o.Data), "\uFFFD")})
-}
-
-func (Started) event() string        { return "started" }
-func (OptionsChanged) event() string { return "options" }
-func (TurnStarted) event() string    { return "turn" }
-func (Input) event() string          { return "input" }
-func (RequestStarted) event() string { return "request" }
-func (RequestVoid) event() string    { return "void" }
-func (Reply) event() string          { return "reply" }
-func (CommandStarted) event() string { return "command" }
-func (CommandResult) event() string  { return "result" }
-func (CommandEnded) event() string   { return "ended" }
-func (Shrunk) event() string         { return "shrink" }
-func (Compacted) event() string      { return "compact" }
-func (Rewound) event() string        { return "rewind" }
-func (TurnEnded) event() string      { return "end" }
-func (Text) event() string           { return "text" }
-func (Thinking) event() string       { return "thinking" }
-func (Output) event() string         { return "output" }
+// than the last one ended: the output file has all. MarshalJSON writes
+// Data as text.
+type Output = engine.Output
