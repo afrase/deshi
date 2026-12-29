@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 )
 
 // Error is why a server could not be reached, or why it is not known what came
@@ -39,6 +37,17 @@ func (e *Error) Unwrap() error { return e.cause }
 // WantsSignIn says that the server knows nobody by what it was sent.
 func (e *Error) WantsSignIn() bool { return e.Status == http.StatusUnauthorized }
 
+// Only a protocol refusal can change what we ask for. A sign-in challenge
+// or a server failure takes precedence over any code in its body.
+func (e *Error) refusal(err error) *rpcError {
+	switch e.Status {
+	case 0, http.StatusBadRequest, http.StatusNotFound:
+		return said(err)
+	default:
+		return nil
+	}
+}
+
 // Unreachable begins the text of an Error when nobody answers at the address.
 const Unreachable = "it can't be reached: "
 
@@ -47,25 +56,8 @@ var (
 	errLost   = errors.New("the server has forgotten the connection")
 )
 
-// Codes that the SDK gives to errors of its own. No server has said those.
-const (
-	codeClosing  = -32004
-	codeRejected = -32005
-)
-
-// said gives the error that the server itself has answered with, or nil.
-func said(err error) *jsonrpc.Error {
-	answer, ok := errors.AsType[*jsonrpc.Error](err)
-	if !ok || answer.Code == codeClosing || answer.Code == codeRejected {
-		return nil
-	}
-	return answer
-}
-
 // delivery is what became of a request on its way to the server.
 type delivery struct {
-	over <-chan struct{} // closed when nobody waits any more
-
 	mu        sync.Mutex
 	sent      bool // a part of it may have reached the server
 	status    int
@@ -76,17 +68,6 @@ type delivery struct {
 }
 
 type deliveryKey struct{}
-
-// isOver says whether nobody waits for the answer any more. The SDK tells the
-// server so with another request that seems to be of the same delivery.
-func (d *delivery) isOver() bool {
-	select {
-	case <-d.over:
-		return true
-	default:
-		return false
-	}
-}
 
 // note changes what is known of a delivery. There is none for most requests.
 func (d *delivery) note(f func(d *delivery)) {
@@ -107,6 +88,9 @@ func (d *delivery) wrong(err error) *Error {
 	e := &Error{Status: d.status, Challenge: d.challenge, NotRun: !d.sent}
 	answer := said(err)
 	e.answered = answer != nil || d.status > 0
+	if d.status < http.StatusBadRequest {
+		e.Status = 0
+	}
 	switch {
 	case d.status >= http.StatusBadRequest:
 		// Whoever sends another one may do so after the work is done, also a server

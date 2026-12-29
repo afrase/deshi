@@ -2,161 +2,185 @@ package mcp
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
+	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"time"
-
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 )
 
-// How long to wait before a stream is opened again. A stream that held for the
-// longest of these was a good one, and the wait begins anew. Changed by tests
-// only.
+// How long to wait before a stream is opened again. Changed by tests only.
 var (
 	firstPause = time.Second
 	maxPause   = time.Minute
 )
 
-// hear opens the stream on which the server tells what has changed, and gives
-// it as one that never breaks. The SDK would wait for such a server's first
-// word before it says that it is connected, and would give up the whole
-// connection when the stream has broken a few times, as it does behind
-// a proxy.
-func (w *web) hear(req *http.Request) *http.Response {
-	r, out := io.Pipe()
-	go func() {
-		defer func() { _ = out.Close() }()
-		defer func() { _ = recover() }()
-		w.relay(req, out)
-	}()
-	return &http.Response{
-		Status: "200 OK", StatusCode: http.StatusOK, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
-		Header: http.Header{"Content-Type": {eventStream}}, Body: r, ContentLength: -1, Request: req,
+// watch maintains the separate notification stream. An old server may
+// wait until the first change to send even the HTTP headers. Neither that
+// nor a disconnected stream may block a call.
+func (w *web) watch(ctx context.Context, m message) {
+	method := http.MethodGet
+	if m.call() {
+		method = http.MethodPost
 	}
-}
-
-// relay writes to out what the server tells, until nobody listens any more.
-func (w *web) relay(req *http.Request, out io.Writer) {
-	ctx := req.Context()
-	h := &hearer{out: out, sieve: w.sieve}
-	client := &http.Client{Transport: w.next, CheckRedirect: stay}
+	var h hearer
 	pause := firstPause
-	for again := false; ; again = true {
-		next, err := anew(req, h.id)
-		if err != nil {
-			return
-		}
+	for again := false; ctx.Err() == nil; again = true {
 		began := time.Now()
-		if resp, err := client.Do(next); err == nil {
+		if resp, err := w.open(ctx, method, m, h.id); err == nil {
 			if streams(resp) {
 				if again {
 					w.missed()
 				}
-				err = h.pass(resp.Body)
-			}
-			_ = resp.Body.Close()
-			if err != nil {
-				return
-			}
-			if hasNone(resp) {
-				<-ctx.Done()
-				return
+				answer, _ := h.read(resp.Body, w, m)
+				_ = resp.Body.Close()
+				if answer.Error != nil {
+					return
+				}
+			} else {
+				_ = resp.Body.Close()
+				if hasNone(resp) {
+					return
+				}
 			}
 		}
 		if time.Since(began) > maxPause {
 			pause = firstPause
 		}
-		timer := time.NewTimer(max(pause, h.pause))
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			timer.Stop()
+		if !waitFor(ctx, max(pause, h.pause)) {
 			return
 		}
 		pause = min(2*pause, maxPause)
 	}
 }
 
-// hasNone says whether the server has no such stream, which is allowed. One
-// that says nothing at all may only have been cut off.
+// hasNone says whether the server has no such stream, which is allowed.
 func hasNone(resp *http.Response) bool {
-	switch kind := mediaType(resp); {
-	case resp.StatusCode == http.StatusRequestTimeout, resp.StatusCode == http.StatusTooManyRequests:
+	if resp.StatusCode >= http.StatusBadRequest {
+		return !temporary(resp.StatusCode)
+	}
+	kind := mediaType(resp)
+	return kind != "" && kind != eventStream
+}
+
+func temporary(status int) bool {
+	return status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
+}
+
+func waitFor(ctx context.Context, pause time.Duration) bool {
+	timer := time.NewTimer(pause)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
 		return false
-	case resp.StatusCode >= http.StatusBadRequest:
-		return resp.StatusCode < http.StatusInternalServerError
-	default:
-		return kind != "" && kind != eventStream
 	}
 }
 
-// anew makes the request for one more try. last is the last event that came.
-func anew(req *http.Request, last string) (*http.Request, error) {
-	next := req.Clone(req.Context())
-	if req.GetBody != nil {
-		body, err := req.GetBody()
-		if err != nil {
-			return nil, err
+// stream owns the response body. Only a GET with the server's event id
+// may resume a broken answer. The original POST never goes out again.
+func (w *web) stream(ctx context.Context, body io.ReadCloser, m message) (message, error) {
+	const retries = 5
+	// A refused GET says nothing about delivery of the POST.
+	ctx = context.WithValue(ctx, deliveryKey{}, (*delivery)(nil))
+	var h hearer
+	pause := firstPause
+	tries := 0
+	for {
+		before := h.id
+		answer, err := h.read(body, w, m)
+		if err == nil {
+			// An answer can precede the end of the body. Leave the connection
+			// reusable without making the caller wait for the end.
+			go drain(body)
+			return answer, nil
 		}
-		next.Body = body
+		_ = body.Close()
+		if h.id == "" || errors.Is(err, errTooLong) || ctx.Err() != nil {
+			return message{}, err
+		}
+		// A long call may span many streams. Count only attempts that
+		// have not advanced the position, including failed GETs.
+		if h.id != before {
+			tries, pause = 0, firstPause
+		}
+		for tries < retries {
+			if !waitFor(ctx, max(pause, h.pause)) {
+				return message{}, ctx.Err()
+			}
+			tries++
+			pause = min(2*pause, maxPause)
+			var retry bool
+			body, retry, err = w.resume(ctx, m.version, h.id)
+			if !retry {
+				break
+			}
+		}
+		if err != nil {
+			return message{}, err
+		}
 	}
-	if last != "" && req.Method == http.MethodGet {
-		next.Header.Set(eventHeader, last)
-	}
-	return next, nil
 }
 
-// hearer passes on whole messages. The start of one, or something else, would
-// end the connection.
+// resume opens only a GET. A temporary failure can be retried at the
+// same position, but an explicit refusal or a changed session cannot.
+func (w *web) resume(ctx context.Context, version, id string) (body io.ReadCloser, retry bool, err error) {
+	m := message{version: version}
+	resp, err := w.open(ctx, http.MethodGet, m, id)
+	if err != nil {
+		_, refused := errors.AsType[*UndoneError](err)
+		return nil, !refused && ctx.Err() == nil, err
+	}
+	if err := w.sessionFrom(resp, m); err != nil {
+		_ = resp.Body.Close()
+		return nil, false, err
+	}
+	if !streams(resp) {
+		_ = resp.Body.Close()
+		return nil, temporary(resp.StatusCode), errors.New("the server could not resume the answer")
+	}
+	return resp.Body, false, nil
+}
+
+func drain(body io.ReadCloser) {
+	defer func() { _ = recover() }()
+	defer func() { _ = body.Close() }()
+	_, _ = io.CopyN(io.Discard, body, 4<<10)
+}
+
+// A hearer remembers the position across interruptions of a single stream.
 type hearer struct {
-	out   io.Writer
-	sieve *sieve
-	id    string        // of the last event
-	pause time.Duration // that the server has asked for
+	id    string
+	pause time.Duration
 }
 
-var errUnheard = errors.New("there is nothing more to hear")
-
-// pass returns nil when the stream breaks, and an error when it is over for good.
-func (h *hearer) pass(body io.Reader) error {
+func (h *hearer) read(body io.Reader, w *web, request message) (message, error) {
 	r := bufio.NewReader(body)
 	for {
 		e, err := readEvent(r)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return message{}, err
+		}
+		// Never resume past an event that ended halfway through.
+		if err == nil && e.id != nil {
+			h.id = *e.id
+		}
+		h.pause = cmp.Or(e.pause, h.pause)
+		if e.name == "" || e.name == "message" {
+			if m, ok := parseMessage(e.data); ok {
+				if m.Method != "" {
+					m.version = request.version
+					w.sieve.handle(m, w)
+				} else if bytes.Equal(m.ID, request.ID) {
+					return m, nil
+				}
+			}
+		}
 		if err != nil {
-			return nil //nolint:nilerr // a broken stream is opened again, whatever broke it
-		}
-		h.id, h.pause = cmp.Or(e.id, h.id), cmp.Or(e.pause, h.pause)
-		if err := h.tell(e.data); err != nil {
-			return err
+			return message{}, io.ErrUnexpectedEOF
 		}
 	}
-}
-
-func (h *hearer) tell(data []byte) error {
-	m, err := jsonrpc.DecodeMessage(data)
-	if err != nil {
-		return nil //nolint:nilerr // not a message, or none at all
-	}
-	if answer, ok := m.(*jsonrpc.Response); ok {
-		// It ends what the stream was asked for. After an error there is no point in
-		// asking again, and otherwise the SDK never hears that it was over.
-		if answer.Error != nil {
-			return errUnheard
-		}
-		return nil
-	}
-	if !h.sieve.lets(m) {
-		return nil
-	}
-	line, err := jsonrpc.EncodeMessage(m)
-	if err != nil {
-		return nil //nolint:nilerr // the same
-	}
-	if _, err := fmt.Fprintf(h.out, "data: %s\n\n", line); err != nil {
-		return errUnheard
-	}
-	return nil
 }

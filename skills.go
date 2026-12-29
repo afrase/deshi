@@ -1,9 +1,7 @@
 package deshi
 
 import (
-	"cmp"
-	"slices"
-
+	"github.com/afrase/deshi/internal/engine"
 	"github.com/afrase/deshi/internal/skills"
 )
 
@@ -30,6 +28,9 @@ type (
 	SkillPlace = skills.Place
 )
 
+// SkillError is why a message that names a skill with /name wasn't taken.
+type SkillError = engine.SkillError
+
 // SkillPlaces gives where skills are looked for in a chat in folder, those that win
 // first: .agents/skills in folder and in each one above it up to
 // the top of its repository, then those in the user's home folder. In a worktree
@@ -37,7 +38,7 @@ type (
 // is for the user's own alone. They are there too beside an error, which is about
 // folder.
 func (h *Harness) SkillPlaces(folder string) ([]SkillPlace, error) {
-	return h.skills.Places(folder)
+	return h.core.SkillPlaces(folder)
 }
 
 // Skills gives all skills there, sorted by name, also those that can't be used. Of
@@ -46,39 +47,12 @@ func (h *Harness) SkillPlaces(folder string) ([]SkillPlace, error) {
 // If the file with the user's switches can't be read they are there beside the
 // error, and none can be used.
 func (h *Harness) Skills(folder string) ([]Skill, error) {
-	found, _, err := h.skills.List(folder)
-	told := map[string]string{}
-	for _, line := range fitSkills(found, maxSkillList).lines {
-		told[line.File] = line.Told
-	}
-	all := make([]Skill, len(found))
-	for i, f := range found {
-		all[i] = f.Skill
-		all[i].Told = told[f.File]
-	}
-	slices.SortStableFunc(all, func(a, b Skill) int { return cmp.Compare(a.Name, b.Name) })
-	return all, err
+	return h.core.Skills(folder)
 }
 
 // TurnSkill turns every skill of that name on or off for this user, in all folders.
 // That is kept in skills.json in Config.Home, and no skill's file is changed. Open
 // chats have it from their next message on.
 func (h *Harness) TurnSkill(name string, on bool) error {
-	return h.skills.Turn(name, on)
+	return h.core.TurnSkill(name, on)
 }
-
-// SkillError is why a message that names a skill with /name wasn't taken.
-type SkillError struct {
-	Name, File string
-	Off        bool  // the user has turned it off; else Err says what is wrong
-	Err        error // why it can't be used
-}
-
-func (e *SkillError) Error() string {
-	if e.Off {
-		return "the skill " + e.Name + " is turned off"
-	}
-	return "the skill " + e.Name + " can't be used: " + e.Err.Error()
-}
-
-func (e *SkillError) Unwrap() error { return e.Err }

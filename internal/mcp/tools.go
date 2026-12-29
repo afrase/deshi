@@ -10,9 +10,6 @@ import (
 	"reflect"
 	"slices"
 	"time"
-
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Tool is one tool of a server.
@@ -20,6 +17,7 @@ type Tool struct {
 	Name        string
 	Description string
 	Schema      json.RawMessage // of its arguments, a JSON Schema; nil if the server gave none
+	headers     bindings        // schema paths for Mcp-Param-* headers
 }
 
 const (
@@ -62,25 +60,36 @@ func (c *Client) have(tools []Tool) {
 func (c *Client) list(ctx context.Context) ([]Tool, *Error) {
 	ctx, cancel := c.during(ctx)
 	defer soon(cancel)
-	d := &delivery{over: ctx.Done()}
-	ctx = context.WithValue(ctx, deliveryKey{}, d)
+
 	var tools []Tool
-	params := &sdk.ListToolsParams{}
+	params := object{}
 	size := 0
 	for range maxPages {
-		page, err := c.session.ListTools(ctx, params)
-		if answer := said(err); answer != nil && answer.Code == jsonrpc.CodeMethodNotFound {
-			return nil, nil // it has none, and says so in its own way
+		var page struct {
+			Tools []struct {
+				Name, Title, Description string
+				InputSchema              any
+			}
+			NextCursor string
 		}
+		d := &delivery{}
+		err := c.ask(context.WithValue(ctx, deliveryKey{}, d), c.request("tools/list", params), &page)
 		if err != nil {
 			wrong := c.server.wrong(d, err)
+			if answer := wrong.refusal(err); answer != nil && answer.Code == methodNotFound {
+				return nil, nil // it has none, and says so in its own way
+			}
 			if ctx.Err() != nil {
 				wrong.Text, wrong.cause = "it did not give the list of its tools in time", context.Cause(ctx)
 			}
 			return nil, wrong
 		}
 		for _, t := range page.Tools {
-			tool := Tool{Name: t.Name, Description: c.own.Replace(cmp.Or(t.Description, t.Title)), Schema: schemaOf(c.unkeyed(t.InputSchema))}
+			headers, ok := headersOf(t.InputSchema)
+			if !ok {
+				continue
+			}
+			tool := Tool{headers: headers, Name: t.Name, Description: c.own.Replace(cmp.Or(t.Description, t.Title)), Schema: schemaOf(c.unkeyed(t.InputSchema))}
 			size += len(tool.Name) + len(tool.Description) + len(tool.Schema)
 			if t.Name != "" && !slices.ContainsFunc(tools, func(other Tool) bool { return other.Name == t.Name }) {
 				tools = append(tools, tool)
@@ -92,14 +101,13 @@ func (c *Client) list(ctx context.Context) ([]Tool, *Error) {
 		if page.NextCursor == "" {
 			return tools, nil
 		}
-		params = &sdk.ListToolsParams{Cursor: page.NextCursor}
+		params = object{"cursor": page.NextCursor}
 	}
 	return nil, &Error{Text: "the list of its tools has no end"}
 }
 
-// schemaOf writes a schema again. The SDK loses the order in which the server
-// named the arguments, so those that are needed come first, in the order in
-// which it requires them, and then the others by name.
+// schemaOf keeps the order used in chat notes: required arguments in the
+// order the server requires them, then the others by name.
 func schemaOf(schema any) json.RawMessage {
 	fields, ok := schema.(map[string]any)
 	if !ok {

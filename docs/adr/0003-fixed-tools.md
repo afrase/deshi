@@ -10,7 +10,7 @@ the model's prior reasoning.
 
 ## Decision
 
-Store the [tool definitions](../../prompt.go) in the first record of the
+Store the [tool definitions](../../internal/engine/prompt.go) in the first record of the
 chat. New chats start with `bash` and `mcp`. The model uses `bash` for
 shell commands, including searches and edits. All server tools share
 the same `mcp` interface.
@@ -21,7 +21,7 @@ the same `mcp` interface.
 | `server`, `tool` | Describe the tool and its arguments. |
 | `server`, `tool`, `arguments` | Call the tool. Use `{}` for a tool that takes no arguments. |
 
-[Notes](../../servernote.go) describe available servers and tools.
+[Notes](../../internal/engine/tool_notes.go) describe available servers and tools.
 The log records what the model saw, so later messages can report
 changes without replacing the original definitions.
 
@@ -36,5 +36,5 @@ To use server tools in that case, start a new chat.
 
 The [host tool interface](https://github.com/afrase/deshi/commit/aa4b4e4e3bf1d38611c78dd673c0dedc10bad5a5)
 and [server notes](https://github.com/afrase/deshi/commit/1e15168fd2d414a6289b2471d8450a5b8824e932)
-introduced this design. The [server note tests](../../servernote_test.go)
+introduced this design. The [server note tests](../../internal/engine/tool_notes_test.go)
 cover changes during a chat and after compaction.

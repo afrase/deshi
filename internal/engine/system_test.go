@@ -1,0 +1,130 @@
+package engine
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/afrase/deshi/fake"
+	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/prompt"
+)
+
+var christmas = time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+
+func TestTheDefaultPrompt(t *testing.T) {
+	system := map[string]string{"darwin": "macOS", "linux": "Linux"}[runtime.GOOS]
+	first := fmt.Sprintf(
+		"You are a coding agent working with a user in /src/bakery, on %s (%s). This chat began on 2026-12-25.\n\nYou work", system, runtime.GOARCH,
+	)
+	for name, c := range map[string]Config{"none": {}, "the default, given back": {Prompt: DefaultPrompt}} {
+		got, err := c.systemText("/src/bakery", christmas)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(got, first) || strings.ContainsAny(got, "{}") {
+			t.Errorf("%s: %.200s", name, got)
+		}
+	}
+}
+
+// All places are filled at once, and only those.
+func TestAnotherPrompt(t *testing.T) {
+	text := func(s string) func() string { return func() string { return s } }
+	for name, c := range map[string]struct {
+		config       Config
+		folder, want string
+	}{
+		"the places":       {Config{Prompt: text("Bake in {folder} on {date}. Again: {folder}")}, "/oven", "Bake in /oven on 2026-12-25. Again: /oven"},
+		"a folder's name":  {Config{Prompt: text("{folder} {date}")}, "/{date}/{system}", "/{date}/{system} 2026-12-25"},
+		"other braces":     {Config{Prompt: text(`{"loaf": {date }} {Folder}`)}, "/oven", `{"loaf": {date }} {Folder}`},
+		"the host's words": {Config{Prompt: text("Bake."), System: text("In {folder}.")}, "/oven", "Bake.\n\nIn {folder}."},
+		"none":             {Config{Prompt: text("")}, "/oven", ""},
+		"only the host's":  {Config{Prompt: text(""), System: text("Bake.")}, "/oven", "Bake."},
+	} {
+		if got, err := c.config.systemText(c.folder, christmas); err != nil || got != c.want {
+			t.Errorf("%s: got %q, %v", name, got, err)
+		}
+	}
+}
+
+// A chat keeps the prompt it began with, whatever the user makes of it later, and
+// so do its forks and what is left of it after a compaction.
+func TestAChatKeepsItsPrompt(t *testing.T) {
+	text := "Bake in {{.Folder}}."
+	b := newBakery(t, func(c *Config) { c.Prompt = func() string { return text } })
+	yes := fake.Reply{fake.Text("Yes.")}
+	b.server.Add(yes, yes, yes, yes, yes)
+	c := b.create()
+	c.asks("Bake")
+	text = "Water the garden."
+	c.compact("", false)
+	c.ends(2)
+	c.asks("Bake")
+	fork := c.fork(0, "")
+	fork.asks("Bake")
+	want := `"system":"Bake in ` + b.folder + `."`
+	for i, r := range b.posts() {
+		if !strings.Contains(string(r.Body), want) {
+			t.Errorf("request %d is %s", i+1, r.Body)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(b.create().dir, "log.jsonl"))
+	b.must(err)
+	if !strings.Contains(string(data), text) {
+		t.Errorf("a new chat has %s", data)
+	}
+	if records := readLog(t, fork.dir); records[0].Body.(log.Session).System != "Bake in "+b.folder+"." {
+		t.Errorf("the fork has %+v", records[0].Body)
+	}
+}
+
+func TestPromptFacts(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, "oven")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := facts(folder, "shop", christmas); got.InGit || got.ProjectRoot != folder || got.ProjectName != "oven" {
+		t.Errorf("outside a repository: %+v", got)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".git"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := Config{
+		Program: "shop",
+		Prompt: func() string {
+			return `{{if .InGit}}{{.ProjectName}}: {{.ProjectRoot}}/{{.FolderName}}{{end}} ({{.OS}}/{{.Arch}})`
+		},
+		System: func() string { return `{{.Program}}` },
+		Instructions: func(d prompt.Data) (string, error) {
+			return prompt.Render(`{{.Program}}: {{.Weekday}}, {{.Date}} {{.Time}} {{.TimeZone}}`, d)
+		},
+	}
+	got, err := c.systemText(folder, christmas)
+	want := filepath.Base(root) + ": " + folder + " (" + runtime.GOOS + "/" + runtime.GOARCH + ")\n\n{{.Program}}\n\nshop: Friday, 2026-12-25 10:00:00 UTC"
+	if err != nil || got != want {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestBadTemplateLeavesNoChat(t *testing.T) {
+	for part, configure := range map[string]func(*Config){
+		"system prompt": func(c *Config) { c.Prompt = func() string { return `{{if .InGit}}` } },
+		"instructions": func(c *Config) {
+			c.Instructions = func(d prompt.Data) (string, error) { return prompt.Render(`{{index .OS 99}}`, d) }
+		},
+	} {
+		b := newBakery(t, configure)
+		if _, err := b.Create(t.Context(), b.folder, Options{}); err == nil || !strings.Contains(err.Error(), part) {
+			t.Errorf("%s: %v", part, err)
+		}
+		if files, err := filepath.Glob(b.sessions() + "/*"); err != nil || len(files) != 0 {
+			t.Errorf("created %v, %v", files, err)
+		}
+	}
+}

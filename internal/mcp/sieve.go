@@ -3,67 +3,72 @@ package mcp
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"strconv"
 	"sync"
 	"time"
-
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 )
 
-// How many requests of a server are under way at a time, and how long each takes
-// up its place at least. A server has little to ask of a client that offers it
-// nothing, but the SDK would take as many as come: a goroutine for each, and over
-// HTTP a connection for each answer.
+// Bound both the number of outstanding answers to servers and their rate.
 const (
 	maxAsked = 16
 	askPause = 100 * time.Millisecond
 )
 
-// sieve lets through to the SDK what that has to see: answers, and a few of the
-// server's requests at a time. Notifications are used here or by nobody, since
-// the SDK keeps all that have come until it gets to them.
+// sieve handles unsolicited messages on the reader, without an unbounded
+// queue. Only a request that needs a reply gets a goroutine.
 type sieve struct {
+	life     context.Context    //nolint:containedctx // replies end with the client, not with the interrupted request
 	changed  func()             // the server has other tools
 	progress func(token string) // a sign of life of the call with that token
 
 	mu    sync.Mutex
-	taken int                 // places
-	asked map[jsonrpc.ID]bool // the requests that have no answer yet
+	taken int             // places
+	asked map[string]bool // the requests that have no answer yet
 }
 
-// lets says whether the SDK gets a message.
-func (s *sieve) lets(m jsonrpc.Message) bool {
-	r, ok := m.(*jsonrpc.Request)
+func (s *sieve) handle(m message, to server) {
 	switch {
-	case !ok:
-		return true
-	case r.IsCall():
-		return s.ask(r.ID)
-	case r.Method == "notifications/tools/list_changed":
-		s.changed()
-	case r.Method == "notifications/progress":
-		var params struct {
-			Token any `json:"progressToken"`
+	case m.call():
+		if s.ask(string(m.ID)) {
+			go s.answer(m, to)
 		}
-		_ = json.Unmarshal(r.Params, &params) // then it is of no call
-		if token, ok := params.Token.(string); ok {
-			s.progress(token)
+	case m.Method == "notifications/tools/list_changed":
+		s.changed()
+	case m.Method == "notifications/progress":
+		var p struct {
+			Token string `json:"progressToken"`
+		}
+		if json.Unmarshal(m.Params, &p) == nil && p.Token != "" {
+			s.progress(p.Token)
 		}
 	}
-	return false
 }
 
-func (s *sieve) ask(id jsonrpc.ID) bool {
+//nolint:contextcheck // replies belong to the connection, not to a request it interrupted
+func (s *sieve) answer(m message, to server) {
+	defer func() { _ = recover() }()
+	defer s.answered(string(m.ID))
+	ctx, cancel := context.WithTimeout(s.life, replyLimit)
+	defer cancel()
+	response := message{RPC: "2.0", ID: m.ID, version: m.version}
+	if m.Method == "ping" {
+		response.Result = json.RawMessage("{}")
+	} else {
+		response.Error = &rpcError{Code: methodNotFound, Message: "method not found"}
+	}
+	_, _ = to.send(ctx, response)
+}
+
+func (s *sieve) ask(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.taken == maxAsked || s.asked[id] {
 		return false
 	}
 	if s.asked == nil {
-		s.asked = map[jsonrpc.ID]bool{}
+		s.asked = map[string]bool{}
 	}
 	s.taken++
 	s.asked[id] = true
@@ -72,7 +77,7 @@ func (s *sieve) ask(id jsonrpc.ID) bool {
 
 // answered is called when the answer to a request of the server is on its way, or
 // never will be.
-func (s *sieve) answered(id jsonrpc.ID) {
+func (s *sieve) answered(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.asked[id] {
@@ -88,11 +93,9 @@ func (s *sieve) answered(id jsonrpc.ID) {
 
 // event is one of a stream.
 type event struct {
-	raw   []byte // its lines as they came, but for remarks
-	place []byte // those of them that say where the stream is
 	name  string // "" if it has none
 	data  []byte
-	id    string // "" if it has none
+	id    *string // nil leaves the position alone; "" clears it
 	pause time.Duration
 }
 
@@ -128,7 +131,6 @@ func readEvent(r *bufio.Reader) (event, error) {
 
 // add takes in a line. It gives the value of one with data.
 func (e *event) add(line []byte) (data []byte, ok bool) {
-	e.raw = append(append(e.raw, line...), '\n')
 	name, value, _ := bytes.Cut(line, []byte(":"))
 	value = bytes.TrimPrefix(value, []byte(" "))
 	switch string(name) {
@@ -137,63 +139,13 @@ func (e *event) add(line []byte) (data []byte, ok bool) {
 	case "event":
 		e.name = string(value)
 	case "id":
-		e.id = string(value)
-		e.place = append(append(e.place, line...), '\n')
+		if !bytes.ContainsRune(value, 0) {
+			e.id = new(string(value))
+		}
 	case "retry":
 		if ms, err := strconv.ParseInt(string(value), 10, 32); err == nil && ms > 0 {
 			e.pause = time.Duration(ms) * time.Millisecond
 		}
-		e.place = append(append(e.place, line...), '\n')
 	}
 	return nil, false
-}
-
-// strained is the body of an answer that is a stream, without what the sieve keeps
-// back. Of that only the place in the stream is left, from where it can go on
-// after a break.
-type strained struct {
-	io.Closer
-
-	from  *bufio.Reader
-	sieve *sieve
-	over  *delivery
-	ready []byte
-	err   error
-}
-
-func (s *strained) Read(p []byte) (int, error) {
-	for len(s.ready) == 0 {
-		if s.err != nil {
-			return 0, s.err
-		}
-		s.ready = s.next()
-	}
-	n := copy(p, s.ready)
-	s.ready = s.ready[n:]
-	return n, nil
-}
-
-// next gives what the SDK gets of the next event, which may be nothing.
-func (s *strained) next() []byte {
-	var e event
-	e, s.err = readEvent(s.from)
-	switch {
-	case errors.Is(s.err, errTooLong):
-		s.over.note(func(d *delivery) { d.refused = errTooLong })
-		return nil
-	case s.err != nil && !errors.Is(s.err, io.EOF): // half an event is none
-		return nil
-	}
-	passes := e.name == "" || e.name == "message"
-	if m, err := jsonrpc.DecodeMessage(e.data); err == nil && passes {
-		passes = s.sieve.lets(m)
-	}
-	lines := e.raw
-	if !passes {
-		lines = e.place
-	}
-	if len(lines) == 0 {
-		return nil
-	}
-	return append(lines, '\n')
 }

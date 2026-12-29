@@ -1,19 +1,15 @@
 // Package mcp reaches the tool servers of the user: it connects to one, lists
-// its tools, calls them and ends it. Only this package imports the protocol's
-// SDK. The signin package uses it here for discovery and challenges.
+// its tools, calls them and ends it.
 package mcp
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
-
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Limits. Those of a call are the caller's to keep: it ends the call's context.
@@ -24,12 +20,6 @@ var (
 	checkLimit = 10 * time.Second // for a server after a call that was given up
 	replyLimit = 10 * time.Second // for a server to take an answer to what it asked
 )
-
-// The protocol has two eras: a connection begins with initialize in one, and
-// with server/discover in the other. The older way comes first, against what
-// the specification prefers: an old server may never answer the newer
-// question, but a new one always refuses the older one.
-var eras = []string{"2025-11-25", "2026-07-28"}
 
 // Config says which server to reach and how. Either Command or URL is set.
 type Config struct {
@@ -64,18 +54,15 @@ type Config struct {
 
 // server is a way to reach one.
 type server interface {
-	// begin gives the SDK what it needs for one connection.
-	begin() sdk.Transport
+	// send waits for an answer only for a request with an id.
+	send(context.Context, message) (message, error)
+	// watch listens for changes until the connection ends.
+	watch(context.Context, message)
 	// wrong puts in words why a request has failed.
 	wrong(d *delivery, err error) *Error
 	// words are the last ones of a program, "" if there are none.
 	words() string
-	// leave has nobody wait for the server any more. It may be called again, and
-	// end does it first.
-	leave()
-	// end closes the connection, which may be nil, and returns when nothing is
-	// left of what was started.
-	end(session io.Closer)
+	end()
 }
 
 // Client is a connection to a server. Its methods may be called by many at a
@@ -85,12 +72,13 @@ type Client struct {
 	clean   blank
 	own     blank // for what the server says of itself
 	server  server
-	session *sdk.ClientSession
+	version string
+	next    atomic.Uint64
 	about   string
 
 	lifetime context.Context //nolint:containedctx // owned by the connection, independent of Connect and each call
 	over     context.CancelCauseFunc
-	begun    chan struct{} // closed when the start is over, well or not: session and about stay as they are then
+	begun    chan struct{} // closed when the start is over, well or not: version and about stay as they are then
 	ended    chan struct{} // closed when nothing of the server is left
 
 	mu       sync.Mutex
@@ -131,15 +119,14 @@ func Connect(ctx context.Context, config Config) (*Client, error) {
 		c.Close()
 		return nil, c.told(err)
 	}
-	c.guard(func() {
-		_ = c.session.Wait()
-		c.finish(errClosed)
-	})
+	if p, ok := c.server.(*process); ok {
+		c.guard(func() { <-p.silent; c.finish(errClosed) })
+	}
 	return c, nil
 }
 
 func (c *Client) reach() error {
-	sieve := &sieve{changed: c.noticed, progress: c.progress}
+	sieve := &sieve{changed: c.noticed, progress: c.progress, life: c.lifetime}
 	if c.config.Command != "" {
 		p, err := startProcess(c.config, c.clean, sieve)
 		if err != nil {
@@ -155,45 +142,6 @@ func (c *Client) reach() error {
 	w.missed = c.noticed
 	w.lost = func() { c.finish(errLost) }
 	c.server = w
-	return nil
-}
-
-// begin connects in the way that the server knows.
-func (c *Client) begin(ctx context.Context) *Error {
-	ctx, cancel := c.during(ctx)
-	defer cancel()
-	// The SDK closes what it could not begin, and that waits for the server too.
-	stop := context.AfterFunc(ctx, c.server.leave)
-	defer stop()
-	client := sdk.NewClient(&sdk.Implementation{Name: c.config.Client, Version: c.config.Version}, &sdk.ClientOptions{
-		// None of what a server could ask of a client.
-		Capabilities:   &sdk.ClientCapabilities{},
-		MultiRoundTrip: &sdk.MultiRoundTripOptions{Disabled: true},
-		// The sieve hears it first. Without this the SDK doesn't ask to be told.
-		ToolListChangedHandler: func(context.Context, *sdk.ToolListChangedRequest) { c.noticed() },
-	})
-	client.AddSendingMiddleware(once)
-	for i, version := range eras {
-		d := &delivery{over: ctx.Done()}
-		session, err := client.Connect(context.WithValue(ctx, deliveryKey{}, d), c.server.begin(), &sdk.ClientSessionOptions{ProtocolVersion: version})
-		if err == nil {
-			c.session = session
-			break
-		}
-		wrong := c.server.wrong(d, err)
-		// Only a server that has answered may know the other way.
-		if i == len(eras)-1 || ctx.Err() != nil || said(err) == nil && wrong.Status != http.StatusBadRequest {
-			return wrong
-		}
-	}
-	if about := c.session.InitializeResult(); about != nil {
-		c.about = strings.TrimSpace(c.own.Replace(about.Instructions))
-	}
-	tools, err := c.list(ctx)
-	if err != nil {
-		return err
-	}
-	c.tools = tools
 	return nil
 }
 
@@ -241,11 +189,7 @@ func (c *Client) finish(why error) {
 		defer close(c.ended)
 		defer func() { _ = recover() }()
 		<-c.begun
-		if c.session == nil { // and not an interface that holds nothing
-			c.server.end(nil)
-			return
-		}
-		c.server.end(c.session)
+		c.server.end()
 	}()
 }
 

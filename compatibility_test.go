@@ -2,16 +2,33 @@ package deshi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/afrase/deshi"
+	"github.com/afrase/deshi/fake"
+	"github.com/afrase/deshi/internal/testhome"
 )
+
+func TestMain(m *testing.M) {
+	fake.KeysInMemory(m)
+	remove := testhome.Use()
+	defer remove()
+	m.Run()
+}
 
 // Go doc shows only the aliases. Embedders can also call these methods.
 var (
-	_ interface{ Address() string } = deshi.Connection{}
+	_ json.Marshaler                     = deshi.Event{}
+	_ json.Marshaler                     = deshi.Output{}
+	_ interface{ Totals() deshi.Totals } = deshi.RequestSpend{}
+	_ interface{ Address() string }      = deshi.Connection{}
 	_ interface {
 		Entry() json.RawMessage
 		Variables() []string
@@ -70,5 +87,84 @@ func TestConfigurationAsAnEmbedder(t *testing.T) {
 	}
 	if server.Kind != deshi.MCPLocal || raw.String() != entry || !slices.Equal(server.Variables(), []string{"FLOUR"}) {
 		t.Error("the server entry or its variables changed on disk")
+	}
+}
+
+func TestSessionAsAnEmbedder(t *testing.T) {
+	model := fake.New(
+		fake.Reply{fake.Call{Tool: "mcp", Arguments: `{"server":"shelf","tool":"count","arguments":{"kind":"rye"}}`}},
+		fake.Reply{fake.Text("Twelve.")},
+	)
+	web := httptest.NewServer(model)
+	defer web.Close()
+	h, err := deshi.New(deshi.Config{
+		Home: t.TempDir(),
+		Env:  func(string) []string { return []string{"FLOUR=rye"} },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := h.Close(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	conn := deshi.Connection{Name: "bakery", API: deshi.APIMessages, BaseURL: web.URL, KeyEnv: "FLOUR"}
+	if err := h.SaveConnection(conn); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	options := deshi.Options{Connection: conn.Name, Model: "loaf"}
+	chat, err := h.Create(ctx, t.TempDir(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat.Serve(shelf{"rye": "12"})
+	prompt := deshi.Prompt{ID: "p1", Text: "How much rye is left?"}
+	if err := chat.Send(ctx, prompt); err != nil {
+		t.Fatal(err)
+	}
+	var input int64
+	var result, reply string
+turn:
+	for event, err := range chat.Events(ctx, 0) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch body := event.Body.(type) {
+		case deshi.Input:
+			if body.ID == prompt.ID {
+				input = event.N
+			}
+		case deshi.CommandResult:
+			result = body.Text
+		case deshi.Reply:
+			reply = body.Text
+		case deshi.TurnEnded:
+			if body.How != "done" {
+				t.Fatalf("turn %s: %v", body.How, body.Error)
+			}
+			break turn
+		}
+	}
+	if input == 0 || !strings.HasPrefix(result, "12\n") || reply != "Twelve." {
+		t.Fatalf("input %d, tool result %q, reply %q", input, result, reply)
+	}
+	if v := model.Violations(); len(v) != 0 {
+		t.Error(v)
+	}
+	if _, account, err := chat.Snapshot(ctx); err != nil || account.Total.Requests != 2 {
+		t.Errorf("snapshot: %d requests, %v", account.Total.Requests, err)
+	}
+	fork, err := chat.Fork(ctx, 0, "")
+	if err != nil || fork.Options() != options || fork.Info().From != chat.Info().ID {
+		t.Fatalf("fork didn't inherit the chat: %v", err)
+	}
+	if bad, err := chat.Fork(ctx, -1, ""); bad != nil || !errors.Is(err, deshi.ErrPoint) {
+		t.Errorf("invalid fork: %v, %v", bad, err)
+	}
+	if got, err := chat.Rewind(ctx, input); err != nil || got.ID != prompt.ID || got.Text != prompt.Text {
+		t.Errorf("rewind: %+v, %v", got, err)
 	}
 }

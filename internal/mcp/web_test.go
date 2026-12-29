@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,9 +9,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
-
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/afrase/deshi/internal/mcp/mcptest"
 )
@@ -107,7 +105,7 @@ func TestSessionThatIsGone(t *testing.T) {
 func TestNewsAfterABreak(t *testing.T) {
 	for _, era := range []string{"old", "new"} {
 		v := connect(t, events, mcptest.Script{Era: era})
-		// More often than the SDK would take.
+		// The connection stays usable through repeated breaks.
 		for i := range 8 {
 			v.journal.Wait(t, "listening", i+1)
 			v.server.Break()
@@ -134,7 +132,7 @@ func (e *endless) Read(p []byte) (int, error) {
 
 func TestEventWithoutEnd(t *testing.T) {
 	var body endless
-	if err := (&hearer{out: io.Discard, sieve: &sieve{}}).pass(&body); err != nil || body.read > maxMessage/2 {
+	if _, err := (&hearer{}).read(&body, &web{}, message{}); !errors.Is(err, errTooLong) || body.read > maxMessage/2 {
 		t.Errorf("%d bytes of empty lines were kept: %v", body.read, err)
 	}
 }
@@ -187,12 +185,12 @@ func TestSignInIsWanted(t *testing.T) {
 }
 
 // The server asks something itself while the connection begins, and refuses the
-// answer. That says nothing of the request that begins it. After a 401 the SDK
-// gives up, but nobody has to sign in for that.
+// answer. That says nothing of the request that begins it. Even a 401
+// for a ping response must not turn into a sign-in prompt.
 func TestAnswerThatIsRefusedDuringTheStart(t *testing.T) {
 	for status, want := range map[int]string{
 		http.StatusServiceUnavailable: "the oven is cold",
-		http.StatusUnauthorized:       "sending jsonrpc response #rye: Unauthorized",
+		http.StatusUnauthorized:       "the oven is cold",
 	} {
 		config, _, f := behind(t, mcptest.Script{})
 		refused := make(chan struct{}, 1)
@@ -300,7 +298,7 @@ func TestWrapThatFails(t *testing.T) {
 	var trouble func()
 	config.Wrap = func(next http.RoundTripper) http.RoundTripper {
 		return carrier(func(r *http.Request) (*http.Response, error) {
-			if trouble != nil {
+			if r.Method == http.MethodPost && trouble != nil {
 				trouble()
 				return nil, errors.New("no token for " + key + "/2")
 			}
@@ -328,7 +326,7 @@ func TestWrapThatSendsAgain(t *testing.T) {
 	config.Wrap = func(next http.RoundTripper) http.RoundTripper {
 		return carrier(func(r *http.Request) (*http.Response, error) {
 			resp, err := next.RoundTrip(r)
-			if refuse && err == nil {
+			if r.Method == http.MethodPost && refuse && err == nil {
 				_ = resp.Body.Close()
 				return nil, &UndoneError{Err: errors.New("no new one for " + token)}
 			}
@@ -342,21 +340,50 @@ func TestWrapThatSendsAgain(t *testing.T) {
 	}
 }
 
+// Interrupt a tool call after its first event. A resume reads the rest
+// with GET and the given id. Without such an id we cannot safely retry.
 func TestCallIsNeverRepeated(t *testing.T) {
-	sent := 0
-	handler := once(func(ctx context.Context, _ string, _ sdk.Request) (sdk.Result, error) {
-		sent++
-		if deliveryOf(ctx) == nil {
-			t.Error("nobody notes what becomes of the call")
+	for _, resume := range []bool{true, false} {
+		config, v, f := behind(t, mcptest.Script{Era: "old", Sessions: true})
+		open(t, config, v)
+		v.journal.Wait(t, "listening", 1)
+		var calls, gets atomic.Int32
+		var id atomic.Value
+		f.set(func(w http.ResponseWriter, r *http.Request, body string) bool {
+			switch {
+			case isCall(body):
+				calls.Add(1)
+				id.Store(idOf(body))
+				w.Header().Set("Content-Type", eventStream)
+				if resume {
+					_, _ = io.WriteString(w, "id: 23\nretry: 1\ndata:\n\n")
+				}
+				_, _ = io.WriteString(w, ": interrupted\n\n")
+				return true
+			case r.Method == http.MethodGet && r.Header.Get(eventHeader) != "":
+				gets.Add(1)
+				if r.Header.Get(eventHeader) != "23" || r.Header.Get(sessionHeader) == "" {
+					t.Errorf("resumed with headers %v", r.Header)
+				}
+				w.Header().Set("Content-Type", eventStream)
+				_, _ = fmt.Fprintf(w, `data: {"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"done"}]}}`+"\n\n", id.Load())
+				return true
+			default:
+				return false
+			}
+		})
+		r, err := v.Call(t.Context(), "echo", nil, nil)
+		if resume {
+			if err != nil || r.Text != "done" || gets.Load() != 1 {
+				t.Errorf("resumed %d times: %+v, %v", gets.Load(), r, err)
+			}
+		} else if e := failure(t, r, err); e.NotRun || gets.Load() != 0 {
+			t.Errorf("resumed %d times: %+v", gets.Load(), e)
 		}
-		return &sdk.CallToolResult{}, nil
-	})
-	ctx := context.WithValue(t.Context(), callKey{}, &callOnce{delivery: &delivery{over: t.Context().Done()}})
-	if _, err := handler(ctx, "tools/call", nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := handler(ctx, "tools/call", nil); !errors.Is(err, errAgain) || sent != 1 {
-		t.Errorf("sent %d times, then %v", sent, err)
+		if calls.Load() != 1 {
+			t.Errorf("the call went out %d times", calls.Load())
+		}
+		v.Close()
 	}
 }
 

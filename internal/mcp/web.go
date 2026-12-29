@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -13,18 +12,15 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	"net/http/httptrace"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // Headers of the protocol.
 const (
+	versionHeader = "Mcp-Protocol-Version"
 	sessionHeader = "Mcp-Session-Id"
 	methodHeader  = "Mcp-Method"
 	eventHeader   = "Last-Event-ID"
@@ -32,10 +28,7 @@ const (
 
 const eventStream = "text/event-stream"
 
-const (
-	maxRedirects = 10
-	maxFailure   = 4 << 10 // of what a server says with an error
-)
+const maxRedirects = 10
 
 var errTooMuch = fmt.Errorf("it sent more than %d MiB", maxMessage>>20)
 
@@ -44,11 +37,8 @@ func deliveryOf(ctx context.Context) *delivery {
 	return d
 }
 
-// web is a server that is reached over HTTP. It is also the outermost part of
-// what carries a request there: it adds the server's headers, and keeps what
-// comes back within limits.
+// web reaches one MCP server. The session id is set by initialize alone.
 type web struct {
-	address string
 	headers http.Header
 	next    http.RoundTripper // with what the caller has put around it
 	base    *http.Transport
@@ -56,7 +46,9 @@ type web struct {
 	sieve   *sieve
 
 	mu      sync.Mutex
-	replies map[jsonrpc.ID]context.CancelFunc // nil after leave
+	address string
+	session string
+	version string
 	// missed is called when a notice of the server may have been lost.
 	missed func()
 	// lost is called when the server knows the session no more.
@@ -78,7 +70,7 @@ func newWeb(config Config, clean blank, sieve *sieve) (*web, error) {
 		// Or each of many answers to the server would need a connection of its own.
 		MaxIdleConnsPerHost: maxAsked,
 	}}
-	w.replies = make(map[jsonrpc.ID]context.CancelFunc)
+
 	w.headers.Set("User-Agent", config.Client)
 	for name, value := range config.Headers {
 		w.headers.Set(name, value)
@@ -90,30 +82,22 @@ func newWeb(config Config, clean blank, sieve *sieve) (*web, error) {
 	return w, nil
 }
 
-func (w *web) begin() sdk.Transport {
-	return &sdk.StreamableClientTransport{
-		Endpoint:   w.address,
-		HTTPClient: &http.Client{Transport: w, CheckRedirect: stay},
+func (w *web) end() {
+	defer w.base.CloseIdleConnections()
+	if _, id := w.endpoint(); id == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if resp, err := w.open(ctx, http.MethodDelete, message{version: w.version}, ""); err == nil {
+		_ = resp.Body.Close()
 	}
 }
 
-// leave calls off the answers to the server's own requests, for which the SDK
-// would wait without an end.
-func (w *web) leave() {
+func (w *web) endpoint() (address, id string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for _, cancel := range w.replies {
-		cancel()
-	}
-	w.replies = nil
-}
-
-func (w *web) end(session io.Closer) {
-	w.leave()
-	if session != nil {
-		_ = session.Close()
-	}
-	w.base.CloseIdleConnections()
+	return w.address, w.session
 }
 
 func (w *web) wrong(d *delivery, err error) *Error { return d.wrong(err) }
@@ -157,128 +141,202 @@ func port(u *url.URL) string {
 	}
 }
 
-// RoundTrip carries the SDK's requests.
+// RoundTrip is outside the caller's wrapper. Only the original request
+// carries delivery state. Listening, replies and resumption do not.
 func (w *web) RoundTrip(req *http.Request) (resp *http.Response, err error) {
 	defer func() {
-		if p := recover(); p != nil { // in the caller's code, most likely
+		if recover() != nil {
 			resp, err = nil, errors.New("an internal error")
 		}
 	}()
-	if id, ok := replyTo(req); ok {
-		defer w.sieve.answered(id)
-		return w.reply(req, id)
-	}
 	d := deliveryOf(req.Context())
 	req = req.Clone(req.Context())
 	maps.Copy(req.Header, w.headers)
-	if req.Method == http.MethodGet && req.Header.Get(eventHeader) == "" || req.Header.Get(methodHeader) == "subscriptions/listen" {
-		return w.hear(req), nil
-	}
 	resp, err = w.next.RoundTrip(req)
 	if undone, ok := errors.AsType[*UndoneError](err); ok {
 		d.note(func(d *delivery) { d.sent, d.status, d.challenge, d.refused = false, 0, nil, undone.Err })
 	}
-	if err != nil {
-		return nil, err
+	return resp, err
+}
+
+func (w *web) open(ctx context.Context, method string, m message, last string) (*http.Response, error) {
+	var body io.Reader
+	if method == http.MethodPost {
+		data, err := json.Marshal(m)
+		if err != nil {
+			return nil, err
+		}
+		body = bytes.NewReader(data)
 	}
-	if resp.StatusCode >= http.StatusBadRequest && req.Method == http.MethodPost {
-		w.failed(d, resp)
-		// A server says 404 of a session that it has ended. Many say 400 of one that
-		// they forgot when they were started anew.
-		if req.Header.Get(sessionHeader) != "" && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusBadRequest) {
-			w.lost()
+	address, id := w.endpoint()
+	req, err := http.NewRequestWithContext(ctx, method, address, body)
+	if err != nil {
+		return nil, errors.New("its address can't be read")
+	}
+	if m.version != "" {
+		req.Header.Set(versionHeader, m.version)
+	}
+	if id != "" && m.version != modern {
+		req.Header.Set(sessionHeader, id)
+	}
+	if method == http.MethodPost {
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Content-Type", "application/json")
+		if m.version == modern && m.Method != "" {
+			req.Header.Set(methodHeader, m.Method)
+			maps.Copy(req.Header, m.headers)
+		}
+	} else {
+		req.Header.Set("Accept", eventStream)
+		if last != "" {
+			req.Header.Set(eventHeader, last)
 		}
 	}
-	if err := noServer(req, resp); err != nil {
-		d.note(func(d *delivery) { d.refused = err })
+	client := http.Client{Transport: w, CheckRedirect: stay}
+	if method == http.MethodPost && m.Method == "tools/call" {
+		// A redirect after the handshake could send a tool call twice.
+		client.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return errors.New("the server tried to redirect a tool call")
+		}
 	}
-	if streams(resp) {
-		resp.Body = &strained{Closer: resp.Body, from: bufio.NewReader(resp.Body), sieve: w.sieve, over: d}
+	return client.Do(req)
+}
+
+func (w *web) send(ctx context.Context, m message) (message, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	resp, err := w.open(ctx, http.MethodPost, m, "")
+	if err != nil {
+		cancel()
+		return message{}, err
+	}
+	stream := streams(resp)
+	if stream {
+		defer soon(cancel) // let drain finish reading the stream
 	} else {
-		resp.Body = &limited{ReadCloser: resp.Body, left: maxMessage, over: d}
+		defer cancel()
 	}
-	return resp, nil
-}
-
-// replyTo says whether a request brings the server an answer, and to which of its
-// own requests.
-func replyTo(req *http.Request) (jsonrpc.ID, bool) {
-	if req.Method != http.MethodPost || req.GetBody == nil {
-		return jsonrpc.ID{}, false
+	if resp.StatusCode >= http.StatusBadRequest {
+		// We have the status. A stalled error page must not hold the
+		// call open or cancel the caller while we look for a reason.
+		timer := time.AfterFunc(time.Second, cancel)
+		defer timer.Stop()
+		defer func() { _ = resp.Body.Close() }()
+		err := w.failed(deliveryOf(ctx), resp, m)
+		// A missing method isn't a lost session, even on HTTP 404.
+		if a := said(err); a == nil || a.Code != methodNotFound {
+			if _, id := w.endpoint(); id != "" && m.version != modern && m.call() && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusBadRequest) {
+				w.lost()
+			}
+		}
+		return message{}, err
 	}
-	body, err := req.GetBody()
+	if !m.call() {
+		if m.Method == "notifications/initialized" {
+			w.version = m.version
+		}
+		_ = resp.Body.Close()
+		return message{}, nil
+	}
+	if err := w.sessionFrom(resp, m); err != nil {
+		_ = resp.Body.Close()
+		return message{}, err
+	}
+	if stream {
+		return w.stream(ctx, resp.Body, m)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if mediaType(resp) != "application/json" {
+		if mediaType(resp) == "text/html" {
+			return message{}, errors.New("it answered with a web page and not as an MCP server: check the address")
+		}
+		return message{}, errors.New("it did not answer as an MCP server: check the address")
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxMessage+1))
 	if err != nil {
-		return jsonrpc.ID{}, false
+		return message{}, err
 	}
-	defer func() { _ = body.Close() }()
-	data, _ := io.ReadAll(body) // it is in the memory
-	m, _ := jsonrpc.DecodeMessage(data)
-	r, ok := m.(*jsonrpc.Response)
-	if !ok {
-		return jsonrpc.ID{}, false
+	if len(data) > maxMessage {
+		return message{}, errTooMuch
 	}
-	return r.ID, true
+	for _, got := range decode(data) {
+		if got.Method != "" {
+			got.version = m.version
+			w.sieve.handle(got, w)
+		} else if bytes.Equal(got.ID, m.ID) {
+			return got, nil
+		}
+	}
+	return message{}, errors.New("the server gave no answer with the request's id")
 }
 
-// reply sends such an answer. The SDK sends it with a context that is never done,
-// and closes no connection before it has arrived. So this one has a limit, and
-// ends with the connection. What becomes of it is no news of the request during
-// which the server has asked.
-func (w *web) reply(req *http.Request, id jsonrpc.ID) (*http.Response, error) {
-	ctx := context.WithValue(req.Context(), deliveryKey{}, (*delivery)(nil))
-	ctx, cancel := context.WithTimeout(ctx, replyLimit)
-	defer cancel()
-	req = req.Clone(ctx)
+func (w *web) sessionFrom(resp *http.Response, m message) error {
 	w.mu.Lock()
-	if w.replies == nil {
-		w.mu.Unlock()
-		return nil, errClosed
+	defer w.mu.Unlock()
+	// Follow a same-server redirect once, while finding the endpoint.
+	if m.Method == "initialize" || m.Method == "server/discover" {
+		if r := resp.Request; r != nil && r.Response != nil {
+			w.address = r.URL.String()
+		}
 	}
-	w.replies[id] = cancel // the sieve admits each id once until answered
-	w.mu.Unlock()
-	defer func() {
-		w.mu.Lock()
-		delete(w.replies, id)
-		w.mu.Unlock()
-	}()
-	maps.Copy(req.Header, w.headers)
-	resp, err := w.next.RoundTrip(req)
-	if err != nil {
-		return nil, err
+	id := resp.Header.Get(sessionHeader)
+	switch {
+	case m.Method == "initialize":
+		w.session = id
+	case m.Method == "server/discover":
+		w.session = ""
+	case m.version != modern && w.session != "" && id != "" && id != w.session:
+		return errors.New("the server answered for another session")
 	}
-	said, _ := io.ReadAll(io.LimitReader(resp.Body, maxFailure)) // it says nothing but why it is refused
-	_ = resp.Body.Close()
-	resp.Body = io.NopCloser(bytes.NewReader(said))
-	return resp, nil
+	return nil
 }
 
-// failed notes what the server says with an error, if it is meant to be read
-// by itself. The SDK gets it too.
-func (w *web) failed(d *delivery, resp *http.Response) {
-	if d == nil {
-		return
+// A proxy may change or drop the content type of a JSON-RPC refusal.
+// Read up to the usual message limit. Never show a partial body: it may
+// end in the middle of a key, before we have a chance to redact it.
+func failureBody(resp *http.Response, m message) (string, *rpcError) {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMessage+1))
+	if len(body) > maxMessage {
+		body = nil
 	}
-	start, _ := io.ReadAll(io.LimitReader(resp.Body, maxFailure))
-	resp.Body = struct {
-		io.Reader
-		io.Closer
-	}{io.MultiReader(bytes.NewReader(start), resp.Body), resp.Body}
-	text := ""
-	switch mediaType(resp) {
-	case "application/json":
-		text = messageIn(start)
-	case "text/plain":
-		text = string(start)
+	// A complete JSON object can precede a broken connection. Plain
+	// text has no such end marker, so show it only after a clean EOF.
+	if data := bytes.TrimSpace(body); len(data) > 0 && data[0] == '{' {
+		if m.call() {
+			if got, ok := parseMessage(data); ok && got.Error != nil && bytes.Equal(got.ID, m.ID) {
+				return got.Error.Message, got.Error
+			}
+		}
+		if text := messageIn(data); text != "" {
+			return text, nil
+		}
 	}
+	if err == nil && mediaType(resp) == "text/plain" {
+		return string(body), nil
+	}
+	return "", nil
+}
+
+// Keep both the HTTP status and the server's reason. Redact before cutting
+// the text so even a secret straddling the cut is removed.
+func (w *web) failed(d *delivery, resp *http.Response, m message) error {
+	text, answer := failureBody(resp, m)
 	text = strings.Join(strings.Fields(strings.ToValidUTF8(w.clean.Replace(text), "\uFFFD")), " ")
 	if len(text) > maxWords {
 		text = strings.ToValidUTF8(text[:maxWords], "") + "..."
 	}
-	d.note(func(d *delivery) { d.body = text })
+	d.note(func(d *delivery) {
+		d.body = text
+		d.status = resp.StatusCode
+		d.challenge = resp.Header.Values("WWW-Authenticate")
+	})
+	if answer != nil {
+		answer.Message = text
+		return answer
+	}
+	return fmt.Errorf("HTTP %d", resp.StatusCode)
 }
 
-// messageIn finds the words in the JSON of an error. Those of the protocol may
-// be about no request in particular, and the SDK drops them then.
+// messageIn finds the words in the JSON of an error. It may have no request id.
 func messageIn(body []byte) string {
 	var said struct {
 		Error       any
@@ -300,64 +358,6 @@ func mediaType(resp *http.Response) string {
 	return kind
 }
 
-// streams says whether an answer is a stream of events. The SDK limits the size
-// of each itself, but reads everything else whole.
 func streams(resp *http.Response) bool {
 	return resp.StatusCode >= 200 && resp.StatusCode < 300 && mediaType(resp) == eventStream
-}
-
-// noServer says of an answer that no MCP server gives why the SDK won't take it.
-func noServer(req *http.Request, resp *http.Response) error {
-	if req.Method != http.MethodPost || resp.StatusCode != http.StatusOK {
-		return nil
-	}
-	switch mediaType(resp) {
-	case eventStream, "application/json":
-		return nil
-	case "text/html":
-		return errors.New("it answered with a web page and not as an MCP server: check the address")
-	default:
-		return errors.New("it did not answer as an MCP server: check the address")
-	}
-}
-
-// limited is a body that fails after so many bytes.
-type limited struct {
-	io.ReadCloser
-
-	left int64
-	over *delivery
-}
-
-func (l *limited) Read(p []byte) (int, error) {
-	if l.left <= 0 {
-		l.over.note(func(d *delivery) { d.refused = errTooMuch })
-		return 0, errTooMuch
-	}
-	n, err := l.ReadCloser.Read(p[:min(int64(len(p)), l.left)])
-	l.left -= int64(n)
-	return n, err
-}
-
-// wire is the innermost part. It notes how far a request got, whatever the
-// caller's part around it does with it.
-type wire struct{ base http.RoundTripper }
-
-func (w wire) RoundTrip(req *http.Request) (*http.Response, error) {
-	d := deliveryOf(req.Context())
-	if d == nil || req.Method != http.MethodPost || d.isOver() {
-		return w.base.RoundTrip(req)
-	}
-	// Nothing was sent as long as there is no connection. After that nobody knows.
-	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
-		GotConn: func(httptrace.GotConnInfo) { d.handedOver() },
-	}))
-	resp, err := w.base.RoundTrip(req)
-	d.note(func(d *delivery) {
-		d.err, d.status, d.challenge, d.body = err, 0, nil, ""
-		if resp != nil {
-			d.status, d.challenge = resp.StatusCode, resp.Header.Values("WWW-Authenticate")
-		}
-	})
-	return resp, err
 }

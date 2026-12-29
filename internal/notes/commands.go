@@ -1,0 +1,248 @@
+// Package notes compares the log with the current state of a chat. It prepares
+// the notes for the next message and the corresponding changes for the log.
+package notes
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/view"
+)
+
+// News is what the model has to be told with its next message.
+type News struct {
+	Notes []string
+	Told  *log.Told // the same for the log; nil if there is nothing
+	Wakes bool      // it is worth a turn of its own
+}
+
+// Known is what the path has told the model, as far as it can become wrong.
+type Known struct {
+	running map[string]bool       // commands that run
+	folder  string                // where commands run
+	LeftOut bool                  // commands or calls ran in a part that is gone, and nobody has said so
+	Servers map[string]log.Server // the tool servers
+	Display map[string]string     // level of detail of each skill description
+	Skills  map[string]string     // the hashes of the skills
+	Rules   bool                  // the model knows what skills are for
+	Forgot  bool                  // it has forgotten what it read of them, and no note has said so
+	Named   []string              // skills that the user has named with /name, the last one last
+}
+
+// KnownOn reads it off the log. The model has the folder from the system
+// text, which names the one that the first chat of a line of forks began in.
+func KnownOn(records []log.Record) Known {
+	s, _ := records[0].Body.(log.Session)
+	k := Known{
+		running: map[string]bool{}, folder: firstFolder(s), LeftOut: s.From != nil && s.From.Commands,
+		Servers: map[string]log.Server{}, Display: map[string]string{}, Skills: map[string]string{},
+	}
+	for _, r := range view.Path(records) {
+		switch b := r.Body.(type) {
+		case log.Result:
+			if b.How == log.HowRunning {
+				k.running[b.Call] = true
+			}
+		case log.Input:
+			k.hear(b.Told)
+			if b.Skill != nil {
+				k.Named = slices.DeleteFunc(k.Named, func(name string) bool { return name == b.Skill.Name })
+				k.Named = append(k.Named, b.Skill.Name)
+			}
+		case log.Compact:
+			clear(k.running)
+			clear(k.Servers)
+			clear(k.Skills)
+			clear(k.Display)
+			k.Rules, k.Forgot = false, true
+			k.folder = firstFolder(s)
+			k.hear(b.Told)
+		case log.Rewind:
+			k.LeftOut = k.LeftOut || slices.ContainsFunc(records[b.To:r.N-1], IsCommand)
+		default:
+		}
+	}
+	return k
+}
+
+func firstFolder(s log.Session) string {
+	if s.First != nil {
+		return s.First.Folder
+	}
+	return s.Folder
+}
+
+// IsCommand reports whether a record starts a command.
+func IsCommand(r log.Record) bool {
+	_, ok := r.Body.(log.Command)
+	return ok
+}
+
+// hear takes in what a message told the model.
+func (k *Known) hear(told *log.Told) {
+	if told == nil {
+		return
+	}
+	for _, call := range told.Running {
+		k.running[call] = true
+	}
+	for _, call := range slices.Concat(told.Ended, told.Elsewhere) {
+		delete(k.running, call)
+	}
+	k.folder = cmp.Or(told.Folder, k.folder)
+	k.LeftOut = k.LeftOut && !told.LeftOut
+	for name, server := range told.Servers {
+		if server == nil {
+			delete(k.Servers, name)
+		} else {
+			k.Servers[name] = *server
+		}
+	}
+	for name, state := range told.Skills {
+		if state == "" {
+			delete(k.Skills, name)
+			delete(k.Display, name)
+		} else {
+			k.Skills[name], k.Rules = state, true
+			if k.Display != nil {
+				k.Display[name] = told.SkillDisplay[name]
+			}
+		}
+	}
+	k.Forgot = k.Forgot && told.Skills == nil
+}
+
+// Due compares what the path has told the model with what is so now. Nothing
+// is kept beside the log, so what was told only in a part that is gone from
+// the path is told again.
+//
+// With anew it is for a model that is about to forget all but the system
+// text: that one is also told what stays as it was.
+func Due(records []log.Record, anew bool) News {
+	k := KnownOn(records)
+	s, _ := records[0].Body.(log.Session)
+	var copied int64
+	if s.From != nil {
+		copied = s.From.At
+	}
+	var n News
+	var told log.Told
+	var running []string // now, or in a fork when it was made; the oldest first
+	started := map[string]log.Record{}
+	command := func(call string) log.Command {
+		c, _ := started[call].Body.(log.Command)
+		return c
+	}
+	for _, r := range records {
+		switch b := r.Body.(type) {
+		case log.Command:
+			started[b.Call] = r
+		case log.Result:
+			if b.How == log.HowRunning {
+				running = append(running, b.Call)
+			}
+		case log.Ended: // a second one is that of what it left behind
+			running = slices.DeleteFunc(running, func(call string) bool { return call == b.Call })
+			if !k.running[b.Call] {
+				continue
+			}
+			delete(k.running, b.Call)
+			told.Ended = append(told.Ended, b.Call)
+			n.Notes = append(n.Notes, endedNote(command(b.Call), b))
+			// Who stopped a command knows that it ended.
+			n.Wakes = n.Wakes || b.How != log.HowStopped || b.Reason != ""
+		default:
+		}
+	}
+	for _, call := range running {
+		c := command(call)
+		switch foreign := started[call].N <= copied; {
+		case foreign && k.running[call]:
+			told.Elsewhere = append(told.Elsewhere, call)
+			n.Notes = append(n.Notes, view.Note("in another chat", [][2]string{{"call", call}}, fmt.Sprintf(
+				"%s, process %d, was started in the chat this one was copied from. "+
+					"You get no note when it ends. Leave it alone unless the user asks.", Brief(c.Command), c.PID)))
+		case !foreign && (anew || !k.running[call]):
+			told.Running = append(told.Running, call)
+			n.Notes = append(n.Notes, view.Note("still running", nil, fmt.Sprintf(
+				"%s: %s, process %d, output %q", call, Brief(c.Command), c.PID, view.Shown(c.Out))))
+		}
+	}
+	if k.LeftOut {
+		told.LeftOut = true
+		n.Notes = append(n.Notes, view.Note("left out", nil, leftOutText))
+	}
+	if anew {
+		k.folder = firstFolder(s)
+	}
+	if s.Folder != k.folder {
+		told.Folder = s.Folder
+		n.Notes = append(n.Notes, view.Note("folder", nil,
+			fmt.Sprintf("Your commands now run in %s, no longer in %s.", s.Folder, k.folder)))
+	}
+	if len(n.Notes) > 0 {
+		n.Told = &told
+	}
+	return n
+}
+
+const leftOutText = "Part of this chat is left out from here. Commands or tool calls ran in it, and what they changed is still changed. " +
+	"Look again before you rely on a file you read."
+
+func endedNote(c log.Command, e log.Ended) string {
+	how, after, reason := "ended", " after "+Span(time.Duration(e.Took)*time.Millisecond), ""
+	if e.Reason != "" {
+		reason = ": " + e.Reason
+	}
+	switch {
+	case e.How == log.HowUnknown: // nobody saw when
+		how, after = "cut off when the program that ran it ended", ""
+	case e.Reason != "":
+		how = "stopped"
+	case e.How == log.HowStopped:
+		how = "stopped by the user"
+	case e.Exit != nil:
+		how = fmt.Sprintf("exit %d", *e.Exit)
+	}
+	left := ""
+	if e.Left {
+		left = " It left processes running."
+	}
+	return view.Note("command ended", [][2]string{{"call", e.Call}}, fmt.Sprintf(`%s, process %d: %s%s%s.%s Output: %q`,
+		Brief(c.Command), c.PID, how, after, reason, left, view.Shown(c.Out)))
+}
+
+// Brief is the start of a command, in one line.
+func Brief(command string) string {
+	const most = 100
+	runes := []rune(strings.Join(strings.Fields(command), " "))
+	if len(runes) <= most {
+		return string(runes)
+	}
+	return string(runes[:most]) + "..."
+}
+
+// Span writes 2 h 1 min.
+func Span(d time.Duration) string {
+	switch minutes := int(d.Minutes()); {
+	case minutes < 1:
+		return fmt.Sprintf("%.0f s", d.Seconds())
+	case minutes < 60:
+		return fmt.Sprintf("%d min", minutes)
+	default:
+		return fmt.Sprintf("%d h %d min", minutes/60, minutes%60)
+	}
+}
+
+// Tell puts a note in front of the others, and gives what the log says of them.
+func (n *News) Tell(note string) *log.Told {
+	if n.Told == nil {
+		n.Told = &log.Told{}
+	}
+	n.Notes = slices.Insert(n.Notes, 0, note)
+	return n.Told
+}

@@ -11,6 +11,10 @@ and chats in one directory. A `deshi.Session` represents one open chat.
 The library leaves your working directory, environment, signal handlers,
 default HTTP client, and default logger unchanged.
 
+Use `go doc deshi.Session` and `go doc deshi.Harness` for the methods.
+For some values, `go doc` shows a type alias. The links below point to
+the field definitions. Use the `deshi` names in your code.
+
 ## Start a turn
 
 Set `Config.Home` to an absolute path. To reuse a [CLI connection](connections.md),
@@ -73,8 +77,8 @@ replays events that a rewind removed from the current history.
 
 A numbered event corresponds to a log record. Live events such as
 `deshi.Text` have `N == 0`. A slow reader can miss these fragments.
-Use `deshi.Reply` for the complete text. See [event.go](../event.go) for
-all event types.
+Use `deshi.Reply` for the complete text. See the [event types](../event.go)
+and their [fields and JSON names](../internal/engine/event.go).
 
 - `deshi.RequestVoid` means an attempt produced no usable reply. Its
   `Again` field gives the next attempt time, or zero if no retry follows.
@@ -177,8 +181,9 @@ writing a chat. A chat and its forks keep the rendered text.
 ## Provide tools
 
 Implement [`deshi.ToolServer`](../tool.go) to provide tools from your
-program. The [shelf example](../example_test.go) defines a tool that
-counts loaves.
+program. The [shelf example](../example_test.go) uses
+[`deshi.Tool` and `deshi.ToolResult`](../internal/engine/tool.go) to count
+loaves.
 
 ```go
 chat.Serve(shelf{}) // it has the methods Name, Tools and Call
@@ -345,7 +350,8 @@ For a live meter, use `session.AccountingAt(ctx, last)` with the highest
 record number from `History`, then count new events starting at `last+1`.
 This preserves spending on rewound requests even as a new reply arrives.
 
-`session.Snapshot(ctx)` reads context and accounting together at one record.
+`session.Snapshot(ctx)` reads a [context report](../internal/report/inspect.go)
+and an [account](../internal/report/accounting.go) at the same record.
 `session.Accounting(ctx)` groups requests by turn and connection. It counts
 each attempt including failed retries, background turns and summaries.
 A turn's `Title` is the start of its first message. In a context report it

@@ -1,342 +1,188 @@
 package deshi
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
-	"time"
 
-	"github.com/afrase/deshi/internal/log"
-	"github.com/afrase/deshi/internal/orderedjson"
-	"github.com/afrase/deshi/internal/shell"
-	"github.com/afrase/deshi/internal/view"
+	"github.com/afrase/deshi/internal/engine"
+	"github.com/afrase/deshi/internal/servers"
 )
 
-// mcp is the one tool for all tools of servers. Those come and go, but the list
-// of tools in a request can't change without making earlier reasoning invalid.
-// So the model learns of them in notes, and from this tool itself.
-const mcp = "mcp"
+type (
+	// MCPServer is a tool server of the Model Context Protocol as it is written
+	// down: in the user's own file, mcp.json in Config.Home, or in the .mcp.json of
+	// a project. ${NAME} in it stands for a variable of the environment.
+	//
+	// Entry gives the original JSON, including unknown fields. Variables lists
+	// the environment names it uses. Fill expands them, FillURL expands the
+	// address alone, and SignsIn says whether browser sign-in is available.
+	// Runs compares the settings that determine if a connection can be reused.
+	//
+	// Entry, Env, Headers, Args and URL may contain keys. Secrets lists values
+	// to hide after expansion. It does not identify every possible key.
+	MCPServer = servers.Server
+	// MCPKind is how a server is reached.
+	MCPKind = servers.Kind
+	// MCPOAuth is what the user says of the sign-in to a server, which most need
+	// nothing of. ClientSecret is a key like those in Headers.
+	MCPOAuth = servers.OAuth
+)
 
-// errand is a call that is to go to a server.
-type errand struct {
-	server    served
-	tool      Tool
-	arguments json.RawMessage
-}
-
-// finding is what a call gets for which no server's tool is called: what it
-// looked up, or why it can't be done. last says how it went. asks says that the
-// tool is a question to the user.
-type finding struct {
-	how, text, last string
-	asks            bool
-}
-
-func notCalled(format string, args ...any) finding {
-	return finding{how: log.HowNotRun, last: "[not run: " + fmt.Sprintf(format, args...) + "]"}
-}
-
-// consult does a call of the tool mcp, all in a goroutine of its own. It
-// returns as soon as the turn is halted, whatever the server does then.
-//
-//nolint:contextcheck // a call outlives the one that began the turn
-func (s *Session) consult(call log.Call) {
-	t := s.turn
-	ctx, cancel := context.WithCancelCause(context.Background())
-	// It can't go on in the background, so a message waits for it.
-	t.busy, t.command, t.cancel, t.handOver = true, nil, func() { cancel(nil) }, func() {}
-	s.work(func() {
-		defer cancel(nil)
-		obs := new(connectionTime)
-		measured := context.WithValue(ctx, connectionKey{}, obs)
-		beganLookup := time.Now()
-		e, found := s.lookUp(measured, call.Input)
-		ms := time.Since(beganLookup).Milliseconds()
-		if ctx.Err() != nil {
-			s.report(t, s.calledOff)
-			return
-		}
-		if e == nil {
-			r := log.Result{Call: call.Call, How: found.how, Bytes: int64(len(found.text))}
-			r.Text, r.Out, r.Clipped = s.keepText(call.Call, found.text, "", found.last, share(t.options.Window))
-			s.report(t, func() {
-				obs.record(&r, ms)
-				t.asks = found.asks
-				s.ran(nil, r)
-			})
-			return
-		}
-		began := false
-		s.report(t, func() { began = s.asked(call, e, cancel) })
-		if !began {
-			return
-		}
-		r := s.carryOut(measured, t, call.Call, e)
-		obs.record(&r, ms)
-		s.report(t, func() { s.ran(nil, r) })
-	}, func(err error) {
-		if s.turn == t {
-			s.broke(err)
-		}
-	})
-}
-
-// lookUp reads what a call wants. The errand is nil if there is nothing to ask a
-// server for.
-//
-// Without arguments a tool is explained and never called: a model that leaves
-// them out gets what it needs, and nothing has happened.
-func (s *Session) lookUp(ctx context.Context, input json.RawMessage) (*errand, finding) {
-	var asked struct {
-		Server, Tool string
-		Arguments    json.RawMessage
-	}
-	if err := json.Unmarshal(input, &asked); err != nil {
-		return nil, notCalled("`server` and `tool` have to be names")
-	}
-	s.look(ctx)
-	servers := s.serving()
-	i := slices.IndexFunc(servers, func(server served) bool { return server.name == asked.Server })
-	if i < 0 {
-		names := make([]string, len(servers))
-		for i, server := range servers {
-			names[i] = oneLine(server.name)
-		}
-		return nil, notCalled("there is no server %q. There are: %s", brief(asked.Server), cmp.Or(strings.Join(names, ", "), "none"))
-	}
-	server := servers[i]
-	has, err := s.ready(ctx, server, asked.Tool)
-	if err != nil {
-		return nil, notCalled("%s", wordsOf(err))
-	}
-	if asked.Tool == "" {
-		return nil, finding{how: log.HowEnded, text: has.whole(), last: "[to have one explained, give its name as `tool`]"}
-	}
-	if i = has.find(asked.Tool); i < 0 {
-		return nil, notCalled("%s has no tool %q. It has: %s", oneLine(has.name), brief(asked.Tool), has.names(maxNames))
-	}
-	tool := has.tools[i]
-	explained := tool.explained(has.name)
-	arguments, given := argumentsOf(asked.Arguments)
-	var why string
-	switch lacks := missing(tool.Schema, arguments); {
-	case !given:
-		return nil, explained
-	case arguments == nil:
-		why = "`arguments` is not a JSON object"
-	case len(lacks) == 1:
-		why = fmt.Sprintf("%q is missing", lacks[0])
-	case len(lacks) > 1:
-		why = fmt.Sprintf("these are missing: %q", lacks)
-	default:
-		return &errand{server: server, tool: tool, arguments: arguments}, finding{}
-	}
-	explained.how, explained.last = log.HowNotRun, notCalled("%s", why).last
-	return nil, explained
-}
-
-// ready gives the tools of a server before one of them is used. One of the
-// user's is started for that: what was kept of it may be old.
-func (s *Session) ready(ctx context.Context, server served, tool string) (offer, error) {
-	if u, ok := server.ToolServer.(*userServer); ok {
-		return away(ctx, s, func() (offer, error) { return u.reach(ctx, tool) })
-	}
-	o, err := s.offerOf(ctx, server)
-	if err != nil {
-		err = fmt.Errorf("%s gave no list of its tools: %w", server.name, err)
-	}
-	return o, err
-}
-
-// argumentsOf gives those of a call, nil if they are no JSON object. Some models
-// write the object as a text. given is false for null and for an empty text too.
-func argumentsOf(received json.RawMessage) (arguments json.RawMessage, given bool) {
-	var text string
-	if json.Unmarshal(received, &text) == nil { // null too
-		received = json.RawMessage(text)
-	}
-	if len(received) == 0 {
-		return nil, false
-	}
-	if _, err := orderedjson.ParseObject(received); err != nil {
-		return nil, true
-	}
-	return received, true
-}
-
-// asked logs that a server is about to be asked. It says no if that is needed no
-// more: the turn has ended meanwhile, or the user has said something already.
-func (s *Session) asked(call log.Call, e *errand, cancel context.CancelCauseFunc) bool {
-	t := s.turn
-	t.asks = e.tool.Asks
-	if t.asks && t.end == nil && slices.ContainsFunc(t.steers, func(m *steer) bool { return m.user }) {
-		s.ran(nil, log.Result{Call: call.Call, How: log.HowNotRun, Text: "[not run: the user has sent a message]"})
-		return false
-	}
-	if t.asks {
-		t.handOver = func() { cancel(errTakenBack) }
-	}
-	if t.end == nil {
-		if u, ok := e.server.ToolServer.(*userServer); ok {
-			u.knows(slices.ContainsFunc(view.Path(s.records), func(r log.Record) bool {
-				c, ok := r.Body.(log.Command)
-				return ok && c.Server == e.server.name
-			}))
-		}
-		err := s.add(log.Command{
-			Call: call.Call, Server: e.server.name, Tool: e.tool.Name, Out: outputFile(call.Call),
-			Start: time.Now().UTC().Truncate(time.Millisecond),
-		})
-		if err == nil {
-			return true
-		}
-		s.halt(log.EndFailed, notWritten(err))
-	}
-	s.calledOff()
-	return false
-}
-
-// invoke keeps a built-in tool on the session that requested it. A late
-// callback after a Stop must not change this turn or a later one.
-func (s *Session) invoke(ctx context.Context, t *turn, e *errand) (ToolResult, error) {
-	if !e.tool.prune {
-		return e.server.Call(ctx, e.tool.Name, e.arguments)
-	}
-	var result ToolResult
-	err := s.ask(ctx, func() error {
-		if s.turn != t || t.end != nil {
-			return errNotBegun
-		}
-		var err error
-		result, err = s.prune(e.arguments)
-		return err
-	})
-	return result, err
-}
-
-// carryOut calls the tool. It is never called twice, so what came of a call that
-// broke off nobody can say.
-func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand) log.Result {
-	began := time.Now()
-	type answer struct {
-		ToolResult
-
-		shots []shot
-	}
-	came, err := away(ctx, s, func() (answer, error) {
-		result, err := s.invoke(ctx, t, e)
-		if err != nil {
-			return answer{}, err
-		}
-		return answer{result, s.sized(result.Images, result.uris)}, nil
-	})
-	took := time.Since(began)
-	r := log.Result{Call: call, How: log.HowEnded, Took: took.Milliseconds(), Failed: came.Failed, Bytes: int64(len(came.Text))}
-	last := fmt.Sprintf("[done in %.1f s", took.Seconds())
-	if came.Failed {
-		last = fmt.Sprintf("[the tool reported an error, %.1f s", took.Seconds())
-	}
-	if came.lost != "" {
-		last += ". " + came.lost
-	}
-	last += "]"
-	late, isLate := errors.AsType[noAnswerError](err)
-	undone, isUndone := errors.AsType[notRunError](err)
-	switch {
-	case err == nil:
-	case ctx.Err() == nil && isUndone:
-		r.How, last = log.HowNotRun, notCalled("%s", wordsOf(undone)).last
-	case ctx.Err() == nil && isLate:
-		r.How, last = log.HowStopped, fmt.Sprintf("[%s. %s]", late.Error(), maybeDone)
-	case ctx.Err() == nil:
-		r.How = log.HowUnknown
-		last = fmt.Sprintf("[broke off after %.1f s: %s. %s]", took.Seconds(), wordsOf(err), maybeDone)
-	case errors.Is(context.Cause(ctx), errTakenBack):
-		r.How, last = log.HowStopped, "[taken back: "+errTakenBack.Error()+"]"
-	case errors.Is(err, errNotBegun):
-		r.How = log.HowNotRun
-		s.report(t, func() { last = notRun(t.end.How) })
-	default:
-		r.How = log.HowStopped
-		s.report(t, func() { last = stoppedCall(took, t.end) })
-	}
-	r.Text, _, r.Clipped = s.keepText(call, came.Text, s.develop(came.shots, &r), last, share(t.options.Window))
-	return r
-}
-
-// errTakenBack is why a question ends without an answer.
-var errTakenBack = errors.New("the user sent a message instead")
-
+// The kinds.
 const (
-	// It holds too for a question that was never put, as its arguments were wrong.
-	notRunAsked = "[not run: the call before it is a question to the user]"
-	maybeDone   = "It may or may not have been done"
+	MCPLocal  = servers.Local  // a program that is started here
+	MCPRemote = servers.Remote // an address
 )
 
-// stoppedCall is what the model reads of a call that was going on when its turn
-// was halted.
-func stoppedCall(took time.Duration, end *log.End) string {
-	by := " by the user"
-	why := whyStopped(shell.Result{How: shell.Stopped}, end)
-	if why != "" {
-		by, why = "", ": "+why
-	}
-	return fmt.Sprintf("[stopped%s after %.1f s%s. %s]", by, took.Seconds(), why, maybeDone)
+// MCPHow is how it stands with a server, in words a program can act on.
+type MCPHow = engine.MCPHow
+
+// The states of a server.
+const (
+	MCPOff         = engine.MCPOff         // the user has turned it off
+	MCPNotAllowed  = engine.MCPNotAllowed  // it is a project's, and Config.ProjectServers says no; Server.Off says if it is off too
+	MCPNotChecked  = engine.MCPNotChecked  // nothing is known to be wrong with it, but nobody has asked it now
+	MCPOK          = engine.MCPOK          // it was reached
+	MCPFailed      = engine.MCPFailed      // it can't be used, and Err says why
+	MCPNeedsSignIn = engine.MCPNeedsSignIn // Err is a *SignInError
+)
+
+// MCPState gives a Server, its status in How and any Err. Project means
+// the entry came from .mcp.json. Tools is the last known list, nil if the
+// server has never been reached with these settings. SignedIn means there
+// is a sign-in to forget, not that it still works.
+type MCPState = engine.MCPState
+
+// MCPServers gives the servers that a chat in folder can use, and those that it
+// can't with the reason. "" is for the user's own servers alone. No server is
+// started or asked for this, so a host can call it whenever it shows them.
+//
+// Of two with one name only the project's is there, also if it is off, but not if
+// its entry can't be used: ProjectMCPServers has all of the project's, and "" all
+// of the user's. While Config.ProjectServers says no, both are there.
+//
+// If a file can't be read the error says why, and the servers of the other one
+// are there beside it.
+func (h *Harness) MCPServers(folder string) ([]MCPState, error) {
+	return h.core.MCPServers(folder)
 }
 
-func outputFile(call string) string { return filepath.Join("out", call+".txt") }
-
-// keepText writes all of a text, and under it the lines on its pictures, to the
-// call's output file. It gives what the model gets: at most so many bytes, with
-// the line that says how it went as the last one. If there is nothing to write
-// there is no file.
-func (s *Session) keepText(call, text, pictures, last string, limit int) (shown, file string, clipped bool) {
-	whole := text
-	switch {
-	case strings.TrimSpace(text) == "":
-		text, whole = "", pictures
-	case pictures != "":
-		whole = above(text, pictures)
-	}
-	if whole == "" {
-		return last, "", false
-	}
-	file = outputFile(call)
-	if err := writeNew(filepath.Join(s.dir, file), whole); err != nil {
-		s.h.config.Log.Warn("the output of a call could not be kept", "chat", s.id, "call", call, "error", err)
-		last = strings.TrimSuffix(last, "]") + ". Not all of its output was kept]"
-	}
-	// The lines on the pictures stay beside a long text.
-	if pictures != "" {
-		part := shell.Cut(pictures, view.Shown(file), limit/2)
-		clipped = part != pictures
-		last = above(part, last)
-	}
-	if text != "" {
-		part := shell.Cut(text, view.Shown(file), limit-len(last)-1)
-		clipped = clipped || part != text
-		last = above(part, last) // and a newline
-	}
-	return last, file, clipped
+// SaveMCPServer adds a server to the user's own file, or changes the one of its
+// name. What else is in the file stays, also in the server's entry what this
+// version doesn't know. Its Source and its Err don't count. Every open chat has
+// it from its next message on. With another address the user has to sign in again.
+//
+// One with an Err can be mended that way: give the server back with what is wrong
+// put right. If the entry has something that MCPServer can't show, and nothing is
+// given in its place, nothing is saved and the error says what it is.
+func (h *Harness) SaveMCPServer(server MCPServer) error {
+	return h.core.SaveMCPServer(server)
 }
 
-func above(text, below string) string { return strings.TrimSuffix(text, "\n") + "\n" + below }
-
-// writeNew never opens an old file: another chat may share that one.
-func writeNew(path, text string) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // a path of ours
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(text)
-	return errors.Join(err, f.Close())
+// SaveMCPEntry is SaveMCPServer for an entry as JSON, as it stands beside a name
+// in the file: {"command": "...", "args": [...]}. It takes the place of the whole
+// entry of that name, so what isn't in it any more is gone. MCPServer.Entry gives
+// the one that there is. One that could not be used isn't saved.
+func (h *Harness) SaveMCPEntry(name string, entry json.RawMessage) error {
+	return h.core.SaveMCPEntry(name, entry)
 }
 
-// wordsOf is what an error of a server says, in one line that isn't too long.
-func wordsOf(err error) string { return strings.TrimSuffix(start(oneLine(err.Error()), 500), ".") }
+// DeleteMCPServer takes a server out of the user's own file. Chats that use it
+// lose it at once. A sign-in is forgotten, but the server isn't told: SignOut
+// does that, if it is called before.
+//
+// A sign-in is for a name and an address, whichever file has them. So it stays if
+// the project of one of these folders has the server too and may be used.
+// Nobody looks at other projects: there the user has to sign in again.
+func (h *Harness) DeleteMCPServer(name string, folders ...string) error {
+	return h.core.DeleteMCPServer(name, folders...)
+}
+
+// TurnMCPServer turns one of the user's own servers on or off, and changes
+// nothing else of it. Chats that use it lose it at once.
+func (h *Harness) TurnMCPServer(name string, on bool) error {
+	return h.core.TurnMCPServer(name, on)
+}
+
+// CheckMCPServers reaches the servers that MCPServers gives for folder, or only
+// those with these names, and says how that went. They are ended again before it
+// returns. What tools they have is kept, so that chats know them from then on. A
+// server that is off or not allowed isn't started.
+//
+// The user's own programs run in an empty folder, and a project's in that of its
+// .mcp.json. Each
+// has a minute to start, since the first time it may have to be downloaded. The
+// error is that of MCPServers, or of ctx if that is done first. What is wrong
+// with a server is in its state.
+func (h *Harness) CheckMCPServers(ctx context.Context, folder string, names ...string) ([]MCPState, error) {
+	return h.core.CheckMCPServers(ctx, folder, names...)
+}
+
+// ProjectMCPServers gives the servers in the .mcp.json that counts for folder:
+// the nearest one from there up to the top of the repository, or in no repository
+// the one in folder itself. It doesn't ask Config.ProjectServers, so that can call
+// it to see what it allows. None is started. Off has what the user has said
+// with TurnProjectMCPServer. If that can't be read, they are there beside the error
+// and can't be used.
+func (h *Harness) ProjectMCPServers(folder string) ([]MCPServer, error) {
+	return h.core.ProjectMCPServers(folder)
+}
+
+// SaveProjectMCPEntry is SaveMCPEntry for the project that folder is in. It
+// changes the file that ProjectMCPServers reads. If there is none it makes one, at
+// the top of the repository, or in folder if that is in none. The user's home
+// folder and those above it are no project.
+//
+// The file is for everybody who works on the project, and for other agents: a
+// "timeout" in it is in milliseconds, as MCPServer.Entry gives it, and an entry
+// with a url and no type is saved with "type": "http", which some of them need.
+// Nothing else is added. A server that the user has turned off there stays off.
+//
+// Whether chats may use what was saved is still for Config.ProjectServers to say.
+func (h *Harness) SaveProjectMCPEntry(folder, name string, entry json.RawMessage) error {
+	return h.core.SaveProjectMCPEntry(folder, name, entry)
+}
+
+// DeleteProjectMCPServer takes a server out of the file that ProjectMCPServers
+// reads for folder. Chats that use it lose it at once. A sign-in is forgotten as
+// DeleteMCPServer does it, for other projects too, unless a server of the user's
+// own has the same.
+func (h *Harness) DeleteProjectMCPServer(folder, name string) error {
+	return h.core.DeleteProjectMCPServer(folder, name)
+}
+
+// TurnProjectMCPServer turns a server of the project that folder is in on or off
+// for this user alone. That is kept in the user's own file and never in the
+// project's, for the folder of the .mcp.json, and it holds in all worktrees of the
+// repository. It comes before an "enabled" in the project's file. Chats lose a
+// server that is off at once. One of the user's own with the same name doesn't
+// take its place.
+func (h *Harness) TurnProjectMCPServer(folder, name string, on bool) error {
+	return h.core.TurnProjectMCPServer(folder, name, on)
+}
+
+// SignIn has the user sign in to an MCP server in the browser, and returns when
+// that is done or has failed. folder and name are as in CheckMCPServers. Every
+// chat can use the server from its next call on.
+//
+// open has to show the user an address, most often in the browser. It is one of
+// the server's making, so it must never go through a shell. It begins with
+// https://, or with http:// for a server on this machine, and there is no key in
+// it. An error of open ends the sign-in. The browser comes back to a port of this
+// machine, and the user has five minutes for that. ctx and Close end it sooner.
+//
+// What comes of it is in the system's key store, for this address of the server
+// only. If the store can't take it the error is ErrNotKept, and the user is signed
+// in until the program ends.
+func (h *Harness) SignIn(ctx context.Context, folder, name string, open func(address string) error) error {
+	return h.core.SignIn(ctx, folder, name, open)
+}
+
+// SignOut forgets the sign-in to an MCP server, here and in the key store, and
+// tells the authorization server if that wants to know. folder and name are as in
+// CheckMCPServers. Open chats lose it with their next call. After an error of the
+// server it is forgotten all the same, but if the key store can't be read nothing
+// changes: the tokens in it are what has to be taken back. That nobody was signed in is no error.
+func (h *Harness) SignOut(ctx context.Context, folder, name string) error {
+	return h.core.SignOut(ctx, folder, name)
+}
