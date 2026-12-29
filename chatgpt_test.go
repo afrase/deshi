@@ -346,7 +346,7 @@ func TestPlanWithoutAKeyStore(t *testing.T) {
 	}
 }
 
-// What a plan is used for has no price, and the settings of a key have no place there.
+// The settings of a key have no place on a plan.
 func TestPlanIsNoKey(t *testing.T) {
 	b, o := planned(t, fake.Reply{fake.Text("Rye.")})
 	all, err := b.Connections()

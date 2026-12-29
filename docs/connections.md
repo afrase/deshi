@@ -60,8 +60,9 @@ but no tokens.
 
 The list contains the models your plan offers. The connection has a fixed
 URL and API and takes no key. A connection with a key cannot become one
-with a login, or the reverse. deshi does not estimate dollar costs for a
-plan, but still counts tokens.
+with a login, or the reverse. deshi counts tokens and, when prices are
+available, [estimates what the same usage would cost over the API](#token-prices).
+This estimate is not a charge against your plan.
 
 ## List models
 
@@ -190,8 +191,8 @@ In header values, `${NAME}` reads an environment variable and
 ## Public catalog
 
 Some servers return only model names. The CLI uses [models.dev](https://models.dev)
-to supply missing APIs, limits, and effort levels. Your settings and
-information from the server take priority.
+to supply missing APIs, limits, effort levels, and token prices. Your
+settings and information from the server take priority.
 
 | Setting | Behavior |
 | --- | --- |
@@ -199,10 +200,11 @@ information from the server take priority.
 | `DESHI_CATALOG=off` | Skip the download and ignore any cached copy. |
 | `DESHI_CATALOG=URL` | Use another catalog in the same format, with its own cache. |
 
-Only `deshi connect add` fetches the catalog, and only if the cache is
-missing or more than a day old. The command reports a slow download and
-waits up to 30 seconds. If the download fails, deshi reports the error
-and keeps the old copy. Chats and `deshi models` never fetch the catalog.
+`deshi connect add` and `deshi chatgpt login` fetch the catalog only if
+the cache is missing or more than a day old. Both commands report a slow
+download and wait up to 30 seconds. If the download fails, deshi reports
+the error and keeps the old copy. Chats and `deshi models` never fetch
+the catalog.
 
 The request includes `User-Agent: deshi` and identifies the cached copy.
 It contains no API key, cookies, connection details, or model IDs. The
@@ -223,8 +225,12 @@ Otherwise deshi estimates it from the first of these that has prices:
 1. yours
 2. the server's, where it lists them as LiteLLM does (`input_cost_per_token`)
 3. the cached public catalog, for the model the reply names, then the one
-   you picked. What the provider at the connection's address takes comes
-   before what the maker of the model takes
+   you picked
+
+With an API key, the provider's catalog rates at the connection URL come
+before the model maker's. For a subscription, deshi looks up the maker's
+API rates instead of the plan's rates. If the catalog names no maker,
+deshi can still price a bare model ID that only one provider lists.
 
 Deshi never guesses which model an alias such as `loaf-latest` stands for.
 If neither the server's prices nor its reply says, the cost stays unknown.
@@ -237,8 +243,8 @@ tokens.
 {"models":{"loaf":{"prices":{"input":2,"cache_read":0.2,"cache_write":3,"output":6}}}}
 ```
 
-A missing rate for tokens the request used leaves its cost unknown. Use
-zero for a free category. Reasoning tokens are part of output. Flat rates
-cannot capture volume discounts, long-context tiers or extra service
-charges. Estimates stay separate from reported amounts. Changes apply
-to future requests only.
+Without token counts or a rate for each kind of token used, the estimate
+stays unknown. Use zero for a free category. Reasoning tokens are part of
+output. Flat rates cannot capture volume discounts, long-context tiers
+or extra service charges. Estimates stay separate from reported amounts.
+Changes apply to future requests only.

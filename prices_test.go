@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/afrase/deshi/fake"
@@ -113,8 +115,150 @@ func TestAProvidersOwnPriceComesFirst(t *testing.T) {
 			t.Errorf("%+v: got %+v from %q", x, p, source)
 		}
 	}
-	c.Account = "loaf"
-	if p, _ := b.prices(c, "rye-fast", ""); p != nil {
-		t.Errorf("a plan has the price %+v", p)
+	c.Account = AccountChatGPT
+	if p, source := b.prices(c, "rye-fast", "rye-5"); p == nil || *p.Input != 5 || source != pricedByCatalog {
+		t.Errorf("the plan didn't use the served model's API rate: %+v from %q", p, source)
+	}
+}
+
+func TestAPIPriceOnAPlan(t *testing.T) {
+	b, _ := planned(t, fake.Reply{fake.Text("Rye.")})
+	c, err := b.connections.Get(plan)
+	b.must(err)
+	list := newLibrary(t)
+	list.text = fmt.Sprintf(`{
+		"mill": {"models": {"baker-1": {"cost": {"input": 2, "output": 3}}}},
+		"club": {"api": %q, "models": {"baker-1": {"canonical_model_id": "mill/baker-1", "cost": {"input": 0, "output": 0}}}}
+	}`, c.Address())
+	config := b.config
+	list.use(&config)
+	b = b.another(config)
+	b.must(b.RefreshCatalog(t.Context()))
+	chat := b.onPlan()
+	chat.asks("Bake rye.")
+	if count(chat.closeAndCompare(), func(r Reply) bool {
+		u := r.Usage
+		return u != nil && u.Input > 0 && u.Cost == 0 && !u.Free && u.PriceSource == pricedByCatalog &&
+			u.Estimate == float64(2*u.Input+3*u.Output)/1_000_000
+	}) != 1 {
+		t.Error("no reply with the estimated API cost")
+	}
+
+	// Listed and user rates still take precedence over the catalog on a plan.
+	listed, err := b.connections.Listing(c)
+	b.must(err)
+	listed.Models = []Model{{ID: "baker-1", Prices: &Prices{Input: new(5.0)}}}
+	b.must(b.connections.SaveListing(c, listed))
+	u := log.Usage{Input: 1_000_000}
+	b.price(&u, c, "baker-1")
+	if u.PriceSource != pricedByServer || u.Estimate != 5 {
+		t.Errorf("listed: %+v", u)
+	}
+	c.Models = map[string]Said{"baker-1": {Prices: &Prices{Input: new(0.0)}}}
+	u = log.Usage{Input: 1_000_000}
+	b.price(&u, c, "baker-1")
+	if u.PriceSource != pricedByUser || u.Estimate != 0 {
+		t.Errorf("user: %+v", u)
+	}
+
+	// The server's report still wins, even when the amount is zero.
+	for _, cost := range []string{"0", "0.12"} {
+		u := log.Usage{Input: 1_000_000}
+		u.ReadCost([]byte(cost))
+		want := u
+		b.price(&u, c, "baker-1")
+		if u != want {
+			t.Errorf("the estimate replaced the report: %+v", u)
+		}
+	}
+}
+
+func TestCatalogEstimator(t *testing.T) {
+	list := newLibrary(t)
+	list.text = `{"mill": {"models": {
+		"rye-2.1": {"cost": {"input": 2, "output": 4, "cache_read": 0.2, "cache_write": 3}},
+		"loaf": {"cost": {"input": 1, "cache_read": 0}},
+		"odd": {"cost": {"input": "one"}}, "below": {"cost": {"input": -1}},
+		"high": {"cost": {"input": 1e308}}
+	}}}`
+	b := newBakery(t, list.use)
+	b.must(b.WaitForCatalog(t.Context()))
+	price := b.CatalogEstimator()
+	if price == nil {
+		t.Fatal("no estimator")
+	}
+	for _, c := range []struct {
+		model                string
+		in, out, read, write int64
+		usd                  float64
+		ok                   bool
+	}{
+		{"RYE-2-1", 1000, 500, 5000, 2000, 0.011, true},
+		{"mill/rye-2.1", 0, 0, 0, 1_000_000, 3, true},
+		{"loaf", 0, 0, 100, 0, 0, true},
+		{"loaf", 1_000_000, 0, 0, 0, 1, true},
+		{"loaf", 12, 1, 0, 0, 0, false},
+		{"loaf", 12, 0, 0, 1, 0, false},
+		{"rye-2.1", 0, 0, 0, 0, 0, false},
+		{"rye-2.1", 10, 20, -1, 0, 0, false},
+		{"odd", 1, 0, 0, 0, 0, false},
+		{"below", 1, 0, 0, 0, 0, false},
+		{"high", 2, 0, 0, 0, 0, false},
+		{"", 1, 0, 0, 0, 0, false},
+		{"mill//loaf", 1, 0, 0, 0, 0, false},
+		{"nobody/loaf", 1, 0, 0, 0, 0, false},
+		{"rye-latest", 1, 0, 0, 0, 0, false},
+	} {
+		if got, ok := price(c.model, c.in, c.out, c.read, c.write); got != c.usd || ok != c.ok {
+			t.Errorf("%+v: got %v, %t", c, got, ok)
+		}
+	}
+}
+
+func TestCatalogEstimatorSnapshot(t *testing.T) {
+	list := newLibrary(t)
+	list.text = `{"mill": {"models": {"loaf": {"cost": {"input": 2}}}}}`
+	var off atomic.Bool
+	var checks atomic.Int64
+	b := newBakery(t, func(c *Config) {
+		list.use(c)
+		c.UseCatalog = func() bool {
+			checks.Add(1)
+			return !off.Load()
+		}
+	})
+	b.must(b.WaitForCatalog(t.Context()))
+	price := b.CatalogEstimator()
+	if price == nil {
+		t.Fatal("no estimator")
+	}
+	off.Store(true)
+	if b.CatalogEstimator() != nil {
+		t.Error("got an estimator while disabled")
+	}
+	u := log.Usage{Input: 1_000_000}
+	b.price(&u, Connection{Account: AccountChatGPT}, "loaf")
+	if u.PriceSource != "" {
+		t.Errorf("priced a plan while disabled: %+v", u)
+	}
+	b.forgets()
+	off.Store(false)
+	if b.CatalogEstimator() != nil {
+		t.Error("got an estimator without a cached catalog")
+	}
+
+	// The snapshot needs neither the file nor the host's settings.
+	before := checks.Load()
+	var all sync.WaitGroup
+	for range 8 {
+		all.Go(func() {
+			if usd, ok := price("loaf", 1_000_000, 0, 0, 0); !ok || usd != 2 {
+				t.Errorf("the snapshot changed: %v, %t", usd, ok)
+			}
+		})
+	}
+	all.Wait()
+	if checks.Load() != before || list.asked.Load() != 1 {
+		t.Error("the snapshot called the host or fetched the catalog")
 	}
 }

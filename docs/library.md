@@ -250,6 +250,30 @@ The library uses no public catalog by default. Set `Config.Catalog` to
 - If the program exits after a refresh, call `harness.WaitForCatalog`
   before `harness.Close`. Closing the harness cancels an active download.
 
+### Estimate API costs for other clients
+
+`harness.CatalogEstimator()` reads the cached catalog without downloading
+it. It returns `nil` if there is no copy or the catalog is disabled. Take
+this snapshot outside any chat lock. The returned function is safe for
+concurrent calls and does no I/O. It does not check `Config.UseCatalog`
+again. Stop using it if the user opts out, and take a new snapshot after
+a refresh to pick up changed rates.
+
+```go
+if estimate := harness.CatalogEstimator(); estimate != nil {
+	if usd, ok := estimate(model, input, output, cacheRead, cacheWrite); ok {
+		fmt.Printf("Estimated API cost: $%.6f\n", usd)
+	}
+}
+```
+
+Pass a bare model ID or `MAKER/MODEL`. As in `deshi.Usage`, input excludes
+cache reads and writes, and output includes reasoning. The estimator uses
+only [catalog API rates](connections.md#token-prices), not connection
+settings or server reports. A zero estimate with `ok == true` means the
+rates are zero. An unknown or ambiguous model, negative or all-zero
+counts, or a missing rate for any token used gives `ok == false`.
+
 ## Sign in with ChatGPT
 
 `harness.SignInChatGPT` lets a user's [ChatGPT plan](connections.md#use-a-chatgpt-plan)
