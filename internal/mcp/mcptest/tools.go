@@ -33,6 +33,9 @@ func (c *core) call(ctx context.Context, m message, back line) {
 		back.send(refusal(m.ID, -32602, err.Error(), nil))
 		return
 	}
+	if params.Name == "hang" { // before the journal has it: a test goes on from there
+		c.hang.Do(func() { close(c.silent) })
+	}
 	c.write("call " + params.Name)
 	c.mu.Lock()
 	c.calls++
@@ -66,7 +69,6 @@ func (c *core) call(ctx context.Context, m message, back line) {
 		<-ctx.Done()
 		c.write("cancelled wait")
 	case "hang":
-		c.hang.Do(func() { close(c.silent) })
 		<-ctx.Done()
 	case "die":
 		back.die()
