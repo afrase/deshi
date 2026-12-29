@@ -408,7 +408,7 @@ func TestAnotherFirstText(t *testing.T) {
 		text, sent string
 		warns      bool
 	}{
-		{"You bake in {folder}. A <note> is from the oven.\n", `"You bake in ` + folder, false},
+		{"You bake in {{.Folder}}. A <note> is from the oven.\n", `"You bake in ` + folder, false},
 		{"You bake.", `"You bake."`, true},
 	} {
 		s.write("first.md", test.text)

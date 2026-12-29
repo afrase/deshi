@@ -1,14 +1,17 @@
 package deshi
 
 import (
+	"fmt"
+	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
+
+	"github.com/afrase/deshi/internal/project"
+	"github.com/afrase/deshi/prompt"
 )
 
-// defaultPrompt has places for what differs from chat to chat. withFacts fills them
-// in.
-const defaultPrompt = `You are a coding agent working with a user in {folder}, on {system}. This chat began on {date}.
+// defaultPrompt is rendered once, as the chat is created.
+const defaultPrompt = `You are a coding agent working with a user in {{.Folder}}, on {{.System}}. This chat began on {{.Date}}.
 
 You work in a loop. When you call tools, you get their results and can continue. A reply without a tool call ends your turn. Never end with a promise to do work you can do now.
 
@@ -28,9 +31,8 @@ Text in <note> tags was added by the program that runs you, not typed by the use
 // DefaultPrompt is what a new chat tells the model first, if Config.Prompt is
 // nil. A program can show it to the user and let them change it.
 //
-// Three places are filled in when a chat begins: {folder} is where its commands
-// run, {system} the system and the processor, and {date} the day. All other
-// braces stay as they are.
+// It is a Go text template over prompt.Data. See prompt.System for the
+// placeholders that older prompts used.
 //
 // It also says what text in <note> tags is. The harness tells the model what
 // happened in such notes, so another prompt should say it too.
@@ -38,21 +40,30 @@ func DefaultPrompt() string { return defaultPrompt }
 
 // systemText is what a new chat tells the model. Each chat keeps the text it
 // began with.
-func (c Config) systemText(folder string, now time.Time) string {
+func (c Config) systemText(folder string, now time.Time) (string, error) {
 	text := defaultPrompt
 	if c.Prompt != nil {
 		text = c.Prompt()
 	}
-	text = withFacts(text, folder, now)
-	if c.System != nil {
-		text = joined("\n\n", text, c.System())
+	data := facts(folder, c.Program, now)
+	first, err := prompt.System(text, data)
+	if err != nil {
+		return "", fmt.Errorf("system prompt: %w", err)
 	}
-	return text
+	var system, instructions string
+	if c.System != nil {
+		system = c.System()
+	}
+	if c.Instructions != nil {
+		instructions, err = c.Instructions(data)
+		if err != nil {
+			return "", fmt.Errorf("instructions: %w", err)
+		}
+	}
+	return joined("\n\n", first, system, instructions), nil
 }
 
-// withFacts puts the facts in their places, all at once: a folder may have the name
-// of a place.
-func withFacts(text, folder string, now time.Time) string {
+func facts(folder, program string, now time.Time) prompt.Data {
 	system := runtime.GOOS
 	switch system {
 	case "darwin":
@@ -60,7 +71,10 @@ func withFacts(text, folder string, now time.Time) string {
 	case "linux":
 		system = "Linux"
 	}
-	return strings.NewReplacer(
-		"{folder}", folder, "{system}", system+" ("+runtime.GOARCH+")", "{date}", now.Format(time.DateOnly),
-	).Replace(text)
+	root, git := project.FindRepository(folder)
+	return prompt.Data{
+		Folder: folder, FolderName: filepath.Base(folder), ProjectRoot: root, ProjectName: filepath.Base(root), InGit: git,
+		System: system + " (" + runtime.GOARCH + ")", OS: runtime.GOOS, Arch: runtime.GOARCH, Program: program,
+		Date: now.Format(time.DateOnly), Time: now.Format(time.TimeOnly), Weekday: now.Weekday().String(), TimeZone: now.Format("MST"),
+	}
 }

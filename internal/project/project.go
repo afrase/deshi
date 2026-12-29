@@ -15,12 +15,18 @@ import (
 // Repository is the nearest folder with a .git in it, which is a file in a
 // worktree and in a submodule. Without one it is folder.
 func Repository(folder string) string {
+	top, _ := FindRepository(folder)
+	return top
+}
+
+// FindRepository also says whether there was a .git at all.
+func FindRepository(folder string) (string, bool) {
 	for dir := folder; ; dir = filepath.Dir(dir) {
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			return dir
+			return dir, true
 		}
 		if dir == filepath.Dir(dir) {
-			return folder
+			return folder, false
 		}
 	}
 }

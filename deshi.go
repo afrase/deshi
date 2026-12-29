@@ -25,6 +25,7 @@ import (
 	"github.com/afrase/deshi/internal/mcp/signin"
 	"github.com/afrase/deshi/internal/servers"
 	"github.com/afrase/deshi/internal/skills"
+	"github.com/afrase/deshi/prompt"
 )
 
 // Config is what a Harness needs of the program around it.
@@ -45,14 +46,17 @@ type Config struct {
 	HTTP *http.Client
 	// Program is the program's name, as others that use the same chats see it.
 	Program string
-	// Prompt gives the text that a new chat tells the model first, in place of
-	// DefaultPrompt, which has the same three places to fill in. nil is
-	// DefaultPrompt, and "" is no text. The chat and its forks keep what it
-	// began with for good.
+	// Prompt gives a trusted Go text template for a new chat. nil uses
+	// DefaultPrompt and "" gives no text. The chat and its forks keep
+	// the result for good.
 	Prompt func() string
 	// System gives what a new chat tells the model of the program around it,
 	// after the prompt. It is kept in the same way. nil or "" adds nothing.
 	System func() string
+	// Instructions appends text after System, with the same facts that Prompt
+	// gets. A host can use prompt.Render for a user's own template. An error
+	// stops Create before the chat is written.
+	Instructions func(prompt.Data) (string, error)
 	// Fit makes a picture that a tool gave small enough for a server, or fails if
 	// it can't be read. The model gets the name of the file then. nil sends every
 	// picture as it is.
@@ -170,7 +174,10 @@ func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Sessio
 		}
 	}
 
-	system := h.config.systemText(folder, time.Now())
+	system, err := h.config.systemText(folder, time.Now())
+	if err != nil {
+		return nil, err
+	}
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
