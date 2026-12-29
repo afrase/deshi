@@ -129,7 +129,7 @@ func (s *Session) request(records []log.Record, c Connection, o log.Options, noC
 		return api.Request{}, 0, fmt.Errorf("the chat makes no request: %w", err)
 	}
 	return api.Request{
-		Chat: chat, Model: o.Model, Effort: o.Effort, Adaptive: o.Adaptive, NoCalls: noCalls, Without: o.Without,
+		Chat: chat, Model: o.Model, Effort: o.Effort, Adaptive: o.Adaptive, NoCalls: noCalls, Without: o.Without, AutoCache: o.AutoCache,
 		Window: o.Window, Output: cmp.Or(o.Asked, o.Output), Typed: c.Limits[o.Model].Output > 0,
 		Image: func(i log.Image) ([]byte, error) { return os.ReadFile(filepath.Join(s.dir, i.File)) },
 	}, view.Tokens(records), nil

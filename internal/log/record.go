@@ -76,17 +76,18 @@ type Options struct {
 	URL        string   `json:"url"`
 	Model      string   `json:"model"`
 	Effort     string   `json:"effort,omitempty"`
-	Window     int64    `json:"window,omitempty"`   // tokens; 0: unknown
-	Output     int64    `json:"output,omitempty"`   // tokens; 0: unknown
-	Asked      int64    `json:"asked,omitempty"`    // tokens to ask for in place of Output, a try of our own; 0: none was changed
-	Adaptive   bool     `json:"adaptive,omitempty"` // adaptive thinking is asked for
-	Unsure     bool     `json:"unsure,omitempty"`   // the server doesn't say whether the model takes Adaptive
-	Efforts    []string `json:"efforts,omitzero"`   // as the server lists them; nil: it doesn't
-	Choices    []string `json:"choices,omitempty"`  // other choices when the server hasn't confirmed the effort
-	Refused    string   `json:"refused,omitempty"`  // the original pick, before trying lower levels or the default
-	Named      []string `json:"named,omitempty"`    // those it named then
-	Without    []string `json:"without,omitempty"`  // fields that it doesn't take
-	Moved      string   `json:"moved,omitempty"`    // over which API before, and how the server refused the model there
+	Window     int64    `json:"window,omitempty"`     // tokens; 0: unknown
+	Output     int64    `json:"output,omitempty"`     // tokens; 0: unknown
+	Asked      int64    `json:"asked,omitempty"`      // tokens to ask for in place of Output, a try of our own; 0: none was changed
+	Adaptive   bool     `json:"adaptive,omitempty"`   // adaptive thinking is asked for
+	Unsure     bool     `json:"unsure,omitempty"`     // the server doesn't say whether the model takes Adaptive
+	Efforts    []string `json:"efforts,omitzero"`     // as the server lists them; nil: it doesn't
+	Choices    []string `json:"choices,omitempty"`    // other choices when the server hasn't confirmed the effort
+	Refused    string   `json:"refused,omitempty"`    // the original pick, before trying lower levels or the default
+	Named      []string `json:"named,omitempty"`      // those it named then
+	Without    []string `json:"without,omitempty"`    // fields that it doesn't take
+	AutoCache  bool     `json:"auto_cache,omitempty"` // the model caches a chat unasked, so it isn't asked to
+	Moved      string   `json:"moved,omitempty"`      // over which API before, and how the server refused the model there
 }
 
 // Turn begins a turn.

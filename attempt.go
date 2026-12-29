@@ -31,7 +31,8 @@ type attempt struct {
 	unsure bool        // that is a guess
 	tried  bool        // the guess was wrong
 
-	found connect.Found // what the server has named so far
+	found   connect.Found // what the server has named so far
+	culprit string        // the field that was left out last, on a guess that will be worth keeping if the server takes the request now
 
 	refusedBy []API      // the APIs over which the server doesn't take the model
 	first     *log.Error // what it said over the first of them
@@ -111,7 +112,7 @@ func (a *attempt) less(p view.Proof, failure *log.Error, bytes int64) bool {
 		from = append(from, a.before)
 	}
 	if !named && ours != nil {
-		a.options.Without = slices.Concat(a.options.Without, ours)
+		a.guessNext(ours, failure)
 		return true
 	}
 	// If both are named, or none is, the effort is the last to go: the user

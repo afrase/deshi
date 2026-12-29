@@ -3,6 +3,7 @@ package deshi
 import (
 	"math"
 
+	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/log"
 )
 
@@ -51,6 +52,32 @@ func (h *Harness) CatalogEstimator() func(model string, input, output, cacheRead
 	return func(model string, input, output, cacheRead, cacheWrite int64) (float64, bool) {
 		return estimate(list.Prices(model), input, output, cacheRead, cacheWrite)
 	}
+}
+
+// cachesUnasked says whether a model caches a chat without being told to. Prices show
+// it: there is one for reading from the cache, and nobody has one for writing to it.
+// A list may have forgotten that one, and then each request would cost the whole chat
+// again. So all of the lists are looked at, and where none has a price for reading the
+// field is sent: a server that doesn't take it costs one more request, and only once.
+func (h *Harness) cachesUnasked(c Connection, l connect.Listing, m Model) bool {
+	all := []*Prices{c.Models[m.ID].Prices, m.Prices}
+	if l.Public != nil {
+		all = append(all, l.Public(m.ID).Prices)
+	}
+	if list := h.publicList(); list != nil {
+		all = append(all, list.Prices(m.ID)) // the maker's, beside those at this address
+	}
+	reads := false
+	for _, p := range all {
+		if p == nil || p.Check() != nil {
+			continue
+		}
+		if p.CacheWrite != nil && *p.CacheWrite > 0 {
+			return false
+		}
+		reads = reads || p.CacheRead != nil
+	}
+	return reads
 }
 
 func estimate(p *Prices, input, output, cacheRead, cacheWrite int64) (float64, bool) {

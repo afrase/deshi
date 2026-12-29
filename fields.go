@@ -43,6 +43,7 @@ func (a *attempt) withoutNamed(failure *log.Error) bool {
 	if names == nil {
 		return false
 	}
+	a.culprit = ""
 	a.found.Without = append(a.found.Without, names...)
 	a.options.Without = slices.Concat(a.options.Without, names)
 	if a.before != nil {
@@ -65,12 +66,37 @@ func isUnknown(failure *log.Error) bool {
 	}
 }
 
+// strangeField is how a server says that a field is one too many, without its name or
+// with that of something inside it. "unknown error" is no such word.
+var strangeField = regexp.MustCompile(`(unknown|unrecogni[sz]ed|unexpected|unsupported)( \w+)? (field|parameter|argument|property)|` +
+	`extra (input|field|parameter)|additional propert`)
+
+// guessNext leaves out one field of ours that a refusal may be about, or all that are
+// left if it was no refusal: then each try may take long, and says no more than the one
+// before.
+//
+// If the server takes the request now, the last field was the reason. That is kept like
+// a name if the server has spoken of a field. What it says of nothing in particular may
+// have been a passing fault.
+func (a *attempt) guessNext(ours []string, failure *log.Error) {
+	if ErrorKind(failure.Kind) == KindRefused {
+		ours = ours[:1]
+		if strangeField.MatchString(strings.ToLower(failure.Message)) {
+			a.culprit = ours[0]
+		}
+	}
+	a.options.Without = slices.Concat(a.options.Without, ours)
+}
+
 // guessable gives the fields of ours that may be what a server doesn't take if
 // it doesn't say what. p.Effort says that it has answered a request with all of
 // them.
 func (a *attempt) guessable(p view.Proof) []string {
 	var names []string
 	for _, f := range optional(a.options.API) {
+		if f.Name == api.CacheMark && a.options.AutoCache { // it wasn't sent
+			continue
+		}
 		if f.Guess && !p.Effort && !slices.Contains(a.options.Without, f.Name) {
 			names = append(names, f.Name)
 		}

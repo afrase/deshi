@@ -1,6 +1,7 @@
 package deshi
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/afrase/deshi/internal/connect"
@@ -9,7 +10,8 @@ import (
 
 // refusals are what servers didn't take although they never said so. They are
 // guesses and only in memory: what was learned from a passing fault would last
-// otherwise. What a server names is kept in the list of its models.
+// otherwise. What a server names is kept in the list of its models, and so is a field
+// of which it is as good as named (attempt.culprit).
 type refusals struct {
 	mu    sync.Mutex
 	known map[log.By]refusal
@@ -96,7 +98,11 @@ func (h *Harness) known(c Connection, l connect.Listing, id string, over API) Mo
 // learn keeps what came out when a server took a request at last.
 func (h *Harness) learn(c Connection, a attempt) {
 	h.refused.learn(a.start, a.shown())
-	if f := a.found; f.NoEffort || f.Refused != nil || f.Without != nil || f.Asked > 0 {
+	f := a.found
+	if a.culprit != "" {
+		f.Without = append(slices.Clip(f.Without), a.culprit)
+	}
+	if f.NoEffort || f.Refused != nil || f.Without != nil || f.Asked > 0 {
 		h.keep(c, a.start.Model, API(a.start.API), f)
 	}
 }

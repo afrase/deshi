@@ -176,3 +176,21 @@ func TestCustomReasoningField(t *testing.T) {
 		}
 	}
 }
+
+// A model that caches a chat unasked isn't asked to. All else stays as it is.
+func TestAutoCache(t *testing.T) {
+	r := bareRequest()
+	a := New(api.Connection{})
+	asked, err := a.Build(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.AutoCache = true
+	unasked, err := a.Build(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Replace(string(asked), `,"cache_control":{"type":"ephemeral"}`, "", 1); string(unasked) != want || want == string(asked) {
+		t.Errorf("got %s", unasked)
+	}
+}
