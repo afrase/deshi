@@ -55,6 +55,8 @@ deshi reads instructions from the repository root down to the chat
 directory. In each directory it uses `AGENTS.md` if present, otherwise
 `CLAUDE.md`. Outside a repository, it checks only the chat directory.
 
+## System prompt
+
 To customize the system prompt, save a copy of the default text.
 
 ```sh
@@ -62,9 +64,30 @@ deshi prompt > prompt.txt
 ```
 
 Edit the file. Keep the explanation of `<note>` tags so the model can
-distinguish deshi's notes from your messages. When a chat starts, deshi
-replaces `{folder}`, `{system}`, and `{date}` with the directory, platform,
-and start date.
+distinguish deshi's notes from your messages. The file is a
+[Go text template](https://pkg.go.dev/text/template). For example:
+
+```text
+Work in {{.Folder}} on {{.System}}. The chat began on {{.Date}}.
+{{if .InGit}}Check the changes in {{.ProjectRoot}} before editing.{{end}}
+```
+
+| Fields | Values when the chat starts |
+| --- | --- |
+| `.Folder`, `.FolderName` | Command directory and its last path component |
+| `.ProjectRoot`, `.ProjectName` | Nearest directory with a `.git` file or directory and its last path component. Outside Git, these match the folder fields. |
+| `.InGit` | True if deshi found a `.git` |
+| `.System`, `.OS`, `.Arch` | For example, `macOS (arm64)`, `darwin`, `arm64` |
+| `.Date`, `.Time`, `.Weekday`, `.TimeZone` | Local start time, for example `2026-12-25`, `10:30:00`, `Friday`, `UTC` |
+| `.Program` | Program name, `deshi CLI` for the command |
+
+Only use templates you trust. There is no access to environment variables,
+keys or file contents. Prompts support `if`, `with`, pipelines and Go's built-in
+functions, but not `range` or named templates. The result must fit in 256 KiB.
+A template error stops the chat before deshi writes its log.
+
+Older `{folder}`, `{system}` and `{date}` placeholders still work in literal
+text. Write `{{"{{"}}` to send a literal `{{` to the model.
 
 ```sh
 deshi --prompt prompt.txt -p "Explain the login tests" --model work/MODEL

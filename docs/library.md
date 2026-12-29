@@ -163,11 +163,16 @@ to restore the original context.
 
 ## Customize the system prompt
 
-Use `Config.System` to append instructions for your program. Use
-`Config.Prompt` to replace the default text. Start with
-`deshi.DefaultPrompt()` to keep its `{folder}`, `{system}`, and `{date}`
-placeholders and its explanation of `<note>` tags. A chat and its forks
-keep the original system prompt.
+`Config.Prompt` replaces the first part of the system prompt. Start with
+`deshi.DefaultPrompt()` to keep its [Go template fields](cli.md#system-prompt)
+and its explanation of `<note>` tags. `Config.System` appends your program's
+instructions as literal text.
+
+`Config.Instructions` can append a user's own instructions after that. It
+receives the same `prompt.Data` as the first part. Use `prompt.Check` to
+check a template before saving it, and `prompt.Render` to expand it here.
+Use only trusted templates. Pass the error back to stop `Create` without
+writing a chat. A chat and its forks keep the rendered text.
 
 ## Provide tools
 
