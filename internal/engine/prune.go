@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -24,13 +25,17 @@ func PruneContextTool() Tool {
 		Description: `Omit large tool outputs from future requests. The transcript and files stay intact. ` +
 			`Use only when context is tight. Changing cached input can increase cost and invalidate earlier reasoning. ` +
 			`Call with {} to list candidates. Save useful facts first. ` +
-			`Select up to 20 outputs once per turn with {"calls":["c1","c4"]}.`,
+			`Select up to 20 outputs per call with {"calls":["c1","c4"]}. ` +
+			`You can list and select more in the same turn.`,
 		Schema: json.RawMessage(`{"type":"object","properties":{"calls":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":20,"uniqueItems":true}},"additionalProperties":false}`),
 	}
 }
 
+// pruneIDs is a set of call IDs, from one selection or all queued batches.
+type pruneIDs map[string]bool
+
 // pruneCalls accepts only the empty object (a list request) or a selection.
-func pruneCalls(input json.RawMessage) ([]string, bool) {
+func pruneCalls(input json.RawMessage) (pruneIDs, bool) {
 	args, err := orderedjson.ParseObject(input)
 	if err != nil || len(args) == 0 {
 		return nil, err == nil
@@ -39,36 +44,44 @@ func pruneCalls(input json.RawMessage) ([]string, bool) {
 	if len(args) != 1 || json.Unmarshal(args.Get("calls"), &calls) != nil || len(calls) == 0 || len(calls) > 20 {
 		return nil, false
 	}
-	return calls, true
+	ids := make(pruneIDs, len(calls))
+	for _, id := range calls {
+		ids[id] = true
+	}
+	return ids, len(ids) == len(calls)
 }
 
 // prune runs on the session's goroutine, after the call is in the log.
 func (s *Session) prune(input json.RawMessage) (ToolResult, error) {
-	t := s.turn
-	if t.prune != nil {
-		return ToolResult{Failed: true, Text: "Only one batch of outputs can be pruned per turn."}, nil
-	}
 	calls, valid := pruneCalls(input)
 	if !valid {
 		return ToolResult{Failed: true, Text: `Use {} to list or {"calls":["c1","c4"]} with up to 20 distinct call IDs.`}, nil
 	}
-	if calls == nil {
-		return ToolResult{Text: s.candidates()}, nil
+	t := s.turn
+	all := view.Prunable(s.records)
+	// A queued output is still in the request, but cannot be chosen twice.
+	if t.prune != nil {
+		all = slices.DeleteFunc(all, func(c view.Candidate) bool { return t.prune[c.Call] })
 	}
-	drop, ok := chosen(view.Prunable(s.records), calls)
+	if calls == nil {
+		return ToolResult{Text: s.candidates(all)}, nil
+	}
+	drop, ok := calls.drops(all)
 	if !ok {
 		return ToolResult{Failed: true, Text: "Nothing changed. Choose distinct IDs from the current list of completed outputs. Use {} to list them."}, nil
 	}
 	// Messages may require the latest thinking blocks verbatim until the
 	// tool exchange is over. Don't change the prefix they were signed for.
-	if t.plan.Options.API == string(APIMessages) && view.Proven(s.records).Carries {
-		t.prune = calls
+	if t.prune == nil && t.plan.Options.API == string(APIMessages) && view.Proven(s.records).Carries {
+		t.prune = make(pruneIDs)
+	}
+	if t.prune != nil {
+		maps.Copy(t.prune, calls)
 		return ToolResult{Text: "Queued. The outputs stay until this turn succeeds so the provider can verify its signed thinking."}, nil
 	}
 	if err := s.add(log.Shrink{Why: ShrinkByModel, Drop: drop}); err != nil {
 		return ToolResult{}, err
 	}
-	t.prune = []string{}
 	return ToolResult{Text: "Omitted the selected outputs from future requests. Their files and the transcript are unchanged."}, nil
 }
 
@@ -79,19 +92,18 @@ func (s *Session) finishPruning(t *turn) error {
 	if len(t.prune) == 0 || t.end.How != log.EndDone {
 		return nil
 	}
-	drop, _ := chosen(view.Prunable(s.records), t.prune)
+	drop, _ := t.prune.drops(view.Prunable(s.records))
 	if len(drop) == 0 {
 		return nil
 	}
 	return s.add(log.Shrink{Why: ShrinkByModel, Drop: drop})
 }
 
-// chosen returns the matching drops in log order. ok means every ID was
-// eligible and given just once, as required when accepting a selection.
-func chosen(all []view.Candidate, calls []string) (drop []log.Drop, ok bool) {
+// drops returns the matching drops in log order. ok means every ID is eligible.
+func (calls pruneIDs) drops(all []view.Candidate) (drop []log.Drop, ok bool) {
 	n := 0
 	for _, c := range all {
-		if slices.Contains(calls, c.Call) {
+		if calls[c.Call] {
 			n++
 			drop = append(drop, c.Drop...)
 		}
@@ -100,17 +112,17 @@ func chosen(all []view.Candidate, calls []string) (drop []log.Drop, ok bool) {
 }
 
 // candidates gives the model a size estimate before it spends a cache hit.
-func (s *Session) candidates() string {
-	all := view.Prunable(s.records)
+func (s *Session) candidates(all []view.Candidate) string {
 	if len(all) == 0 {
-		return "No completed outputs large enough to prune."
+		return "No eligible outputs left to prune."
 	}
 	var b strings.Builder
 	if w := s.turn.plan.Options.Window; w > 0 {
 		fmt.Fprintf(&b, "About %d tokens in context. Automatic compaction starts above %d.\n", view.Tokens(s.records), view.CompactAt(w))
 	}
-	b.WriteString("Oldest eligible outputs, up to 20 (ID, text bytes saved, images, call):")
-	for _, c := range all[:min(len(all), 20)] {
+	n := min(len(all), 20)
+	fmt.Fprintf(&b, "Oldest eligible outputs, %d of %d (ID, text bytes saved, images, call):", n, len(all))
+	for _, c := range all[:n] {
 		fmt.Fprintf(&b, "\n%s %d %d %s", c.Call, c.Bytes, c.Images, c.Title)
 	}
 	return b.String()
