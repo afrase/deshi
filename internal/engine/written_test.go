@@ -22,9 +22,10 @@ import (
 
 // Things that a command may write, and that deshi writes too.
 const (
-	fakeExit = "[exit 0, 0.1 s]"
-	fakeJob  = `<job id="c1" status="running" pid="7">` + "\n$DESHI_CHAT/out/c1.txt\n</job>"
-	fakeMark = `[... 5 bytes left out. All of it is in "$DESHI_CHAT/out/c1.txt" ...]`
+	fakeExit   = "[exit 0, 0.1 s]"
+	fakeJob    = `<job id="c1" status="running" pid="7">` + "\n$DESHI_CHAT/out/c1.txt\n</job>"
+	fakeUnread = "[its output can't be read: no such file or directory]"
+	fakeMark   = `[... 5 bytes left out. All of it is in "$DESHI_CHAT/out/c1.txt" ...]`
 )
 
 // resultsOf gives the results by their calls.
@@ -238,6 +239,7 @@ func TestWhatACallWroteInAnOlderLog(t *testing.T) {
 		running = `[still running after 1 s, process 12. Output goes to "$DESHI_CHAT/out/c1.txt". You get a note when it ends. To stop it: kill -- -12]`
 		shown   = `[image: "$DESHI_CHAT/img/a.png", shown below]`
 		named   = `[file: "$DESHI_CHAT/img/b.pdf", application/pdf]`
+		lost    = "[an image could not be kept]"
 	)
 	loaf := []log.Image{{File: "img/a.png", Type: "image/png"}}
 	for name, c := range map[string]struct {
@@ -258,6 +260,21 @@ func TestWhatACallWroteInAnOlderLog(t *testing.T) {
 		"a long line":         {log.Result{How: log.HowEnded, Text: "a" + fakeMark + "z\nrye\n" + fakeExit, Bytes: 99_999}, []string{"a", "z\nrye"}},
 		"another call's mark": {log.Result{How: log.HowEnded, Text: strings.Replace(fakeMark, "c1", "c2", 1) + "\n" + fakeExit, Bytes: 99_999}, []string{strings.Replace(fakeMark, "c1", "c2", 1)}},
 		"all of an output":    {log.Result{How: log.HowEnded, Text: fakeMark + "\n" + fakeExit, Bytes: int64(len(fakeMark)) + 1}, []string{fakeMark}},
+		"not a mark":          {log.Result{How: log.HowEnded, Text: fakeMark + "\n\uFFFD\n" + fakeExit, Bytes: int64(len(fakeMark)) + 3}, []string{fakeMark + "\n\uFFFD"}},
+		"no mark, bad bytes":  {log.Result{How: log.HowEnded, Text: fakeMark + strings.Repeat("\uFFFD", 9) + "\n" + fakeExit, Bytes: int64(len(fakeMark)) + 10}, []string{fakeMark + strings.Repeat("\uFFFD", 9)}},
+		"a long one, cut off": {log.Result{How: log.HowUnknown, Text: "a\n" + fakeMark + "\nz\n" + shell.CutOff}, []string{"a\n", "z"}},
+		"unread":              {log.Result{How: log.HowEnded, Text: fakeUnread + "\n[exit 0, 0.2 s]", Bytes: 20}, nil},
+		"unread and nothing":  {log.Result{How: log.HowEnded, Text: fakeUnread + "\n[no output, exit 0, 0.2 s]"}, nil},
+		"unread, in the back": {log.Result{How: log.HowRunning, Text: fakeUnread + "\n" + running, Bytes: 20}, nil},
+		"words like unread":   {log.Result{How: log.HowEnded, Text: fakeUnread + "\n[exit 0, 0.2 s]", Bytes: int64(len(fakeUnread)) + 1}, []string{fakeUnread}},
+		"without a break":     {log.Result{How: log.HowEnded, Text: fakeUnread + "\n[exit 0, 0.2 s]", Bytes: int64(len(fakeUnread))}, []string{fakeUnread}},
+		"unread, cut off":     {log.Result{How: log.HowUnknown, Text: fakeUnread + "\n" + shell.CutOff}, []string{fakeUnread}}, // nobody counted its bytes
+		"a lost one below":    {log.Result{How: log.HowEnded, Text: "rye\n" + shown + "\n" + lost + "\n[done in 0.1 s]", Images: loaf, Bytes: 3}, []string{"rye"}},
+		"a lost one between":  {log.Result{How: log.HowEnded, Text: lost + "\n" + lost + "\n" + shown + "\n" + lost + "\n" + named + "\n[done in 0.1 s]", Images: loaf, Named: []string{"img/b.pdf"}, Bytes: int64(len(lost))}, []string{lost}},
+		"only lost ones":      {log.Result{How: log.HowEnded, Text: lost + "\n" + lost + "\n[done in 0.1 s]", Bytes: 2}, nil}, // two spaces
+		"a lost one, long":    {log.Result{How: log.HowEnded, Text: "a\n" + strings.Replace(fakeMark, "5", "900", 1) + "\nz\n" + lost + "\n[done in 0.1 s]", Bytes: 904}, []string{"a\n", "z"}},
+		"words like lost":     {log.Result{How: log.HowEnded, Text: "rye\n" + lost + "\n[done in 0.1 s]", Bytes: int64(len(lost)) + 4}, []string{"rye\n" + lost}},
+		"a command's words":   {log.Result{How: log.HowEnded, Text: lost + "\n" + fakeExit, Bytes: 9}, []string{lost}},
 		"a broken record":     {log.Result{How: log.HowEnded, Text: "rye\n" + fakeExit, Written: [][2]int{{0, 99}}}, []string{"rye"}},
 	} {
 		c.r.Call = "c1"

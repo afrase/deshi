@@ -118,9 +118,16 @@ The whole output is in the file that `CommandStarted.Output` names, or
 from `How`, `Exit`, `Took`, `Left` and `Failed`.
 
 These fields come from the log, so they are the same live and in the
-history. They also work for chats from older versions, with two limits. A
-closing tag in an old summary can read `< /summary>`. In output that was
-shortened, text identical to deshi's own mark for that call counts as a gap.
+history. They also work for chats from older versions, with some limits:
+
+- A closing tag in an old summary can read `< /summary>`.
+- In output that was shortened, text identical to deshi's own mark for that
+  call counts as a gap.
+- If a server refused the arguments of a call, `Written` also has the help on
+  the tool that deshi put below the answer.
+- A line of deshi's that the call may have written itself stays in `Written`.
+  Examples are the line for an output that could not be read, if a crash cut
+  the command off, and lines beside many bad UTF-8 bytes.
 
 ### Background commands
 
