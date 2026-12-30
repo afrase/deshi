@@ -102,7 +102,7 @@ or parse them. Use these fields instead:
 | --- | --- |
 | `Input.Text` | The message itself, without the generated blocks. |
 | `CommandResult.Written` | What the command or tool wrote, without its last line break. `nil` if it wrote nothing. |
-| `CommandResult.Reason` | Why a call didn't run, broke off or was stopped, or why some of its output is missing. Empty if the user stopped it. |
+| `CommandResult.Reason` | Why a call didn't run, broke off or was stopped, why some of its output is missing, or why the model didn't get an image. Empty if the user stopped it. |
 | `CommandResult.Files` | Images and other files from a tool that the model got only by name. `Images` has the ones it can see. |
 | `Compacted.Summary` | The model's whole summary. Empty for a plain compaction, which asks no model. |
 

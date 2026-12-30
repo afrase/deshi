@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -114,12 +115,12 @@ func reason(r log.Result) string {
 	case log.HowRunning:
 		return ""
 	case log.HowEnded:
-		_, why, ok := strings.Cut(line, ". "+shell.NotAllKept)
-		if !ok {
-			return ""
+		var whys []string
+		if _, why, ok := strings.Cut(line, ". "+shell.NotAllKept); ok {
+			why, _, _ = strings.Cut(strings.TrimSuffix(why, "]"), ". "+shell.LeftRunning)
+			whys = append(whys, "not all of its output was kept"+why)
 		}
-		why, _, _ = strings.Cut(strings.TrimSuffix(why, "]"), ". "+shell.LeftRunning)
-		return "not all of its output was kept" + why
+		return strings.Join(append(whys, whyMissed(r.Missed)...), "; ")
 	}
 	switch line {
 	case shell.CutOff:
@@ -140,6 +141,36 @@ func reason(r log.Result) string {
 	}
 	_, why, _ := strings.Cut(line, ": ")
 	return why
+}
+
+// whyMissed says what went wrong with the images and files of a call: once for
+// all with the same fault, in the order that they came in.
+func whyMissed(missed []log.Missed) []string {
+	var whys []string
+	count := make(map[log.Missed]int)
+	for _, m := range missed {
+		count[m]++
+	}
+	for _, m := range missed {
+		n := count[m]
+		if n == 0 { // it was said
+			continue
+		}
+		delete(count, m)
+		kind, what, was := "image", "an image", " was"
+		if m.File {
+			kind, what = "file", "a file"
+		}
+		if n > 1 {
+			what, was = fmt.Sprintf("%d %ss", n, kind), " were"
+		}
+		if m.Why == "" {
+			whys = append(whys, what+" could not be kept")
+		} else {
+			whys = append(whys, what+was+" not shown to the model: "+m.Why)
+		}
+	}
+	return whys
 }
 
 // summaryOf gives what the model wrote.

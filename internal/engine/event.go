@@ -169,7 +169,8 @@ type CommandResult struct {
 	// The output file has all of it.
 	Written []string `json:"written,omitempty"`
 	// Reason says for people why the call didn't run, broke off or was stopped,
-	// or why not all of its output is there. It is "" for a stop by the user.
+	// why not all of its output is there, or what went wrong with an image or a
+	// file of it, also with one in Files. It is "" for a stop by the user.
 	Reason string `json:"reason,omitempty"`
 	// Files are the images and other files a tool gave that the model got only
 	// the names of, relative to the chat's folder.

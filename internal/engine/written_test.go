@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	pngcodec "image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -90,30 +93,79 @@ func TestWhatACommandWrote(t *testing.T) {
 
 func TestWhatAToolWrote(t *testing.T) {
 	const text = `[image: "$DESHI_CHAT/img/a.png", shown below]` + "\n[done in 0.1 s]"
+	const lost = "[an image could not be kept]\n[a file could not be kept]"
+	const strange = "an image was not shown to the model: it is no PNG, JPEG, GIF or WebP"
 	pdf := Image{Type: "application/pdf", Data: []byte("%PDF")}
+	odd, empty := Image{Type: "image/png", Data: []byte("%PDF-1")}, Image{Type: "image/png"}
+	broken := func(i Image) (Image, error) {
+		if strings.Contains(string(i.Data), "half") {
+			return i, errors.New("it is broken")
+		}
+		return i, nil
+	}
 	for name, c := range map[string]struct {
-		text    string
-		images  []Image
-		written []string
-		files   int
+		text          string
+		images        []Image
+		written       []string
+		shown, listed int // how many pictures the model sees, and how many files it has the names of
+		reason        string
 	}{
-		"its own words":        {text + "\n", nil, []string{text}, 0},
-		"beside its pictures":  {text, []Image{png("loaf"), pdf}, []string{text}, 1},
-		"nothing but pictures": {" \n", []Image{png("loaf")}, nil, 0},
-		"nothing":              {"", nil, nil, 0},
+		"its own words":          {text + "\n", nil, []string{text}, 0, 0, ""},
+		"beside its pictures":    {text, []Image{png("loaf"), pdf}, []string{text}, 1, 1, ""},
+		"nothing but pictures":   {" \n", []Image{png("loaf")}, nil, 1, 0, ""},
+		"nothing":                {"", nil, nil, 0, 0, ""},
+		"words like our own":     {lost, []Image{png("loaf")}, []string{lost}, 1, 0, ""},
+		"an empty picture":       {"", []Image{empty}, nil, 0, 0, "an image could not be kept"},
+		"beside words like that": {lost, []Image{empty, png("loaf"), empty}, []string{lost}, 1, 0, "2 images could not be kept"},
+		"an empty file":          {"rye", []Image{{Type: "application/pdf"}, pdf}, []string{"rye"}, 0, 1, "a file could not be kept"},
+		"no picture":             {"rye", []Image{odd, png("loaf")}, []string{"rye"}, 1, 1, strange},
+		"one that doesn't fit":   {"rye", []Image{png("half"), odd, empty}, []string{"rye"}, 0, 2, "an image was not shown to the model: it is broken; " + strange + "; an image could not be kept"},
+		"too many":               {"rye", slices.Repeat([]Image{png("loaf")}, 10), []string{"rye"}, 8, 2, "2 images were not shown to the model: a call shows 8 at most"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			chat, _ := newBakery(t, nil).photographed(c.text, c.images...)
+			chat, _ := newBakery(t, func(config *Config) { config.Fit = broken }).photographed(c.text, c.images...)
 			r := resultsOf(chat.closeAndCompare())["c1"]
-			if !slices.Equal(r.Written, c.written) || len(r.Files) != c.files || len(r.Images)+c.files != len(c.images) || r.Reason != "" {
+			if !slices.Equal(r.Written, c.written) || len(r.Files) != c.listed || len(r.Images) != c.shown || r.Reason != c.reason || r.Failed {
 				t.Errorf("it is %+v", r)
 			}
 			for _, file := range r.Files {
-				if data, err := os.ReadFile(filepath.Join(chat.dir, file)); err != nil || string(data) != "%PDF" {
-					t.Errorf("%s is %q, %v", file, data, err)
+				if _, err := os.Stat(filepath.Join(chat.dir, file)); err != nil {
+					t.Error(err)
 				}
 			}
 		})
+	}
+}
+
+// Reason has all of it also if the model's lines on so many files had to be cut.
+func TestManyFilesThatCouldNotBeKept(t *testing.T) {
+	images := slices.Repeat([]Image{{Type: "image/png"}, {Type: "application/pdf"}}, 5000)
+	chat, r := newBakery(t, nil).photographed("rye", images...)
+	if !strings.Contains(r.Text, " bytes left out. ") {
+		t.Fatal("the model got all of them")
+	}
+	got := resultsOf(chat.closeAndCompare())["c1"]
+	if got.Reason != "5000 images could not be kept; 5000 files could not be kept" || !slices.Equal(got.Written, []string{"rye"}) {
+		t.Errorf("it wrote %q, and %q", got.Written, got.Reason)
+	}
+}
+
+// A picture that the disk doesn't take is a failure of view_image. One that can't
+// be read at all is told in its own words.
+func TestAPictureThatCannotBeKept(t *testing.T) {
+	b := newBakery(t, nil, fake.Reply{fake.Command{Command: `rmdir "$DESHI_CHAT/img"`}, lookAt("loaf"), lookAt("bun")}, yes)
+	var pic bytes.Buffer
+	b.must(pngcodec.Encode(&pic, image.NewGray(image.Rect(0, 0, 1, 1))))
+	b.must(os.WriteFile(filepath.Join(b.folder, "loaf"), pic.Bytes(), 0o600))
+	c := b.create()
+	c.asks("Look")
+	results := resultsOf(c.closeAndCompare())
+	r := results["c2"]
+	if !strings.HasPrefix(r.Text, "[an image could not be kept]\n[the tool reported an error, ") || !r.Failed || r.Written != nil || r.Files != nil || r.Reason != "an image could not be kept" {
+		t.Errorf("the first is %+v", r)
+	}
+	if r = results["c3"]; !r.Failed || len(r.Written) != 1 || !strings.HasSuffix(r.Written[0], "no such file or directory") || r.Reason != "" {
+		t.Errorf("the second is %+v", r)
 	}
 }
 
@@ -152,6 +204,10 @@ func TestReason(t *testing.T) {
 		{log.Result{How: log.HowEnded, Text: unread, Written: none}, "its output can't be read: no such file or directory"},
 		{said(log.HowEnded, "[done in 0.1 s. "+shell.NotAllKept+"]"), "not all of its output was kept"},
 		{said(log.HowEnded, "[the tool reported an error, 0.1 s]"), ""},
+		{
+			log.Result{How: log.HowEnded, Text: "[an image could not be kept]\n[done in 0.1 s. " + shell.NotAllKept + "]", Written: none, Missed: []log.Missed{{}}},
+			"not all of its output was kept; an image could not be kept",
+		},
 		{said(log.HowEnded, "Its arguments: {}\nTo call it, give its `arguments` too."), ""},
 		{said(log.HowNotRun, shell.NotStarted(errors.New("fork: no room"))), "fork: no room"},
 		{said(log.HowNotRun, shell.NotRunStopped), "the user pressed Stop"},
@@ -183,7 +239,7 @@ func TestWhatACallWroteInAnOlderLog(t *testing.T) {
 		shown   = `[image: "$DESHI_CHAT/img/a.png", shown below]`
 		named   = `[file: "$DESHI_CHAT/img/b.pdf", application/pdf]`
 	)
-	image := []log.Image{{File: "img/a.png", Type: "image/png"}}
+	loaf := []log.Image{{File: "img/a.png", Type: "image/png"}}
 	for name, c := range map[string]struct {
 		r    log.Result
 		want []string
@@ -196,8 +252,8 @@ func TestWhatACallWroteInAnOlderLog(t *testing.T) {
 		"not run, but told":   {log.Result{How: log.HowNotRun, Text: "oven: bake\n[not run: \"loaves\" is missing]", Out: "out/c1.txt", Bytes: 10}, []string{"oven: bake"}},
 		"cut off":             {log.Result{How: log.HowUnknown, Text: "rye\n" + shell.CutOff}, []string{"rye"}},
 		"cut off, and stuck":  {log.Result{How: log.HowUnknown, Text: "rye\n" + shell.CutOff + "\n[these processes could not be ended: 8]"}, []string{"rye"}},
-		"pictures":            {log.Result{How: log.HowEnded, Text: shown + "\nrye\n" + named + "\n" + shown + "\n[done in 0.1 s]", Images: image, Named: []string{"img/b.pdf"}, Bytes: 49}, []string{shown + "\nrye"}},
-		"nothing but one":     {log.Result{How: log.HowEnded, Text: shown + "\n[done in 0.1 s]", Images: image}, nil},
+		"pictures":            {log.Result{How: log.HowEnded, Text: shown + "\nrye\n" + named + "\n" + shown + "\n[done in 0.1 s]", Images: loaf, Named: []string{"img/b.pdf"}, Bytes: 49}, []string{shown + "\nrye"}},
+		"nothing but one":     {log.Result{How: log.HowEnded, Text: shown + "\n[done in 0.1 s]", Images: loaf}, nil},
 		"a long output":       {log.Result{How: log.HowEnded, Text: "a\nb\n" + fakeMark + "\ny\nz\n" + fakeExit, Bytes: 99_999}, []string{"a\nb\n", "y\nz"}},
 		"a long line":         {log.Result{How: log.HowEnded, Text: "a" + fakeMark + "z\nrye\n" + fakeExit, Bytes: 99_999}, []string{"a", "z\nrye"}},
 		"another call's mark": {log.Result{How: log.HowEnded, Text: strings.Replace(fakeMark, "c1", "c2", 1) + "\n" + fakeExit, Bytes: 99_999}, []string{strings.Replace(fakeMark, "c1", "c2", 1)}},

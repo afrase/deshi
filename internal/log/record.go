@@ -321,12 +321,21 @@ type Result struct {
 	Images []Image `json:"images,omitempty"` // the model gets them after the results
 	// Named are images that only Text names.
 	Named []string `json:"named,omitempty"`
+	// Missed are the images and files that something went wrong with. Text says it
+	// too, but may be cut there. A file of another type in Named isn't one of them.
+	Missed []Missed `json:"missed,omitempty"`
 	// Asks says that the call was a question to the user, put or not. What stands
 	// behind it in the reply doesn't run.
 	Asks bool `json:"asks,omitempty"`
 	// Out is the output file if there is no Command record to name it, as for
 	// a list of a server's tools.
 	Out string `json:"out,omitempty"`
+}
+
+// Missed is an image or a file of a call that the model didn't get.
+type Missed struct {
+	File bool   `json:"file,omitempty"` // it is no image
+	Why  string `json:"why,omitempty"`  // why the model got only its name; "" if it could not be kept
 }
 
 // Job gives the whole handoff, including how to stop the process groups.
