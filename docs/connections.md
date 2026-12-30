@@ -214,13 +214,18 @@ what deshi remembers.
 
 ## Request headers
 
-Chat requests include the chat ID in `X-Session-Id`. A header in the
-connection entry replaces a default header of the same name. An empty
-value removes it. These settings send the ID as `X-Conversation`.
+Requests to a model server identify the app with `X-Title: Deshi` and
+`User-Agent: deshi`. Chat requests also include the chat ID in
+`X-Session-Id`. The app title is constant: it contains no chat text or
+folder name.
+
+A header in the connection entry replaces a default header of the same
+name. An empty value removes it. These settings omit the app title and
+send the ID as `X-Conversation`.
 
 ```json
 {
-  "headers": {"X-Session-Id": "", "X-Conversation": "${DESHI_SESSION}"}
+  "headers": {"X-Title": "", "X-Session-Id": "", "X-Conversation": "${DESHI_SESSION}"}
 }
 ```
 
