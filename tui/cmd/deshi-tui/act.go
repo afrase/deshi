@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
@@ -86,7 +87,7 @@ func (u *ui) read(chat *deshi.Session) tea.Cmd {
 	ctx, harness := u.ctx, u.harness
 	return func() tea.Msg {
 		o := history(ctx, chat, nil)
-		o.servers = projectServers(harness, chat.Info().Folder)
+		o.servers = projectServers(harness, chat.Info().Folder).text
 		return o
 	}
 }
@@ -102,18 +103,28 @@ func history(ctx context.Context, chat, before *deshi.Session) opened {
 	return o
 }
 
-// projectServers says what a project may start or reach by its .mcp.json, "" for
-// nothing. As with deshi, its next message does that without asking. Arguments and
+// project is what a folder's .mcp.json lets a chat start or reach.
+type project struct {
+	text   string            // for the user, "" for nothing
+	digest [sha256.Size]byte // of the whole entries: the text leaves out a lot
+}
+
+// projectServers says what a project may start or reach by its .mcp.json. As with deshi, its next message does that without asking. Arguments and
 // addresses can have keys in them, so they are left out.
 //
 // The number comes first and each server has little room, so that no entry can push
 // another one off the screen unseen.
-func projectServers(harness *deshi.Harness, folder string) string {
+func projectServers(harness *deshi.Harness, folder string) project {
 	const most, wide = 3, 30
 	servers, err := harness.ProjectMCPServers(folder)
 	if err != nil {
-		return "The project's .mcp.json can't be read: " + err.Error()
+		return project{text: "The project's .mcp.json can't be read: " + err.Error()}
 	}
+	whole := sha256.New()
+	for _, s := range servers {
+		_, _ = fmt.Fprintf(whole, "%q %q %q %t %t\n", s.Source, s.Name, s.Entry(), s.Off, s.Err != nil) // a hash takes all
+	}
+	p := project{digest: [sha256.Size]byte(whole.Sum(nil))}
 	brief := func(text string) string {
 		return ansi.Truncate(strings.ReplaceAll(exact(text), "\n", "\u240a"), wide, "...")
 	}
@@ -134,13 +145,15 @@ func projectServers(harness *deshi.Harness, folder string) string {
 		}
 	}
 	if names == nil {
-		return ""
+		return p
 	}
-	text := fmt.Sprintf("Messages here use the project's .mcp.json without asking. Servers: %d, of which start a program: %d. ", len(names), programs)
+	p.text = fmt.Sprintf("Messages here use the project's .mcp.json without asking. Servers: %d, of which start a program: %d. ", len(names), programs)
 	if n := len(names) - most; n > 0 {
-		return text + strings.Join(names[:most], ", ") + fmt.Sprintf(" and %d more, see deshi mcp list", n)
+		p.text += strings.Join(names[:most], ", ") + fmt.Sprintf(" and %d more, see deshi mcp list", n)
+		return p
 	}
-	return text + strings.Join(names, ", ")
+	p.text += strings.Join(names, ", ")
+	return p
 }
 
 // open goes over to another chat, and closes the one before once that is there.
@@ -153,7 +166,7 @@ func (u *ui) open(id string) tea.Cmd {
 			return opened{err: err}
 		}
 		o := history(ctx, chat, before)
-		o.servers = projectServers(harness, chat.Info().Folder)
+		o.servers = projectServers(harness, chat.Info().Folder).text
 		if o.err != nil {
 			o.err = errors.Join(o.err, chat.Close(ctx))
 		}

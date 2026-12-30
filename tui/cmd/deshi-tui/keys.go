@@ -145,7 +145,7 @@ func (u *ui) enter() tea.Cmd {
 		// The file may be another one than when the screen named its servers.
 		if now := projectServers(u.harness, u.folder); now != u.servers {
 			u.servers = now
-			u.tell("The project's .mcp.json has changed. Enter sends the message all the same", nil)
+			u.tell("The project's .mcp.json has changed. Look at the file, since this shows only a part of it. Enter sends the message all the same", nil)
 			return nil // the text stays in the input
 		}
 	}

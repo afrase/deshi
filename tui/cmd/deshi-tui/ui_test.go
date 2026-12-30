@@ -390,8 +390,8 @@ func TestWhatAProjectMayStartIsSaidFirst(t *testing.T) {
 	if shown := show(t, h, server, baker, chat).see(want); strings.Contains(shown, "rye-secret") {
 		t.Errorf("it shows a key:\n%s", shown)
 	}
-	if u := newUI(t.Context(), h, folder, baker, nil); !strings.Contains(u.servers, want) {
-		t.Errorf("a new chat says %q", u.servers)
+	if u := newUI(t.Context(), h, folder, baker, nil); !strings.Contains(u.servers.text, want) {
+		t.Errorf("a new chat says %q", u.servers.text)
 	}
 }
 
@@ -403,9 +403,29 @@ func TestNoServerOfAProjectHidesAnother(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(folder, ".mcp.json"), []byte(entries), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := projectServers(h, folder)
+	got := projectServers(h, folder).text
 	if !strings.Contains(got, "Servers: 5, of which start a program: 5.") || !strings.Contains(got, "and 2 more, see deshi mcp list") || strings.Contains(got, "\n") || len(got) > 400 {
 		t.Errorf("it says %q", got)
+	}
+}
+
+func TestAChangeThatIsNotShownCounts(t *testing.T) {
+	h, _ := bakery(t)
+	folder := t.TempDir()
+	read := func(entry string) project {
+		if err := os.WriteFile(filepath.Join(folder, ".mcp.json"), []byte(`{"mcpServers":{"oven":`+entry+`}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return projectServers(h, folder)
+	}
+	before := read(`{"command":"bake","args":["rye"]}`)
+	if again := read(`{"command":"bake","args":["rye"]}`); again != before {
+		t.Error("the same file counts as another")
+	}
+	for _, entry := range []string{`{"command":"bake","args":["oats"]}`, `{"command":"bake","args":["rye"],"env":{"SALT":"1"}}`} {
+		if after := read(entry); after.text != before.text || after == before {
+			t.Errorf("%s: another text (%q), or no change", entry, after.text)
+		}
 	}
 }
 

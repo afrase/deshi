@@ -21,7 +21,7 @@ type ui struct {
 	harness *deshi.Harness
 	folder  string        // of new chats
 	picked  deshi.Options // the model for a new chat
-	servers string        // what the project there may start
+	servers project       // what the project there may start
 
 	chat    *deshi.Session // nil until a new chat has its first message
 	script  *transcript
