@@ -24,7 +24,7 @@ func TestTheDefaultPrompt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"You are a coding agent.", "This is an interactive session", "## Progress updates", where, "<note>"} {
+		for _, want := range []string{"You are a coding agent.", "no tool calls ends the turn", "## Progress updates", where, "<note>"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s: missing %q", name, want)
 			}
