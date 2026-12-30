@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,6 +68,56 @@ func testPruneContext(t *testing.T, over API) {
 	}
 }
 
+func TestPruneMoreThanOneBatch(t *testing.T) { both(t, testPruneMoreThanOneBatch) }
+
+func testPruneMoreThanOneBatch(t *testing.T, over API) {
+	var outputs fake.Reply
+	var ids []string
+	for i := range 21 {
+		outputs = append(outputs, uses(`{"server":"oven","tool":"clean","arguments":{}}`))
+		ids = append(ids, fmt.Sprintf(`"c%d"`, i+1))
+	}
+	batch := func(n int) fake.Part { return pruning(`{"calls":[` + strings.Join(ids[:n], ",") + `]}`) }
+	b := newBakery(t, nil, outputs,
+		fake.Reply{fake.Thinking("Finished cleaning"), pruning(`{}`)},
+		fake.Reply{batch(21), batch(20), pruning(`{}`)},
+		fake.Reply{pruning(`{"calls":["c1","c21"]}`), pruning(`{"calls":["c21"]}`), pruning(`{}`)},
+		fake.Reply{fake.Text("Clean.")}, fake.Reply{fake.Text("Yes.")})
+	b.over(over)
+	whole := strings.Repeat("breadcrumbs ", 500)
+	o := newOven(func(context.Context, string) (ToolResult, error) { return ToolResult{Text: whole}, nil })
+	o.change("Bakery", cleanTool, PruneContextTool())
+	c := b.create()
+	c.Serve(o)
+	c.asks("Clean all the trays")
+	c.asks("All done?")
+	events := c.closeAndCompare()
+	if count(events, func(r CommandResult) bool { return r.Failed }) != 2 {
+		t.Error("only the oversized and overlapping batches should fail")
+	}
+	for _, want := range []string{"20 of 21", "1 of 1", "\nc21 ", "No eligible outputs"} {
+		if count(events, func(r CommandResult) bool { return strings.Contains(r.Text, want) }) != 1 {
+			t.Errorf("missing prune list: %s", want)
+		}
+	}
+	posts := b.posts()
+	if len(posts) != 6 {
+		t.Fatalf("got %d requests, want 6", len(posts))
+	}
+	remaining := []int{1, 0, 0}
+	if over == APIMessages {
+		remaining = []int{21, 21, 0}
+		if count(events, func(s Shrunk) bool { return s.Why == ShrinkByModel && s.Outputs == 21 }) != 1 {
+			t.Error("the queued batches should take effect together")
+		}
+	}
+	for i, want := range remaining {
+		if got := bytes.Count(posts[i+3].Body, []byte(whole)); got != want {
+			t.Errorf("request %d has %d whole outputs, want %d", i+4, got, want)
+		}
+	}
+}
+
 func TestPruneRefusesInvalidSelections(t *testing.T) {
 	b := newBakery(t, nil,
 		fake.Reply{fake.Command{Command: `printf '%6000d' 1`}},
@@ -80,7 +131,7 @@ func TestPruneRefusesInvalidSelections(t *testing.T) {
 	c.asks("Test")
 	events := c.closeAndCompare()
 	if count(events, func(r CommandResult) bool { return r.Failed }) != 5 || count[Shrunk](events, nil) != 1 || !bytes.Contains(b.last().Body, []byte("$DESHI_CHAT/out/c1.txt")) {
-		t.Error("only the first valid batch should be accepted")
+		t.Error("invalid and repeated IDs must not change the selection")
 	}
 }
 
@@ -97,13 +148,16 @@ func TestPruneRequiresTheHostTool(t *testing.T) {
 }
 
 func TestPruneIsNotAppliedAfterARefusal(t *testing.T) {
-	b := newBakery(t, nil, fake.Reply{fake.Command{Command: `printf '%6000d' 1`}}, fake.Reply{fake.Thinking("Check"), pruning(`{"calls":["c1"]}`)}, fake.Reply{fake.Stop("refusal")})
+	output := fake.Command{Command: `printf '%6000d' 1`}
+	b := newBakery(t, nil, fake.Reply{output, output},
+		fake.Reply{fake.Thinking("Check"), pruning(`{"calls":["c1"]}`), pruning(`{"calls":["c2"]}`)},
+		fake.Reply{fake.Stop("refusal")})
 	c := b.create()
 	o := newOven(nil)
 	o.change("Bakery", PruneContextTool())
 	c.Serve(o)
 	c.asks("Test")
-	if count[Shrunk](c.closeAndCompare(), nil) != 0 || !bytes.Contains(b.last().Body, []byte("Queued.")) {
-		t.Error("a pending prune must not survive an unsuccessful turn")
+	if count[Shrunk](c.closeAndCompare(), nil) != 0 || bytes.Count(b.last().Body, []byte("Queued.")) != 2 {
+		t.Error("neither queued batch should survive an unsuccessful turn")
 	}
 }
