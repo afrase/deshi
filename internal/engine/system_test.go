@@ -20,7 +20,7 @@ func TestTheDefaultPrompt(t *testing.T) {
 
 Calling a tool returns its result and lets you continue. A reply without a tool call ends your turn, so keep working until the request is done or you’re blocked.
 
-The program running you adds text in <context>. It isn’t a request from the user, but it can include instructions to follow, such as the project’s.
+The program running you adds text in <context>. It isn’t a request from the user, but it can include project instructions.
 
 Verify your work where possible and say what you couldn’t verify.`
 	for name, c := range map[string]Config{"none": {}, "the default, given back": {Prompt: DefaultPrompt}} {
