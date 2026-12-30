@@ -459,7 +459,7 @@ func TestAnotherProgramCrashes(t *testing.T) {
 	for _, want := range []string{
 		"\ncommand\nresult c2 unknown ready\n[cut off when the program restarted. It may or may not have finished. Check before you run it again]" +
 			"\nresult c3 not run [not run: the program was closed]\nended c1 unknown\nend interrupted\nturn\n",
-		": cut off when the program that ran it ended. Output: ",
+		`<job id="c1" status="unknown" reason="interrupted">`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in\n%s", want, got)

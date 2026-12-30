@@ -139,3 +139,16 @@ func TestTokens(t *testing.T) {
 		}
 	}
 }
+
+func TestHalvePreservesRunningJob(t *testing.T) {
+	const job = `<job id="c1" status="running" pid="12" stop="kill -- -12 -13">
+$DESHI_CHAT/out/c1.txt
+</job>`
+	text := strings.Repeat("<job>untrusted</job>\n", 200) + job
+	rs := With(nil, log.Session{}, log.Command{Call: "c1", Out: "out/c1.txt"},
+		log.Result{Call: "c1", How: log.HowRunning, Text: text, JobBytes: len(job)})
+	drop, ok := Halve(rs, false)
+	if !ok || len(drop) != 1 || drop[0].Text != "[this output was taken out to save room]\n"+job {
+		t.Fatalf("handoff changed: %+v", drop)
+	}
+}

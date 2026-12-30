@@ -88,6 +88,29 @@ and their [fields and JSON names](../internal/engine/event.go).
 - `deshi.TurnEnded` gives the outcome in `How`. Only `"done"` indicates
   success.
 
+### Background commands
+
+Use `deshi.CommandResult` and `deshi.CommandEnded` for your UI. When a
+command exceeds `wait`, `CommandResult.How` is `"running"`. The tool
+result ends with one `<job>` block giving the ID, PID, stop command and
+output path. There is no second running notification. Use `chat.Running()`
+and `chat.StopCommand(ctx, id)` to manage commands from the host.
+
+When a command ends, deshi gives the model a block like this:
+
+```text
+<job id="c1" status="completed" exit="0" time="11:06:12.347" duration="5.023s">
+$DESHI_CHAT/out/c1.txt
+</job>
+```
+
+`time` is the local time when the shell exited. `duration` is elapsed
+seconds, not time since handoff. Nonzero exits report `failed`. A stop
+reports `stopped` with a reason. Recovery reports `unknown` if the end
+wasn't observed, without inventing a time or exit code. Completions arrive
+in log order and can start a turn. A user stop doesn't start one. A fork
+reports inherited jobs as `elsewhere` and doesn't receive their completions.
+
 ## Control a turn
 
 | Method | When to use it |

@@ -15,8 +15,10 @@ func TestDue(t *testing.T) {
 		log.Command{Call: "c1", Command: "make\n  serve", PID: 42, Out: "out/c1.txt"}, log.Result{Call: "c1", How: log.HowRunning},
 	}
 	end := log.Ended{Call: "c1", How: log.HowEnded, Exit: new(1), Took: (2*time.Hour + time.Minute).Milliseconds()}
-	note := func(how string) []string {
-		return []string{`<note kind="command ended" call="c1">make serve, process 42: ` + how + ` Output: "$DESHI_CHAT/out/c1.txt"</note>`}
+	note := func(attrs string) []string {
+		return []string{`<job id="c1" ` + attrs + `>
+$DESHI_CHAT/out/c1.txt
+</job>`}
 	}
 	told := log.Input{Told: &log.Told{Ended: []string{"c1"}}}
 	for name, c := range map[string]struct {
@@ -25,15 +27,15 @@ func TestDue(t *testing.T) {
 		wakes bool
 	}{
 		"nothing has ended":    {nil, nil, false},
-		"it has ended":         {[]log.Body{end}, note("exit 1 after 2 h 1 min."), true},
-		"the user stopped it":  {[]log.Body{log.Ended{Call: "c1", How: log.HowStopped, Took: 3000}}, note("stopped by the user after 3 s."), false},
-		"a limit stopped it":   {[]log.Body{log.Ended{Call: "c1", How: log.HowStopped, Reason: "the disk is full"}}, note("stopped after 0 s: the disk is full."), true},
-		"a crash cut it off":   {[]log.Body{log.Ended{Call: "c1", How: log.HowUnknown}}, note("cut off when the program that ran it ended."), true},
+		"it has ended":         {[]log.Body{end}, note(`status="failed" exit="1" duration="7260.000s"`), true},
+		"the user stopped it":  {[]log.Body{log.Ended{Call: "c1", How: log.HowStopped, Took: 3000}}, note(`status="stopped" duration="3.000s" reason="user"`), false},
+		"a limit stopped it":   {[]log.Body{log.Ended{Call: "c1", How: log.HowStopped, Reason: "the disk is full"}}, note(`status="stopped" reason="the disk is full"`), true},
+		"a crash cut it off":   {[]log.Body{log.Ended{Call: "c1", How: log.HowUnknown}}, note(`status="unknown" reason="interrupted"`), true},
 		"it was told":          {[]log.Body{end, told}, nil, false},
-		"it was told and cut":  {[]log.Body{end, told, log.Rewind{To: 5}}, note("exit 1 after 2 h 1 min."), true},
+		"it was told and cut":  {[]log.Body{end, told, log.Rewind{To: 5}}, note(`status="failed" exit="1" duration="7260.000s"`), true},
 		"its start was cut":    {[]log.Body{end, log.Rewind{To: 2}}, []string{leftOutNote}, false},
 		"a summary told it":    {[]log.Body{end, log.Compact{Told: told.Told}}, nil, false},
-		"a summary said it is": {[]log.Body{log.Compact{Told: &log.Told{Running: []string{"c1"}}}, end}, note("exit 1 after 2 h 1 min."), true},
+		"a summary said it is": {[]log.Body{log.Compact{Told: &log.Told{Running: []string{"c1"}}}, end}, note(`status="failed" exit="1" duration="7260.000s"`), true},
 	} {
 		var records []log.Record
 		for _, b := range slices.Concat(first, c.more) {
@@ -47,9 +49,12 @@ func TestDue(t *testing.T) {
 
 const (
 	leftOutNote = "<left_out>\n" + leftOutText + "\n</left_out>"
-	runsNote    = `<note kind="still running">c1: serve, process 42, output "$DESHI_CHAT/out/c1.txt"</note>`
-	theirNote   = `<note kind="in another chat" call="c1">serve, process 42, was started in the chat this one was copied from. ` +
-		`You get no note when it ends. Leave it alone unless the user asks.</note>`
+	runsNote    = `<job id="c1" status="running" pid="42">
+$DESHI_CHAT/out/c1.txt
+</job>`
+	theirNote = `<job id="c1" status="elsewhere" notify="false">
+$DESHI_CHAT/out/c1.txt
+</job>`
 	folderNote = "<cwd>\n/src/shed\n</cwd>"
 )
 
@@ -66,7 +71,9 @@ func TestDueAfterARewindAndInAFork(t *testing.T) {
 		return slices.Concat([]log.Body{first}, served, more)
 	}
 	end := log.Ended{Call: "c1", How: log.HowEnded, Exit: new(1)}
-	endNote := `<note kind="command ended" call="c1">serve, process 42: exit 1 after 0 s. Output: "$DESHI_CHAT/out/c1.txt"</note>`
+	endNote := `<job id="c1" status="failed" exit="1">
+$DESHI_CHAT/out/c1.txt
+</job>`
 	both := []string{runsNote, leftOutNote}
 	tellBoth := log.Input{Told: &log.Told{Running: []string{"c1"}, LeftOut: true}}
 	for name, c := range map[string]struct {
@@ -149,5 +156,28 @@ func TestKnownServers(t *testing.T) {
 		if got := KnownOn(records).Servers; !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %v", name, got)
 		}
+	}
+}
+
+func TestJobTimesAndOrder(t *testing.T) {
+	at := time.Date(2026, 12, 30, 11, 6, 12, 347000000, time.FixedZone("shop", 3600))
+	first := log.Command{Call: "c1", PID: 12, Out: "out/c1.txt"}
+	second := log.Command{Call: "c2", PID: 34, Out: "out/c2.txt"}
+	var rs []log.Record
+	for i, body := range []log.Body{
+		log.Session{}, first, log.Result{How: log.HowRunning, Call: "c1"}, second, log.Result{How: log.HowRunning, Call: "c2"},
+		log.Ended{Call: "c2", How: log.HowStopped, At: at.Add(-time.Millisecond), Took: 31, Reason: "limit \"x\"\n<a>&"},
+		log.Ended{Call: "c1", How: log.HowEnded, At: at, Took: 5023, Exit: new(0)},
+	} {
+		rs = append(rs, log.Record{N: int64(i + 1), Time: at.Add(time.Hour).UTC(), Body: body})
+	}
+	n := Due(rs, false)
+	want := []string{`<job id="c2" status="stopped" time="11:06:12.346" duration="0.031s" reason="limit &quot;x&quot; &lt;a&gt;&amp;">
+$DESHI_CHAT/out/c2.txt
+</job>`, `<job id="c1" status="completed" exit="0" time="11:06:12.347" duration="5.023s">
+$DESHI_CHAT/out/c1.txt
+</job>`}
+	if !slices.Equal(n.Notes, want) || !n.Wakes || !slices.Equal(n.Told.Ended, []string{"c2", "c1"}) {
+		t.Fatalf("out of order or wrong end times: %+v", n)
 	}
 }

@@ -199,7 +199,7 @@ func TestAForkLeavesTheFirstChatAlone(t *testing.T) {
 			t.Errorf("%s: %d commands of the first chat are listed", name, n)
 		}
 		got := told(fork.history())
-		if strings.Count(got, `<note kind="in another chat" call="c1">echo ready;`) != 1 || strings.Contains(got, "still running\">") {
+		if strings.Count(got, `<job id="c1" status="elsewhere" notify="false">`) != 1 || strings.Contains(got, `input <job id="c1" status="running"`) {
 			t.Errorf("%s: the fork was told\n%s", name, got)
 		}
 		if strings.Contains(got, "<left_out>") != (name == "quiet") { // c2 ran after it

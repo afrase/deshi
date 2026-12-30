@@ -45,6 +45,9 @@ func Halve(records []log.Record, noImages bool) (drop []log.Drop, ok bool) {
 			images = append(images, weigh(r.N, b.Images, dropped)...)
 			file := cmp.Or(files[b.Call], b.Out)
 			text := outputTaken(file, b.Text)
+			if job := b.Job(); job != "" { // the path is in the block
+				text = "[this output was taken out to save room]\n" + job
+			}
 			_, gone := dropped[place{r.N, -1}]
 			if gain := int64(len(b.Text) - len(text)); file != "" && !gone && gain > 0 {
 				outputs = append(outputs, weight{log.Drop{N: r.N, Text: text}, gain})

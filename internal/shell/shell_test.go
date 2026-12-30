@@ -59,7 +59,6 @@ func testSpec(t *testing.T, command string) Spec {
 		Dir:     t.TempDir(),
 		Env:     []string{"PATH=" + os.Getenv("PATH"), mark},
 		Output:  filepath.Join(t.TempDir(), "c1.txt"),
-		Shown:   "$DESHI_CHAT/out/c1.txt",
 	}
 }
 
@@ -115,7 +114,7 @@ func (c *Command) wait(t *testing.T) (Result, string) {
 }
 
 func (c *Command) text(r Result) string {
-	return Text(c.spec.Output, c.spec.Shown, c.LastLine(r), MaxText)
+	return Text(c.spec.Output, "$DESHI_CHAT/out/c1.txt", r.LastLine(), MaxText)
 }
 
 // setVar changes a package variable for one test.

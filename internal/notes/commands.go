@@ -125,6 +125,7 @@ func Due(records []log.Record, anew bool) News {
 	var told log.Told
 	var running []string // now, or in a fork when it was made; the oldest first
 	started := map[string]log.Record{}
+	jobs := map[string]string{}
 	command := func(call string) log.Command {
 		c, _ := started[call].Body.(log.Command)
 		return c
@@ -136,6 +137,7 @@ func Due(records []log.Record, anew bool) News {
 		case log.Result:
 			if b.How == log.HowRunning {
 				running = append(running, b.Call)
+				jobs[b.Call] = b.Job()
 			}
 		case log.Ended: // a second one is that of what it left behind
 			running = slices.DeleteFunc(running, func(call string) bool { return call == b.Call })
@@ -155,13 +157,14 @@ func Due(records []log.Record, anew bool) News {
 		switch foreign := started[call].N <= copied; {
 		case foreign && k.running[call]:
 			told.Elsewhere = append(told.Elsewhere, call)
-			n.Notes = append(n.Notes, view.Note("in another chat", [][2]string{{"call", call}}, fmt.Sprintf(
-				"%s, process %d, was started in the chat this one was copied from. "+
-					"You get no note when it ends. Leave it alone unless the user asks.", Brief(c.Command), c.PID)))
+			n.Notes = append(n.Notes, job(call, "elsewhere", c.Out, [2]string{"notify", "false"}))
 		case !foreign && (anew || !k.running[call]):
 			told.Running = append(told.Running, call)
-			n.Notes = append(n.Notes, view.Note("still running", nil, fmt.Sprintf(
-				"%s: %s, process %d, output %q", call, Brief(c.Command), c.PID, view.Shown(c.Out))))
+			note := jobs[call]
+			if note == "" { // handoff in an older log, without recorded process groups
+				note = Running(call, c.Out, c.PID, "")
+			}
+			n.Notes = append(n.Notes, note)
 		}
 	}
 	if k.LeftOut {
@@ -185,29 +188,6 @@ func Due(records []log.Record, anew bool) News {
 
 const leftOutText = "Part of this chat is left out from here. Commands or tool calls ran in it, and what they changed is still changed. " +
 	"Look again before you rely on a file you read."
-
-func endedNote(c log.Command, e log.Ended) string {
-	how, after, reason := "ended", " after "+Span(time.Duration(e.Took)*time.Millisecond), ""
-	if e.Reason != "" {
-		reason = ": " + e.Reason
-	}
-	switch {
-	case e.How == log.HowUnknown: // nobody saw when
-		how, after = "cut off when the program that ran it ended", ""
-	case e.Reason != "":
-		how = "stopped"
-	case e.How == log.HowStopped:
-		how = "stopped by the user"
-	case e.Exit != nil:
-		how = fmt.Sprintf("exit %d", *e.Exit)
-	}
-	left := ""
-	if e.Left {
-		left = " It left processes running."
-	}
-	return view.Note("command ended", [][2]string{{"call", e.Call}}, fmt.Sprintf(`%s, process %d: %s%s%s.%s Output: %q`,
-		Brief(c.Command), c.PID, how, after, reason, left, view.Shown(c.Out)))
-}
 
 // Brief is the start of a command, in one line.
 func Brief(command string) string {

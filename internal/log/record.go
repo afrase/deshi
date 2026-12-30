@@ -309,6 +309,7 @@ type Result struct {
 	Bytes     int64  `json:"bytes,omitempty"` // of the whole output
 	Left      bool   `json:"left,omitempty"`  // it ended and left processes behind
 	Text      string `json:"text"`
+	JobBytes  int    `json:"job_bytes,omitempty"` // length of the running job block at the end of Text
 	// Failed says that the tool itself reported an error.
 	Failed bool    `json:"failed,omitempty"`
 	Images []Image `json:"images,omitempty"` // the model gets them after the results
@@ -322,15 +323,25 @@ type Result struct {
 	Out string `json:"out,omitempty"`
 }
 
+// Job gives the whole handoff, including how to stop the process groups.
+// Never interpret a command's own output as a job notification.
+func (r Result) Job() string {
+	if r.How != HowRunning || r.JobBytes <= 0 || r.JobBytes > len(r.Text) {
+		return ""
+	}
+	return r.Text[len(r.Text)-r.JobBytes:]
+}
+
 // Ended is the later end of a command, or of what it left behind. A command
 // with Left gets a second one when that is gone too.
 type Ended struct {
-	Call   string `json:"call"`
-	How    string `json:"how"`
-	Exit   *int   `json:"exit,omitempty"`
-	Took   int64  `json:"ms,omitempty"`
-	Left   bool   `json:"left,omitempty"`   // it left processes behind
-	Reason string `json:"reason,omitempty"` // why it was stopped, if not by the user
+	At     time.Time `json:"at,omitzero"` // observed end, before output drains or the record waits for disk
+	Call   string    `json:"call"`
+	How    string    `json:"how"`
+	Exit   *int      `json:"exit,omitempty"`
+	Took   int64     `json:"ms,omitempty"`
+	Left   bool      `json:"left,omitempty"`   // it left processes behind
+	Reason string    `json:"reason,omitempty"` // why it was stopped, if not by the user
 }
 
 // Shrink takes old images and outputs out of what the model is sent, and

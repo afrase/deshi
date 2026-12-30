@@ -190,7 +190,7 @@ func TestCompactPlain(t *testing.T) {
 	}
 	for _, want := range []string{
 		"What the user wrote last, the oldest first:\n- Serve rye", "bytes left out. All of it is in \"$DESHI_CHAT/log.jsonl\" ...]", "\n- Bake\n The full chat",
-		`<note kind="still running">c1: echo ready`, `output "$DESHI_CHAT/out/c1.txt"</note>`,
+		`<job id="c1" status="running"`, `stop="kill -- -`, "\n$DESHI_CHAT/out/c1.txt\n</job>",
 	} {
 		if !strings.Contains(body.Text, want) {
 			t.Errorf("no %q in\n%s", want, body.Text)
@@ -198,7 +198,7 @@ func TestCompactPlain(t *testing.T) {
 	}
 	// The end of the command is told after it, and once.
 	b.must(c.StopCommand(t.Context(), "c1"))
-	if n := notes.Due(readLog(t, c.dir), false); len(n.Notes) != 1 || !strings.Contains(n.Notes[0], "stopped by the user") {
+	if n := notes.Due(readLog(t, c.dir), false); len(n.Notes) != 1 || !strings.Contains(n.Notes[0], `reason="user"`) {
 		t.Errorf("then these are due: %q", n.Notes)
 	}
 	c.closeAndCompare()
@@ -287,7 +287,7 @@ func TestACommandEndsWhileTheUserCompacts(t *testing.T) {
 			chat.ends(2)
 			if strings.Contains(c.want, causeEnded) {
 				chat.ends(3)
-				if last := string(b.last().Body); strings.Count(last, "command ended") != 1 {
+				if last := string(b.last().Body); strings.Count(last, `status=\"failed\"`) != 1 {
 					t.Errorf("the model got %s", last)
 				}
 			}
@@ -393,7 +393,7 @@ func TestAChatThatGetsFull(t *testing.T) {
 		}
 	}
 	text := textOf(t, after[len(after)-1])
-	for _, want := range []string{"<summary>\nMuch rye.", `<note kind="still running">c1: `, "</note>\nCount the loaves"} {
+	for _, want := range []string{"<summary>\nMuch rye.", `<job id="c1" status="running"`, "</job>\nCount the loaves"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}
@@ -802,11 +802,11 @@ func TestNotesThatDoNotFit(t *testing.T) {
 	b.tellSize(8000)
 	bodies := []log.Body{log.Turn{Turn: 1}, log.Input{Text: "Serve"}}
 	var ends []log.Body
-	for i := range 8 {
+	for i := range 24 {
 		call := fmt.Sprintf("c%d", i+1)
 		bodies = append(
 			bodies, log.Reply{Stop: log.StopToolUse, Calls: []log.Call{{Call: call, Command: "serve"}}},
-			log.Command{Call: call, Command: "serve " + strings.Repeat("rye ", 20)}, log.Result{Call: call, How: log.HowRunning},
+			log.Command{Call: call, Command: "serve", Out: "out/" + call + ".txt"}, log.Result{Call: call, How: log.HowRunning},
 		)
 		ends = append(ends, log.Ended{Call: call, How: log.HowEnded, Exit: new(1)})
 	}

@@ -12,22 +12,11 @@ var (
 	attrEscapes = strings.NewReplacer(`"`, "&quot;", "<", "&lt;", ">", "&gt;", "\r", " ", "\n", " ")
 )
 
-// Note preserves the wrapper used by earlier versions.
-func Note(kind string, attrs [][2]string, text string) string {
-	var b strings.Builder
-	b.WriteString(`<note kind="` + attrEscapes.Replace(kind) + `"`)
-	for _, a := range attrs {
-		b.WriteString(" " + a[0] + `="` + attrEscapes.Replace(a[1]) + `"`)
-	}
-	b.WriteString(">" + closingNote.ReplaceAllString(text, "< $1") + "</note>")
-	return b.String()
-}
-
 // Files, unlike finished notes, are rendered again on every request.
 // A fork of a legacy chat must still reproduce the original bytes.
 func instructions(f log.File, legacy bool) string {
 	if legacy {
-		return Note("instructions", [][2]string{{"file", f.Path}}, f.Text)
+		return `<note kind="instructions" file="` + attrEscapes.Replace(f.Path) + `">` + closingNote.ReplaceAllString(f.Text, "< $1") + "</note>"
 	}
 	return Tag("instructions", [][2]string{{"file", f.Path}}, f.Text)
 }

@@ -35,10 +35,6 @@ func TestLastLine(t *testing.T) {
 		{Result{How: Ended, Took: 100 * time.Millisecond}, "[no output, exit 0, 0.1 s]"},
 		{Result{How: Ended, Took: 12 * s, Exit: 137, Signal: 9}, "[ended by signal 9, exit 137, 12.0 s]"},
 		{
-			Result{How: Running, Took: 120 * s, Groups: []int{4242}},
-			`[still running after 120 s, process 4242. Output goes to "$DESHI_CHAT/out/c6.txt". You get a note when it ends. To stop it: kill -- -4242]`,
-		},
-		{
 			Result{How: Ended, Took: 100 * time.Millisecond, Bytes: 5, Groups: []int{4242}},
 			"[exit 0, 0.1 s. It left processes running. To stop them: kill -- -4242]",
 		},
@@ -56,9 +52,11 @@ func TestLastLine(t *testing.T) {
 			"[stopped after 41 s: the disk is full, but process 4260 could not be ended]",
 		},
 	}
-	c := &Command{PID: 4242, spec: Spec{Shown: shown}}
+	if got := (Result{How: Running, Groups: []int{4242, 4250}}).StopLine(); got != "kill -- -4242 -4250" {
+		t.Errorf("stop: %q", got)
+	}
 	for _, tt := range tests {
-		if got := c.LastLine(tt.r); got != tt.want {
+		if got := tt.r.LastLine(); got != tt.want {
 			t.Errorf("got  %s\nwant %s", got, tt.want)
 		}
 	}

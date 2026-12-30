@@ -174,7 +174,7 @@ func TestACommandEndsBetweenTwoTries(t *testing.T) {
 	c.wait("end of c1", func(events []Event) bool { return endedCommands(events) == 1 })
 	b.time.run()
 	c.ends(1)
-	if got := told(c.closeAndCompare()); !strings.Contains(got, "again\nended c1 ended\ninput <note") {
+	if got := told(c.closeAndCompare()); !strings.Contains(got, "again\nended c1 ended\ninput <job") {
 		t.Errorf("got\n%s", got)
 	}
 	b.checkPrefixes()

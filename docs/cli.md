@@ -14,7 +14,9 @@ deshi -p "The login test fails, fix it" --model work/MODEL
 Use the full name from `deshi models`, including the connection name and
 the slash. The CLI starts a new chat in the current directory. Each shell
 command starts a fresh Bash process there, without a terminal or stdin.
-When the CLI exits, it stops any commands that still run.
+A command that outlasts its wait continues in the background. The model
+gets a [job status and output path](library.md#background-commands).
+The CLI ends after one turn and stops any commands that still run.
 
 | Option | Effect |
 | --- | --- |

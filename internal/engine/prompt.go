@@ -45,7 +45,7 @@ func tools() []log.Tool {
 		Name: log.Bash,
 		Description: "Runs a command with bash in the chat's folder and returns stdout, stderr and the exit code. " +
 			"Every call is a new shell with no input and no terminal. " +
-			"After `wait` seconds the command goes on in the background and you get a note when it ends. " +
+			"After `wait` seconds it continues in the background. A <job> block gives its output path; another reports when it ends. " +
 			"Start servers this way with a short wait, not with &.",
 		Schema: json.RawMessage(`{"type":"object",` +
 			`"properties":{"command":{"type":"string"},"wait":{"type":"integer","description":"Seconds. Default 120."}},` +

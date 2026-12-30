@@ -120,8 +120,8 @@ func (s *Session) launch(call log.Call) {
 		}
 		started, err := shell.Start(shell.Spec{
 			Command: call.Command, Dir: s.first.Folder, Env: env,
-			Output: filepath.Join(s.dir, out), Shown: view.Shown(out),
-			Live: func(p shell.Piece) { s.live.pass(Output{Call: call.Call, Offset: p.Offset, Data: p.Data}) },
+			Output: filepath.Join(s.dir, out),
+			Live:   func(p shell.Piece) { s.live.pass(Output{Call: call.Call, Offset: p.Offset, Data: p.Data}) },
 		})
 		if err != nil {
 			s.report(t, func() { s.notStarted(call, err) })
@@ -153,9 +153,7 @@ func (s *Session) launch(call log.Call) {
 			r = c.Wait(context.Background(), 0)
 		}
 		s.report(t, func() { r.Reason = cmp.Or(r.Reason, whyStopped(r, t.end)) })
-		text := shell.Text(filepath.Join(s.dir, out), view.Shown(out), c.LastLine(r), share(t.plan.Options.Window))
-		result := resultOf(c, r, text)
-		result.Clipped = r.Bytes > int64(min(share(t.plan.Options.Window), shell.MaxText)-len(c.LastLine(r))-1)
+		result := resultOf(c, r, filepath.Join(s.dir, out), share(t.plan.Options.Window))
 		s.report(t, func() { s.ran(c, result) })
 	}, func(err error) {
 		if s.turn == t {
@@ -180,10 +178,20 @@ func whyStopped(r shell.Result, end *log.End) string {
 	return ""
 }
 
-func resultOf(c *command, r shell.Result, text string) log.Result {
+func resultOf(c *command, r shell.Result, path string, limit int) log.Result {
+	var footer string
+	var jobBytes int
+	if r.How == shell.Running {
+		footer = notes.Running(c.call.Call, c.out, c.PID, r.StopLine())
+		jobBytes = len(footer)
+	} else {
+		footer = r.LastLine()
+	}
 	return log.Result{
 		Call: c.call.Call, How: string(r.How), Exit: exitOf(r), Took: r.Took.Milliseconds(),
-		Bytes: r.Bytes, Left: leaves(r), Text: text,
+		Bytes: r.Bytes, Left: leaves(r), JobBytes: jobBytes,
+		Text:    shell.Text(path, view.Shown(c.out), footer, limit),
+		Clipped: r.Bytes > int64(min(limit, shell.MaxText)-len(footer)-1),
 	}
 }
 
@@ -308,8 +316,10 @@ func (s *Session) ended(c *command) {
 	if !c.left {
 		s.remove(c)
 	}
-	e := log.Ended{Call: c.call.Call, How: string(r.How), Exit: exitOf(r), Took: r.Took.Milliseconds(), Left: c.left, Reason: r.Reason}
-	s.logEnd(e)
+	s.logEnd(log.Ended{
+		At: r.At.Truncate(time.Millisecond), Call: c.call.Call, How: string(r.How), Exit: exitOf(r),
+		Took: r.Took.Milliseconds(), Left: c.left, Reason: r.Reason,
+	})
 }
 
 // gone logs the end of what a command left behind.

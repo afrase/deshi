@@ -44,7 +44,7 @@ func TestHandOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, text := c.wait(t)
-	if r.How != Ended || r.Exit != 3 || text != "ready\nbye\n" || !tookSince(r, began) {
+	if r.How != Ended || r.At.Sub(c.began) != r.Took || r.Exit != 3 || text != "ready\nbye\n" || !tookSince(r, began) {
 		t.Errorf("at its end: %+v, output %q", r, text)
 	}
 	waitClosed(t, c.Gone())
@@ -93,7 +93,7 @@ func TestLeftBehind(t *testing.T) {
 				t.Fatalf("the shell is no zombie: %+v, %v", p, ok)
 			}
 			// What the model is told to do works.
-			line := killLine(r.Groups)
+			line := r.StopLine()
 			if text := c.text(r); !strings.HasSuffix(text, "It left processes running. To stop them: "+line+"]") {
 				t.Errorf("text %q", text)
 			}

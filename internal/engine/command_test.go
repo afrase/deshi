@@ -21,11 +21,14 @@ import (
 // end it.
 const server = "echo ready; until [ -e stop ] || [ $SECONDS -gt 60 ]; do sleep 0.02; done; exit 1"
 
-var numbers = regexp.MustCompile(`(process |-- -|after )\d+`)
+var (
+	numbers   = regexp.MustCompile(`(process |pid="|-- -|after )\d+`)
+	jobTiming = regexp.MustCompile(`time="\d{2}:\d{2}:\d{2}\.\d{3}" duration="\d+\.\d{3}s"`)
+)
 
 // told is the script without process ids and times.
 func told(events []Event) string {
-	return numbers.ReplaceAllString(took.ReplaceAllString(script(events), "T s"), "${1}N")
+	return numbers.ReplaceAllString(took.ReplaceAllString(jobTiming.ReplaceAllString(script(events), "TIMING"), "T s"), "${1}N")
 }
 
 func (b *bakery) touch(name string) {
@@ -68,19 +71,23 @@ request
 reply tool_use
 command
 result c1 running ready
-[still running after N s, process N. Output goes to "$DESHI_CHAT/out/c1.txt". You get a note when it ends. To stop it: kill -- -N]
+<job id="c1" status="running" pid="N" stop="kill -- -N">
+$DESHI_CHAT/out/c1.txt
+</job>
 result c2 not run [not run: the command before it is still running]
 request
 reply end It runs.
 end done
 ended c1 ended
 turn command ended
-input <note kind="command ended" call="c1">` + server + `, process N: exit 1 after N s. Output: "$DESHI_CHAT/out/c1.txt"</note>|
+input <job id="c1" status="failed" exit="1" TIMING>
+$DESHI_CHAT/out/c1.txt
+</job>|
 request
 reply end It crashed.
 end done`
 	got := told(c.closeAndCompare())
-	got = strings.Replace(got, "running [still", "running ready\n[still", 1) // bash may take a second to start
+	got = strings.Replace(got, "running <job", "running ready\n<job", 1) // bash may take a second to start
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
@@ -104,10 +111,10 @@ func TestACommandEndsWhileATurnRuns(t *testing.T) {
 	c.say("Thanks")
 	c.ends(2)
 	events := c.closeAndCompare()
-	if got := told(events); strings.Count(got, `<note kind="command ended" call="c1">`) != 1 || strings.Contains(got, "turn command ended") {
+	if got := told(events); strings.Count(got, `<job id="c1" status="failed"`) != 1 || strings.Contains(got, "turn command ended") {
 		t.Errorf("the end should be told once, in the turn:\n%s", got)
 	}
-	if last := string(b.posts()[2].Body); !strings.Contains(last, "exit 1 after") {
+	if last := string(b.posts()[2].Body); !strings.Contains(last, `status=\"failed\" exit=\"1\"`) {
 		t.Errorf("the third request is %s", last)
 	}
 	b.checkPrefixes()
@@ -126,7 +133,7 @@ func TestAStoppedCommandStartsNoTurn(t *testing.T) {
 	c.say("I stopped it")
 	c.ends(2)
 	got := told(c.closeAndCompare())
-	if !strings.Contains(got, "ended c1 stopped\nturn\ninput <note") || !strings.Contains(got, ": stopped by the user after N s.") {
+	if !strings.Contains(got, "ended c1 stopped\nturn\ninput <job") || !strings.Contains(got, `status="stopped" TIMING reason="user"`) {
 		t.Errorf("got\n%s", got)
 	}
 }
@@ -164,7 +171,7 @@ func TestWhatACommandLeavesBehind(t *testing.T) {
 	c.say("And now?")
 	c.ends(2)
 	got := told(c.closeAndCompare())
-	if !strings.Contains(got, "It left processes running. To stop them: kill -- -N]") || strings.Contains(got, "<note") {
+	if !strings.Contains(got, "It left processes running. To stop them: kill -- -N]") || strings.Contains(got, "<job") {
 		t.Errorf("got\n%s", got)
 	}
 }
@@ -187,7 +194,7 @@ func TestABackgroundCommandLeavesSomethingBehind(t *testing.T) {
 	b.touch("over")
 	c.wait("second end of c1", func(events []Event) bool { return endedCommands(events) == 2 })
 	got := told(c.closeAndCompare())
-	if strings.Count(got, "<note") != 1 || !strings.Contains(got, "exit 1 after N s. It left processes running. Output") {
+	if strings.Count(got, `status="failed"`) != 1 || !strings.Contains(got, `exit="1" TIMING processes="running"`) {
 		t.Errorf("got\n%s", got)
 	}
 }
@@ -203,7 +210,7 @@ func TestNoTurnStartsAfterAFailedOne(t *testing.T) {
 	c.wait("end of c1", func(events []Event) bool { return endedCommands(events) == 1 })
 	c.say("Are you there?")
 	c.ends(2)
-	if got := told(c.closeAndCompare()); !strings.Contains(got, "ended c1 ended\nturn\ninput <note") {
+	if got := told(c.closeAndCompare()); !strings.Contains(got, "ended c1 ended\nturn\ninput <job") {
 		t.Errorf("got\n%s", got)
 	}
 }
@@ -302,7 +309,7 @@ func TestAnEndAndAMessageAtOnce(t *testing.T) {
 			}
 			got := script(c.closeAndCompare())
 			for i := 1; i <= rounds; i++ {
-				message, end := strings.Count(got, fmt.Sprintf("message %d.", i)), strings.Count(got, fmt.Sprintf(`call="s%d"`, i))
+				message, end := strings.Count(got, fmt.Sprintf("message %d.", i)), strings.Count(got, fmt.Sprintf(`<job id="s%d"`, i))
 				if message != 1 || end != 1 {
 					t.Errorf("message %d is there %d times and the end of its command %d times", i, message, end)
 				}

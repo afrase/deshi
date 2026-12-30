@@ -241,15 +241,15 @@ func TestServersThatDoNotFit(t *testing.T) {
 	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")})
 	b.tellSize(8000)
 	bodies := []log.Body{log.Turn{Turn: 1}, log.Input{Text: "Serve"}}
-	for i := range 8 {
+	for i := range 24 {
 		call := fmt.Sprintf("c%d", i+1)
 		bodies = append(
 			bodies, log.Reply{Stop: log.StopToolUse, Calls: []log.Call{{Call: call, Command: "serve"}}},
-			log.Command{Call: call, Command: "serve " + strings.Repeat("rye ", 20)}, log.Result{Call: call, How: log.HowRunning},
+			log.Command{Call: call, Command: "serve", Out: "out/" + call + ".txt"}, log.Result{Call: call, How: log.HowRunning},
 		)
 	}
 	bodies = append(bodies, log.Reply{Stop: log.StopEnd, Text: "They run."}, log.End{Turn: 1, How: log.EndDone})
-	for i := range 8 {
+	for i := range 24 {
 		bodies = append(bodies, log.Ended{Call: fmt.Sprintf("c%d", i+1), How: log.HowEnded})
 	}
 	c := b.written(bodies...)
