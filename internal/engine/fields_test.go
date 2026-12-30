@@ -32,6 +32,7 @@ func TestAFieldThatNobodyNames(t *testing.T) {
 		lacks, says string
 		first, then string // the fields of the first message's requests, and of another program's
 	}{
+		"nested name":    {"cache_control", "Extra inputs are not permitted, field: 'cache_control.type'", "csp sp", "sp"},
 		"inside it":      {"cache_control", "Failed to deserialize the JSON body: unknown field `type`, expected `ttl` at line 1", "csp sp", "sp"},
 		"a later one":    {"prompt_cache_key", "Extra inputs are not permitted", "csp sp p ", "cs"},
 		"no field":       {"cache_control", "what?", "csp sp", "csp sp"},
@@ -40,7 +41,7 @@ func TestAFieldThatNobodyNames(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil, yes, yes, yes)
-			b.over(APIChat)
+			b.edit(func(c *Connection) { c.API, c.Cache = APIChat, CacheMinutes })
 			b.silent(fake.Model{Lacks: []string{c.lacks}, Refuses: fake.HTTPError{Status: 400, Body: `{"error":{"message":"` + c.says + `"}}`}})
 			fields := []string{"cache_control", "store", "prompt_cache_key"}
 			chat := b.createSilent("")
@@ -64,7 +65,7 @@ func TestAFieldThatNobodyNames(t *testing.T) {
 // fields go at once then.
 func TestFieldsOfAServerThatFails(t *testing.T) {
 	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")})
-	b.over(APIChat)
+	b.edit(func(c *Connection) { c.API, c.Cache = APIChat, CacheMinutes })
 	b.silent(fake.Model{Lacks: []string{"stream_options"}, Refuses: fake.HTTPError{Status: 500, Body: "what?"}})
 	b.createSilent("").asks("Bake")
 	sent := strings.Split(b.sentFields("cache_control", "store", "prompt_cache_key"), " ")
@@ -73,9 +74,8 @@ func TestFieldsOfAServerThatFails(t *testing.T) {
 	}
 }
 
-// A price for reading from the cache and none for writing to it shows that a model
-// caches unasked. The field stays if anybody has a price for writing, or if nobody
-// says anything: a chat that isn't cached costs far more than a refusal.
+// When a gateway is configured to take a cache mark, a read price alone
+// still means the model caches unasked. Look at every source for writes.
 func TestWhoIsAskedToCache(t *testing.T) {
 	const (
 		reads  = `"input":2,"output":4,"cache_read":0.2`
@@ -106,12 +106,19 @@ func TestWhoIsAskedToCache(t *testing.T) {
 				"mill": {"models": {"loaf": {"cost": {` + c.maker + `}}}}}`
 			b := newBakery(t, list.use)
 			b.must(b.RefreshCatalog(t.Context()))
-			conn := Connection{Name: "shop", BaseURL: "https://shop.test/v1", Models: map[string]Said{"mill/loaf": {Prices: c.mine}}}
+			conn := Connection{Name: "shop", BaseURL: "https://shop.test/v1", Cache: CacheMinutes, Models: map[string]Said{"mill/loaf": {Prices: c.mine}}}
 			l, err := b.Listing(conn)
 			b.must(err)
 			l.Models = []Model{{ID: "mill/loaf", Prices: c.listed}}
-			if got := b.OptionsFor(conn, l, Options{Connection: "shop", Model: "mill/loaf"}, c.over).AutoCache; got != c.unasked {
-				t.Errorf("it caches unasked: %v", got)
+			pick := Options{Connection: "shop", Model: "mill/loaf"}
+			if got := b.OptionsFor(conn, l, pick, c.over).AutoCache; got != c.unasked {
+				t.Errorf("it leaves caching to the server: %v", got)
+			}
+			conn.Cache = ""
+			for _, over := range []API{APIResponses, APIChat} {
+				if o := b.OptionsFor(conn, l, pick, over); !o.AutoCache || o.Cache != "" {
+					t.Errorf("%s asks for caching without an opt-in: %+v", over, o)
+				}
 			}
 		})
 	}

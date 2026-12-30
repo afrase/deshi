@@ -338,10 +338,11 @@ The library uses no public catalog by default. Set `Config.Catalog` to
 
 ### Cache length
 
-Where a model charges for cache writes, the library asks the server to
-keep the chat for an hour. Set `Config.Cache` to `deshi.CacheMinutes` if
-your program sends one message and exits. `Connection.Cache` takes
-precedence. See [prompt caching](connections.md#prompt-caching).
+On Messages, the library asks for an hour when the model charges for
+cache writes. Set `Config.Cache` to `deshi.CacheMinutes` if your program
+sends one message and exits. `Connection.Cache` takes precedence. Only
+set it on Responses or Chat Completions if the gateway also accepts
+`cache_control`. See [prompt caching](connections.md#prompt-caching).
 
 ### Estimate API costs for other clients
 

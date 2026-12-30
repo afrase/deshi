@@ -48,7 +48,7 @@ type Connection struct {
 	// its requests. null removes a field. Those that carry the chat can't be there.
 	Extra     map[API]json.RawMessage
 	Reasoning string            // Chat Completions: the field to send reasoning back in; "" is where it came from, and "none" nowhere
-	Cache     Cache             // for how long the user wants chats cached; "" leaves it to the program
+	Cache     Cache             // cache duration; "" leaves it to the program on Messages and the server elsewhere
 	Silence   time.Duration     // no byte for this long is a break; 0 is the default
 	Limits    map[string]Limits // by model id, as the user typed them
 	Models    map[string]Said   // by model id, what else the user says of them

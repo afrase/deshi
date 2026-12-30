@@ -28,7 +28,8 @@ of the MCP servers that you give it.
       Then it asks the server for its models. Which API each of them is asked
       over is found out by itself; --api names the one for all of them. That
       stays when the connection is changed, until --api auto. --cache says for
-      how long the server is asked to cache a chat, and stays in the same way.
+      how long the server is asked to cache a chat. Use 5m or 1h on Responses
+      or Chat Completions only if the gateway accepts cache_control.
 
   deshi connect model CONNECTION/MODEL --api responses|messages|chat|auto
       Names the API for one model, for a server that answers over another one

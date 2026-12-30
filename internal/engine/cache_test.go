@@ -29,8 +29,8 @@ func (b *bakery) ttls() string {
 
 var charges = &Prices{Input: new(4.0), Output: new(20.0), CacheRead: new(0.2), CacheWrite: new(5.0)}
 
-// A user comes back to a chat later than in five minutes, so an hour is the default. It
-// is asked for where writing to the cache has a price, or where the user says so.
+// Messages can ask for an hour automatically. The other APIs need an
+// explicit duration on the connection, not just a program default.
 func TestForHowLongAChatIsCached(t *testing.T) {
 	reads := &Prices{CacheRead: new(0.2)}
 	for name, c := range map[string]struct {
@@ -38,10 +38,13 @@ func TestForHowLongAChatIsCached(t *testing.T) {
 		prices        *Prices
 		over          string // the three APIs: Messages, Responses, Chat Completions
 	}{
-		"by itself":                   {"", "", charges, "1h|1h|1h"},
-		"nobody has a price":          {"", "", nil, "-|-|-"},
+		"by itself":                   {"", "", charges, "1h||"},
+		"nobody has a price":          {"", "", nil, "-||"},
+		"short program, no price":     {CacheMinutes, "", nil, "-||"},
+		"user opts in, no price":      {"", CacheMinutes, nil, "-|-|-"},
 		"it caches unasked":           {"", "", reads, "-||"},
-		"the program is over soon":    {CacheMinutes, "", charges, "-|-|-"},
+		"the program is over soon":    {CacheMinutes, "", charges, "-||"},
+		"program default is one hour": {CacheHour, "", charges, "1h||"},
 		"the user wants less":         {"", CacheMinutes, charges, "-|-|-"},
 		"the user wants it":           {CacheMinutes, CacheHour, charges, "1h|1h|1h"},
 		"the user wants it, no price": {"", CacheHour, nil, "1h|1h|1h"},
@@ -67,6 +70,35 @@ func TestForHowLongAChatIsCached(t *testing.T) {
 	}
 }
 
+// Neither a model name alone nor a price for cache writes tells us that an
+// OpenAI endpoint accepts a Messages field. Check the very first request.
+func TestNoCacheProbeOnOpenAIAPIs(t *testing.T) {
+	for name, c := range map[string]struct {
+		prices *Prices
+		body   string
+	}{
+		"unknown field": {nil, `{"error":{"message":"Unknown parameter: 'cache_control'.","code":"unknown_parameter"}}`},
+		"nested field":  {charges, `{"error":{"message":"Extra inputs are not permitted, field: 'cache_control.type'"}}`},
+	} {
+		for _, over := range []API{APIResponses, APIChat} {
+			t.Run(name+", "+string(over), func(t *testing.T) {
+				b := newBakery(t, nil, yes)
+				b.edit(func(conn *Connection) {
+					conn.API = over
+					conn.Models = map[string]Said{"loaf": {Prices: c.prices}}
+				})
+				b.silent(fake.Model{Lacks: []string{"cache_control"}, Refuses: fake.HTTPError{Status: 400, Body: c.body}})
+				chat := b.createSilent("")
+				chat.asks("Bake")
+				chat.closeAndCompare()
+				if sent := b.sentFields("cache_control", "prompt_cache_key"); sent != "p" {
+					t.Errorf("fields in successive requests: %q, want only the prompt cache key in a single request", sent)
+				}
+			})
+		}
+	}
+}
+
 // A server may know the mark and not the time in it. Then only the time goes, whatever
 // the server says of it, and the chat is still cached.
 func TestAServerWithoutTheHour(t *testing.T) {
@@ -80,8 +112,7 @@ func TestAServerWithoutTheHour(t *testing.T) {
 		for _, over := range []API{APIMessages, APIResponses, APIChat} {
 			t.Run(name+", "+string(over), func(t *testing.T) {
 				b := newBakery(t, nil, yes, yes, yes)
-				b.over(over)
-				b.edit(func(c *Connection) { c.Models = map[string]Said{"loaf": {Prices: charges}} })
+				b.edit(func(c *Connection) { c.API, c.Cache = over, CacheHour })
 				b.silent(fake.Model{Adaptive: true, Lacks: []string{"cache_control.ttl"}, Refuses: fake.HTTPError{Status: 400, Body: fmt.Sprintf(`{"error":{"message":%q}}`, says)}})
 				chat := b.createSilent("")
 				chat.asks("Bake")

@@ -105,7 +105,7 @@ type Options struct {
 	Refused    string   `json:"refused,omitempty"`    // the original pick, before trying lower levels or the default
 	Named      []string `json:"named,omitempty"`      // those it named then
 	Without    []string `json:"without,omitempty"`    // fields that it doesn't take
-	AutoCache  bool     `json:"auto_cache,omitempty"` // the model caches a chat unasked, so it isn't asked to
+	AutoCache  bool     `json:"auto_cache,omitempty"` // leave caching to the server; omit cache_control
 	Cache      string   `json:"cache,omitempty"`      // for how long it is asked to; "" is the server's default
 	Moved      string   `json:"moved,omitempty"`      // over which API before, and how the server refused the model there
 }
