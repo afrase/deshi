@@ -29,8 +29,8 @@ type SkillsSeen struct {
 func (seen *SkillsSeen) WithoutTexts() {
 	for i := range seen.Found {
 		f := &seen.Found[i]
-		f.Name, f.Description = strings.Clone(f.Name), strings.Clone(f.Description) // they may be parts of the text
-		f.Text, f.Hint = "", ""
+		f.Name = strings.Clone(f.Name) // it may be part of the text
+		f.Text, f.Description, f.Hint = "", "", ""
 	}
 }
 

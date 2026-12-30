@@ -433,9 +433,10 @@ commands, argument values and results.
 `session.Capabilities(ctx, at)` compares the current skill and server
 inventory with the catalogue retained at that record. Zero means now.
 The report includes built-in tool names, skill precedence, availability,
-description detail, saved sign-in state and known tool schemas. Omitted
-means a description is absent and would not fit now. Older notes may only
-say listed. An absent entry may have been removed since that record.
+saved sign-in state and known tool schemas. For skills, `name` means the
+model saw the name but not the description. `omitted` means the name is
+absent and would not fit now. Older notes can show `whole`, `short` or
+`listed`. An absent entry may have been removed since that record.
 
 This reads local files, saved sign-in status and the host's tool definitions.
 It never starts or probes an MCP server. Cached lists can be stale.

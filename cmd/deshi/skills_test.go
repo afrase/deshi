@@ -103,10 +103,9 @@ func TestOverLimit(t *testing.T) {
 	off := skills("")
 	off[0].Off = true
 	for want, all := range map[string][]deshi.Skill{
-		"": append(skills("whole", "short"), off...),
-		"The list is over its limit: chats get 1 skill by name only":                                             skills("whole", "name"),
+		"": append(skills("name", "name"), off...),
+		"The list is over its limit: chats aren't told of 1: s2":                                                 skills("name", "name", ""),
 		"The list is over its limit: chats aren't told of 2: s0, s1":                                             skills("", ""),
-		"The list is over its limit: chats get 2 skills by name only and aren't told of 1: s2":                   skills("name", "name", ""),
 		"The list is over its limit: chats aren't told of 12: s0, s1, s2, s3, s4, s5, s6, s7, s8, s9 and 2 more": skills(make([]string, 12)...),
 	} {
 		if got := overLimit(all); got != want {

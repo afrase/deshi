@@ -149,39 +149,21 @@ func stateOfSkill(s deshi.Skill, home string) string {
 // overLimit says what the model doesn't hear of the skills since there are too many.
 func overLimit(all []deshi.Skill) string {
 	const most = 10
-	named := 0
 	var untold []string
 	for _, s := range all {
-		switch {
-		case !s.ForModel():
-		case s.Told == "":
+		if s.ForModel() && s.Told == "" {
 			untold = append(untold, s.Name)
-		case s.Told == "name":
-			named++
 		}
 	}
-	var what []string
-	if named > 0 {
-		what = append(what, fmt.Sprintf("get %s by name only", counted(named)))
-	}
-	if n := len(untold); n > 0 {
-		names := strings.Join(untold[:min(n, most)], ", ")
-		if n > most {
-			names += fmt.Sprintf(" and %d more", n-most)
-		}
-		what = append(what, fmt.Sprintf("aren't told of %d: %s", n, names))
-	}
-	if what == nil {
+	n := len(untold)
+	if n == 0 {
 		return ""
 	}
-	return "The list is over its limit: chats " + strings.Join(what, " and ")
-}
-
-func counted(skills int) string {
-	if skills == 1 {
-		return "1 skill"
+	names := strings.Join(untold[:min(n, most)], ", ")
+	if n > most {
+		names += fmt.Sprintf(" and %d more", n-most)
 	}
-	return fmt.Sprintf("%d skills", skills)
+	return fmt.Sprintf("The list is over its limit: chats aren't told of %d: %s", n, names)
 }
 
 // short writes a path in the home folder with a ~.

@@ -80,7 +80,7 @@ func TestSkills(t *testing.T) {
 		}
 	}
 	b.must(b.TurnSkill("tidy", true))
-	if all, err = b.Skills(""); err != nil || len(all) != 2 || all[1].Off || all[1].Told != "whole" || !all[0].ForModel() {
+	if all, err = b.Skills(""); err != nil || len(all) != 2 || all[1].Off || all[1].Told != "name" || !all[0].ForModel() {
 		t.Errorf("the user's own are %+v, %v", all, err)
 	}
 

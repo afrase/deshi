@@ -35,7 +35,7 @@ type Skill struct {
 	OnlyModel   bool   // user-invocable: false: /name doesn't load it
 	HiddenBy    string // the file of the skill with the same name that comes first; "" if none
 	Err         error  // why it can't be used
-	Told        string // how the list of a chat with a large window has it: "whole", "short", "name", or "" for not at all
+	Told        string // "name" if the skill fits in the largest list, otherwise ""
 }
 
 // ForUser says whether /name loads it.

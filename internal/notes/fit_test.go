@@ -30,7 +30,7 @@ func someSkills(folder string, n, about int) []skills.Found {
 // whole is the list as a note has it.
 func (l SkillList) whole() string { return Joined("\n", underPlaces(l.Lines), l.more) }
 
-// counted says how many skills of a place are told in which way, as "whole 10".
+// counted gives the counts of listed and omitted names in one folder.
 func (l SkillList) counted(folder string) string {
 	ways := map[string]int{}
 	for _, line := range l.Lines {
@@ -57,15 +57,15 @@ func TestTheListOfSkills(t *testing.T) {
 	}
 	list := FitSkills(found, MaxSkillList)
 	const want = `"/ida/bakery/.agents/skills"/NAME/SKILL.md:
-- proof: Checks a page.
+- proof
 "/ida/\"own\"/skills"/NAME/SKILL.md:
 - bare
-- page-title (in "Page Title"): Writes the title.`
+- page-title (in "Page Title")`
 	if got := list.whole(); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 	for _, line := range list.Lines {
-		if line.Told != toldWhole {
+		if line.Told != "name" {
 			t.Errorf("%s is told as %q", line.Name, line.Told)
 		}
 	}
@@ -102,7 +102,7 @@ func TestAFolderThatBashWouldRunIsQuoted(t *testing.T) {
 	}
 }
 
-// Each step takes from the last place first, and only as much as it has to.
+// The last place loses names first, and only as many as necessary.
 func TestTheListOfSkillsIsMadeToFit(t *testing.T) {
 	const near, far = "/bakery/.agents/skills", "/ida/.agents/skills"
 	for _, c := range []struct {
@@ -111,11 +111,7 @@ func TestTheListOfSkillsIsMadeToFit(t *testing.T) {
 		more      string
 		least     int // bytes of the list: no room is wasted
 	}{
-		{10, 40, [2]string{"whole 10", "whole 40"}, "", 0},
-		{10, 200, [2]string{"whole 10", "short 200"}, "", MaxSkillList - 201},
-		{100, 200, [2]string{"short 100", "short 200"}, "", MaxSkillList - 101},
-		{30, 500, [2]string{"whole 30", "name 500"}, "", 0}, // the first are whole again when the others are names
-		{50, 500, [2]string{"short 50", "name 500"}, "", MaxSkillList - 51},
+		{10, 40, [2]string{"name 10", "name 40"}, "", 0},
 		{400, 500, [2]string{"name 400", "name 500"}, "", 0},
 		{500, 999, [2]string{"name 500", "name 976, none 23"}, `23 more skills have no room here. Look in: "/ida/.agents/skills"`, MaxSkillList - 11},
 		{1600, 9, [2]string{"name 1437, none 163", "none 9"}, `172 more skills have no room here. Look in: "/bakery/.agents/skills", "/ida/.agents/skills"`, MaxSkillList - 11},
@@ -170,9 +166,11 @@ func TestAnyListOfSkills(t *testing.T) {
 	}
 }
 
-func TestSkillListKeepsDescriptionsShort(t *testing.T) {
-	line := FitSkills(someSkills("/src", 1, 1024), MaxSkillList).Lines[0]
-	if line.Told != toldShort || line.Label != "- loaf-000: "+strings.Repeat("r", 253)+"..." {
-		t.Fatalf("%s: %q", line.Told, line.Label)
+func TestSkillListOmitsEvenShortDescriptions(t *testing.T) {
+	for _, length := range []int{1, 1024} {
+		line := FitSkills(someSkills("/src", 1, length), MaxSkillList).Lines[0]
+		if line.Told != "name" || line.Label != "- loaf-000" {
+			t.Fatalf("%s: %q", line.Told, line.Label)
+		}
 	}
 }

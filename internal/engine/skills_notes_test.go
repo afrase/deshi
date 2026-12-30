@@ -34,6 +34,26 @@ func inPlace(place, lines string) string {
 	return notes.ForBash(place) + "/NAME/SKILL.md:\n" + lines
 }
 
+// A description can be long or include the first line of the instructions.
+// It belongs in the local list, not the prompt.
+func TestSkillNamesWithoutDescriptions(t *testing.T) {
+	own := homeWithSkills(t)
+	b := newBakery(t, nil, yes)
+	writeSkill(t, own, "proof", "---\ndescription: Check the recipe.\n---\nWeigh each loaf.")
+	writeSkill(t, own, "tidy", "Sweep the floor.")
+	c := b.create()
+	c.asks("Bake")
+	if got := c.skillNotes()[0]; got != listedSkills(inPlace(own, "- proof\n- tidy")) {
+		t.Errorf("the list is %s", got)
+	}
+	for _, text := range []string{"Check the recipe.", "Weigh each loaf.", "Sweep the floor."} {
+		if strings.Contains(string(b.last().Body), text) {
+			t.Errorf("the request includes %q", text)
+		}
+	}
+	c.closeAndCompare()
+}
+
 // The names of skills that are gone have a limit. The rest waits for the next message,
 // and the user's words stay the last thing that a request has.
 func TestManySkillsThatAreGone(t *testing.T) {
@@ -110,7 +130,7 @@ func testSkillsChangeInAChat(t *testing.T, over API) {
 	c.asks("Four")
 	b.must(b.TurnSkill("tidy", false))
 	c.asks("Five")
-	mine, project := inPlace(own, "- tidy: Tidies."), inPlace(theirs, "- proof: Checks.")
+	mine, project := inPlace(own, "- tidy"), inPlace(theirs, "- proof")
 	want := []string{"", listedSkills(project + "\n" + mine), "", changedSkills(project), goneSkills + "tidy\n</skills>"}
 	if got := c.skillNotes(); !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n\n"), strings.Join(want, "\n\n"))
@@ -162,7 +182,7 @@ func TestAnOldChatGetsTheSkills(t *testing.T) {
 	writeSkill(t, own, "tidy", "Tidies.")
 	c := b.written(log.Turn{Turn: 1}, log.Input{Text: "Bake"}, log.Reply{Stop: log.StopEnd, Text: "Baked."}, log.End{Turn: 1, How: log.EndDone})
 	c.asks("And now?")
-	if got := c.skillNotes(); got[1] != listedSkills(inPlace(own, "- tidy: Tidies.")) {
+	if got := c.skillNotes(); got[1] != listedSkills(inPlace(own, "- tidy")) {
 		t.Errorf("it was told %q", got)
 	}
 }
@@ -205,7 +225,7 @@ func TestSkillsAfterACompactionInATurn(t *testing.T) {
 	c.asks("Clean")
 	posts := b.posts()
 	last := string(posts[len(posts)-1].Body)
-	list := inPlace(own, "- proof: Checks.\n- tidy: Tidies.\n") + forgotText
+	list := inPlace(own, "- proof\n- tidy\n") + forgotText
 	if n := strings.Count(last, "<skills>"); n != 1 || strings.Contains(last, "secret step") || !strings.Contains(last, "<summary>") {
 		t.Errorf("the model gets %d notes in %s", n, last)
 	}
@@ -231,7 +251,7 @@ func TestSkillsAfterACompaction(t *testing.T) {
 	}
 	c.asks("And now?")
 	c.asks("And then?")
-	list := inPlace(own, "- tidy: Tidies.")
+	list := inPlace(own, "- tidy")
 	if got, want := c.skillNotes(), []string{listedSkills(list), listedSkills(list + "\n" + forgotText), ""}; !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}
