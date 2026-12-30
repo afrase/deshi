@@ -88,6 +88,19 @@ and their [fields and JSON names](../internal/engine/event.go).
 - `deshi.TurnEnded` gives the outcome in `How`. Only `"done"` indicates
   success.
 
+### Separate model text from your UI
+
+The harness owns what the model sees. Your program, as the host, owns
+what the user sees. By design, you shouldn't have to parse text formatted
+for the model to find what to show. Not every event keeps the two apart yet:
+
+- `CommandResult.Text` is what the model gets. It can end with a status
+  line or a `<job>` block, and long output is shortened. Take the status
+  from `How`, `Exit`, `Took` and `Failed`. For a shell command,
+  `CommandStarted.Output` names the file with the raw output.
+- `Input.Notes` holds generated blocks with their tags. The message
+  itself is in `Input.Text`.
+
 ### Background commands
 
 Use `deshi.CommandResult` and `deshi.CommandEnded` for your UI. When a
