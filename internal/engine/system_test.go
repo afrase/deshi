@@ -18,16 +18,19 @@ var christmas = time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 
 func TestTheDefaultPrompt(t *testing.T) {
 	system := map[string]string{"darwin": "macOS", "linux": "Linux"}[runtime.GOOS]
-	first := fmt.Sprintf(
-		"You are a coding agent working with a user in /src/bakery, on %s (%s). This chat began on 2026-12-25.\n\nYou work", system, runtime.GOARCH,
-	)
+	where := fmt.Sprintf("Commands run in /src/bakery on %s (%s). This chat began on 2026-12-25.", system, runtime.GOARCH)
 	for name, c := range map[string]Config{"none": {}, "the default, given back": {Prompt: DefaultPrompt}} {
 		got, err := c.systemText("/src/bakery", christmas)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(got, first) || strings.ContainsAny(got, "{}") {
-			t.Errorf("%s: %.200s", name, got)
+		for _, want := range []string{"You are a coding agent.", "This is an interactive session", "## Progress updates", where, "<note>"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: missing %q", name, want)
+			}
+		}
+		if strings.ContainsAny(got, "{}") || strings.Contains(got, "transcript.json") || strings.Contains(got, "prune_context") {
+			t.Errorf("%s: unexpanded fields or instructions for an unavailable tool: %s", name, got)
 		}
 	}
 }

@@ -70,7 +70,9 @@ directory. In each directory it uses `AGENTS.md` if present, otherwise
 
 ## System prompt
 
-To customize the system prompt, save a copy of the default text.
+The default prompt describes the tool loop and asks for short progress
+updates when something changes. It includes the working directory, system
+and start date. To customize it, save a copy of the default text.
 
 ```sh
 deshi prompt > prompt.txt

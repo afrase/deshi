@@ -76,7 +76,7 @@ end done`
 	first := string(b.posts()[0].Body)
 	for _, want := range []string{
 		`"effort":"high"`, `"max_tokens":8000`, `"type":"adaptive"`, "Use rye.", "Which flour?", `"media_type":"image/png"`,
-		`"system":"You are a coding agent working with a user in ` + b.folder + `, on `, `not typed by the user."`,
+		`"system":"You are a coding agent.`, `Commands run in ` + b.folder + ` on `, `not typed by the user."`,
 	} {
 		if !strings.Contains(first, want) {
 			t.Errorf("the first request has no %s:\n%s", want, first)

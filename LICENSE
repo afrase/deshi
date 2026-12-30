@@ -1,6 +1,7 @@
 MIT License
 
 Copyright (c) 2026 Aaron Frase
+Copyright (c) Microsoft Corporation. (Freehand prompt in internal/engine/system.go)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
