@@ -13,6 +13,7 @@ import (
 
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/mcp/mcptest"
 	"github.com/afrase/deshi/internal/shell"
 )
 
@@ -253,5 +254,20 @@ func TestTheSummaryInAnOlderLog(t *testing.T) {
 		if got := summaryOf(c.c); got != c.want {
 			t.Errorf("%s: got %q", name, got)
 		}
+	}
+}
+
+// To the words of a server that refuses the arguments, deshi adds what it knows of
+// the tool. That is help for the model, and no output.
+func TestWhatAServerThatRefusesWrote(t *testing.T) {
+	b := larder(t, nil, fake.Reply{asksFor("shop", "refuse", `{}`)}, yes)
+	entry, _ := program(t, "shop", mcptest.Script{})
+	b.must(b.SaveMCPServer(entry))
+	c := b.create()
+	c.asks("Bake")
+	const said = "loaves has to be a number"
+	r := resultsOf(c.closeAndCompare())["c1"]
+	if !strings.HasPrefix(r.Text, said+"\nshop: refuse\n") || !r.Failed || !slices.Equal(r.Written, []string{said}) {
+		t.Errorf("it is %+v", r)
 	}
 }

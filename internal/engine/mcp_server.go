@@ -118,7 +118,7 @@ func (u *userServer) Call(ctx context.Context, tool string, arguments json.RawMe
 	}
 	if o := u.offers(); result.BadArguments {
 		if i := o.find(tool); i >= 0 {
-			r.Text = above(r.Text, o.tools[i].explained(o.name).text)
+			r.help = o.tools[i].explained(o.name).text
 		}
 	}
 	return r, nil

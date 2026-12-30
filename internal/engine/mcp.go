@@ -234,7 +234,11 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 		return answer{result, s.sized(result.Images, result.uris)}, nil
 	})
 	took := time.Since(began)
-	r := log.Result{Call: call, How: log.HowEnded, Took: took.Milliseconds(), Failed: came.Failed, Bytes: int64(len(came.Text))}
+	text := came.Text
+	if came.help != "" {
+		text = above(text, came.help)
+	}
+	r := log.Result{Call: call, How: log.HowEnded, Took: took.Milliseconds(), Failed: came.Failed, Bytes: int64(len(text))}
 	pictures := s.develop(came.shots, &r)
 	if localImage && err == nil && len(r.Images) == 0 {
 		r.Failed = true
@@ -267,7 +271,10 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 		r.How = log.HowStopped
 		s.report(t, func() { last = stoppedCall(took, t.end) })
 	}
-	s.keepText(&r, came.Text, pictures, last, share(t.plan.Options.Window))
+	s.keepText(&r, text, pictures, last, share(t.plan.Options.Window))
+	if came.help != "" && strings.HasPrefix(r.Text, above(came.Text, "")) {
+		r.Written = [][2]int{{0, len(came.Text)}} // the help is ours
+	}
 	return r
 }
 
