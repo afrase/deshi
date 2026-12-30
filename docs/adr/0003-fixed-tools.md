@@ -23,8 +23,8 @@ the same `mcp` interface.
 
 [Notes](../../internal/engine/tool_notes.go) list servers by name. Even a
 short task used to pay for every cached tool description and signature.
-Now the model requests that information when it needs it. Only a host can
-supply a short hint alongside its name, for example the issue for the chat.
+The `<mcp_servers>` block treats host and configured servers alike.
+The model can request the list and then inspect individual tools.
 The log still records a fingerprint of each catalogue so the next message
 can flag a change without sending the catalogue.
 

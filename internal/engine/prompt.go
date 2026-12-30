@@ -52,10 +52,10 @@ func tools() []log.Tool {
 			`"required":["command"],"additionalProperties":false}`),
 	}, {
 		Name: mcp,
-		Description: "Uses the tool servers that the servers notes name. " +
-			"With `server` alone it lists that server's tools. " +
-			"With `tool` too it explains that tool and its arguments. " +
-			"With `arguments` too it calls the tool.",
+		Description: "Use a server from <mcp_servers>. " +
+			"Pass `server` to list tools. " +
+			"Add `tool` for its description and argument schema. " +
+			"Add `arguments` to call it.",
 		Schema: json.RawMessage(`{"type":"object",` +
 			`"properties":{"server":{"type":"string"},"tool":{"type":"string"},` +
 			`"arguments":{"type":"object","description":"The tool's own arguments; {} if it takes none."}},` +

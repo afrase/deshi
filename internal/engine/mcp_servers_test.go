@@ -47,10 +47,8 @@ func TestTheServersOfTheFilesChange(t *testing.T) {
 		t.Helper()
 		c.asks(what)
 		notes := c.serverNotes()
-		if strings.Contains(want, "- ") {
+		if want != "" {
 			want = noted(want)
-		} else if want != "" {
-			want = `<note kind="servers">` + want + `</note>`
 		}
 		if got := notes[len(notes)-1]; got != want {
 			t.Errorf("%s: told %q, not %q", what, got, want)

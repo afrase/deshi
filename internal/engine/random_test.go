@@ -184,7 +184,7 @@ func (p *player) input() log.Input {
 // them as they are.
 func (p *player) tell(in *log.Input) {
 	p.t.Helper()
-	note, told := serversNote(notes.KnownOn(p.records).Servers, p.offers, maxNote)
+	note, told := serversNote(notes.KnownOn(p.records).Servers, p.offers)
 	if note == "" {
 		return
 	}

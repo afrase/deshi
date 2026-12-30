@@ -79,7 +79,7 @@ func (s *Session) take() bool {
 	if t.summary != nil {
 		return true
 	}
-	n := s.news(false, share(t.plan.Options.Window))
+	n := s.news(false)
 	put := func(in log.Input) bool {
 		in.Notes, in.Told = slices.Concat(n.Notes, in.Notes), n.Told
 		n = notes.News{}

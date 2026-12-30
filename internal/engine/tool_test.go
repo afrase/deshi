@@ -79,8 +79,8 @@ func uses(arguments string) fake.Part { return fake.Call{Tool: "mcp", Arguments:
 // The definition goes into every request of a chat for good, so it changes only
 // on purpose.
 func TestTheToolForServers(t *testing.T) {
-	const want = `{"name":"mcp","description":"Uses the tool servers that the servers notes name. With ` + "`server`" + ` alone it lists that server's tools. ` +
-		"With `tool` too it explains that tool and its arguments. With `arguments` too it calls the tool." + `","input_schema":{"type":"object",` +
+	const want = `{"name":"mcp","description":"Use a server from <mcp_servers>. Pass ` + "`server`" + ` to list tools. ` +
+		"Add `tool` for its description and argument schema. Add `arguments` to call it." + `","input_schema":{"type":"object",` +
 		`"properties":{"server":{"type":"string"},"tool":{"type":"string"},"arguments":{"type":"object","description":"The tool's own arguments; {} if it takes none."}},` +
 		`"required":["server"],"additionalProperties":false}}`
 	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")})

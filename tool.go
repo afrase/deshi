@@ -24,7 +24,7 @@ type ToolServer interface {
 	// Name is what the model calls it by. It stays the same.
 	Name() string
 	// Tools gives the server's tools and optional context for this chat.
-	// The model sees up to 512 bytes of about up front, not the tools.
+	// The model sees only Name until it lists the tools. That list includes about.
 	// Answer from memory: Tools runs before each message and each call.
 	Tools(ctx context.Context) (about string, tools []Tool, err error)
 	// Call runs a tool with arguments that are a JSON object. ctx is done when

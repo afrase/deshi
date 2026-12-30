@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
-	"strings"
 
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/notes"
@@ -102,14 +101,16 @@ func (a *activitySum) merge(b Activity) {
 func (a *activitySum) notes(notes []string, named *log.Skill) {
 	for i, n := range notes {
 		size := view.TextTokens(len(n))
-		switch {
-		case named != nil && i == len(notes)-1:
+		if named != nil && i == len(notes)-1 {
 			s := a.skill(*named)
 			s.Loads++
 			s.Tokens += size
-		case strings.HasPrefix(n, `<note kind="skills">`):
+			continue
+		}
+		switch view.NoteKind(n) {
+		case "skills":
 			a.SkillTokens += size
-		case strings.HasPrefix(n, `<note kind="servers">`):
+		case "mcp":
 			a.MCPTokens += size
 		}
 	}

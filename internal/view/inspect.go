@@ -1,8 +1,6 @@
 package view
 
 import (
-	"strings"
-
 	"github.com/afrase/deshi/internal/log"
 )
 
@@ -90,15 +88,10 @@ func (s *sections) visit(b *builder, r log.Record) {
 func (s *sections) input(b *builder, n int64, in log.Input, kind string) {
 	parts := b.input(n, in)
 	for i, text := range in.Notes {
-		switch {
-		case i == len(in.Notes)-1 && in.Skill != nil:
+		if i == len(in.Notes)-1 && in.Skill != nil {
 			s.text(n, "skill", in.Skill.File, text)
-		case strings.HasPrefix(text, `<note kind="skills">`):
-			s.text(n, "skills", "", text)
-		case strings.HasPrefix(text, `<note kind="servers">`):
-			s.text(n, "mcp", "", text)
-		default:
-			s.text(n, "notes", "", text)
+		} else {
+			s.text(n, NoteKind(text), "", text)
 		}
 	}
 	parts = parts[len(in.Notes):]

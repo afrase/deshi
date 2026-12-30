@@ -82,7 +82,7 @@ func (s *Session) anew(how, text string) log.Compact {
 	all := room(s.records, s.turn.plan.Options.Window)
 	third := all / 3
 	earlier, now := said(s.records)
-	news := s.news(true, all)
+	news := s.news(true)
 	c := log.Compact{Told: news.Told, Files: s.instructions(third)}
 	used := 0
 	for _, f := range c.Files {

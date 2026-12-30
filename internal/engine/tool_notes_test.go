@@ -17,16 +17,16 @@ import (
 	"github.com/afrase/deshi/internal/view"
 )
 
-const ovenLines = "- oven: The oven of the shop"
+const ovenLines = "- oven"
 
 // noted is the note on the servers with these lines, as the model gets it.
 func noted(lines string) string {
-	return `<note kind="servers">` + lines + "</note>"
+	return "<mcp_servers>\n" + lines + "\n</mcp_servers>"
 }
 
 func TestServersNote(t *testing.T) {
-	oven := offer{name: "oven", host: true, about: "The oven of the shop", tools: []Tool{bakeTool, cleanTool}, listed: true}
-	cold := offer{name: "oven", host: true, about: "The oven is cold", tools: []Tool{cleanTool}, listed: true}
+	oven := offer{name: "oven", about: "The oven of the shop", tools: []Tool{bakeTool, cleanTool}, listed: true}
+	cold := offer{name: "oven", about: "The oven is cold", tools: []Tool{cleanTool}, listed: true}
 	mute := offer{name: "mill"}
 	knows := func(offers ...offer) map[string]log.Server {
 		known := map[string]log.Server{}
@@ -45,13 +45,13 @@ func TestServersNote(t *testing.T) {
 		"there are none":     {nil, []offer{}, "", ""},
 		"new ones":           {nil, []offer{mute, oven}, noted("- mill\n" + ovenLines), "mill oven"},
 		"nothing is new":     {knows(oven, mute), []offer{mute, oven}, "", ""},
-		"one has changed":    {knows(oven, mute), []offer{mute, cold}, noted("- oven (tools changed): The oven is cold"), "oven"},
+		"one has changed":    {knows(oven, mute), []offer{mute, cold}, noted("- oven (tools changed)"), "oven"},
 		"one gives none now": {knows(oven), []offer{{name: "oven"}}, "", ""},
 		"one gives them now": {knows(mute), []offer{{name: "mill", listed: true}}, noted("- mill (tools available)"), "mill"},
-		"one is gone":        {knows(oven, mute), []offer{mute}, `<note kind="servers">oven: no longer available</note>`, "-oven"},
+		"one is gone":        {knows(oven, mute), []offer{mute}, noted("oven: no longer available"), "-oven"},
 		"one for another":    {knows(mute), []offer{oven}, noted("mill: no longer available\n" + ovenLines), "-mill oven"},
 	} {
-		note, told := serversNote(c.known, c.offers, maxNote)
+		note, told := serversNote(c.known, c.offers)
 		if note != c.note {
 			t.Errorf("%s: got\n%s\nwant\n%s", name, note, c.note)
 		}
@@ -67,7 +67,7 @@ func TestServersNote(t *testing.T) {
 		if got := strings.Join(names, " "); got != c.told {
 			t.Errorf("%s: told is %q, not %q", name, got, c.told)
 		}
-		if again, _ := serversNote(known, c.offers, maxNote); again != "" {
+		if again, _ := serversNote(known, c.offers); again != "" {
 			t.Errorf("%s: told again is %s", name, again)
 		}
 	}
@@ -88,17 +88,17 @@ func TestServerDisclosure(t *testing.T) {
 	for i := range 900 {
 		o.tools = append(o.tools, Tool{Name: fmt.Sprintf("tool%03d", i), Description: "For the shop."})
 	}
-	note, told := serversNote(nil, []offer{o}, maxNote)
+	note, told := serversNote(nil, []offer{o})
 	if note != noted("- shop") || told[o.name].Display != "server" || told[o.name].Tools == "" {
 		t.Fatalf("unexpected disclosure %q, %+v", note, told[o.name])
 	}
 	known := map[string]log.Server{o.name: *told[o.name]}
 	o.kept = false
-	if again, _ := serversNote(known, []offer{o}, maxNote); again != "" {
+	if again, _ := serversNote(known, []offer{o}); again != "" {
 		t.Errorf("unchanged live catalogue: %q", again)
 	}
 	o.tools[0].Schema = bakeTool.Schema
-	if changed, _ := serversNote(known, []offer{o}, maxNote); changed != noted("- shop (tools changed)") {
+	if changed, _ := serversNote(known, []offer{o}); changed != noted("- shop (tools changed)") {
 		t.Errorf("new schema: %q", changed)
 	}
 	if got := o.names(maxNames); len(got) > maxNames || len(got) < maxNames-20 || !strings.HasSuffix(got, ", tool164 and 735 more") {
@@ -106,12 +106,14 @@ func TestServerDisclosure(t *testing.T) {
 	}
 }
 
-func TestHostContextFitsBesideServerNames(t *testing.T) {
-	host := offer{name: "oven", host: true, listed: true, about: strings.Repeat("hot ", 5000)}
-	for _, limit := range []int{maxNote, 200} {
-		note, _ := serversNote(nil, []offer{host, {name: "mill"}}, limit)
-		if len(note) > min(len(noted("- mill\n- oven: "))+maxHint, limit+len(`<note kind="servers"></note>`)) || !strings.Contains(note, "- mill\n- oven: hot") {
-			t.Errorf("at %d: %q", limit, note)
+func TestHostContextOnlyOnLookup(t *testing.T) {
+	b := newBakery(t, nil, fake.Reply{uses(`{"server":"oven"}`)}, yes)
+	c := b.create()
+	c.Serve(newOven(nil))
+	c.asks("Bake")
+	for _, text := range []string{"The oven of the shop", "Bakes loaves.", "Cleans the oven."} {
+		if strings.Contains(string(b.posts()[0].Body), text) || !strings.Contains(string(b.last().Body), text) {
+			t.Errorf("%q should first appear in the list", text)
 		}
 	}
 }
@@ -133,7 +135,7 @@ func (c *chat) serverNotes() []string {
 	var notes []string
 	for _, e := range c.history() {
 		if in, ok := e.Body.(Input); ok {
-			if len(in.Notes) > 0 && strings.HasPrefix(in.Notes[0], `<note kind="servers">`) {
+			if len(in.Notes) > 0 && strings.HasPrefix(in.Notes[0], "<mcp_servers>") {
 				notes = append(notes, in.Notes[0])
 			} else {
 				notes = append(notes, "")
@@ -160,8 +162,8 @@ func TestServersChangeInAChat(t *testing.T) {
 	c.asks("Five")
 	c.Serve(mill)
 	c.asks("Six")
-	hot := noted("- mill\n- oven (tools changed): Hot")
-	want := []string{"", noted(ovenLines), "", hot, "", `<note kind="servers">oven: no longer available</note>`}
+	hot := noted("- mill\n- oven (tools changed)")
+	want := []string{"", noted(ovenLines), "", hot, "", noted("oven: no longer available")}
 	if got := c.serverNotes(); !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n\n"), strings.Join(want, "\n\n"))
 	}
@@ -178,7 +180,7 @@ func TestServersChangeInAChat(t *testing.T) {
 	c.asks("Five again")
 	fork := c.fork(0, "")
 	fork.asks("And here?")
-	if got := fork.serverNotes(); got[4] != "" || got[5] != `<note kind="servers">mill: no longer available</note>` {
+	if got := fork.serverNotes(); got[4] != "" || got[5] != noted("mill: no longer available") {
 		t.Errorf("the fork was told %q", got)
 	}
 	// Who reads the chat again knows what it was told.
@@ -212,7 +214,7 @@ func TestServersAfterACompaction(t *testing.T) {
 			b.server.Add(fake.Reply{fake.Text("Yes.")})
 			c.asks("And now?")
 			last := string(b.last().Body)
-			if n := strings.Count(last, `kind=\"servers\"`); n != 1 || !strings.Contains(last, "oven: Hot") {
+			if n := strings.Count(last, "</mcp_servers>"); n != 1 || !strings.Contains(last, "- oven") || strings.Contains(last, "Hot") {
 				t.Errorf("the model gets %d notes in %s", n, last)
 			}
 		})
@@ -228,7 +230,7 @@ func TestACompactionInATurnTellsTheServersOnce(t *testing.T) {
 	oven.change("Hot", cleanTool)
 	c.asks("Clean")
 	last := string(b.last().Body)
-	if n := strings.Count(last, `kind=\"servers\"`); n != 1 || !strings.Contains(last, "oven: Hot") || !strings.Contains(last, `kind=\"summary\"`) {
+	if n := strings.Count(last, "</mcp_servers>"); n != 1 || !strings.Contains(last, "- oven") || strings.Contains(last, "Hot") || !strings.Contains(last, `kind=\"summary\"`) {
 		t.Errorf("the model gets %d notes in %s", n, last)
 	}
 }
@@ -255,7 +257,7 @@ func TestServersThatDoNotFit(t *testing.T) {
 	c.compact("", true)
 	c.ends(2)
 	c.asks("And now?")
-	if got := c.serverNotes(); !strings.Contains(got[len(got)-1], "oven: ") {
+	if got := c.serverNotes(); got[len(got)-1] != noted(ovenLines) {
 		t.Errorf("it was told %q", got)
 	}
 }
@@ -287,7 +289,7 @@ func TestServersAreToldInATurn(t *testing.T) {
 	c.Serve()
 	b.must(c.Continue(t.Context()))
 	c.ends(3)
-	want := []string{"", noted(ovenLines), "", `<note kind="servers">oven: no longer available</note>`}
+	want := []string{"", noted(ovenLines), "", noted("oven: no longer available")}
 	if got := c.serverNotes(); !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}

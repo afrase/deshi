@@ -116,7 +116,7 @@ func testSkillsChangeInAChat(t *testing.T, over API) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n\n"), strings.Join(want, "\n\n"))
 	}
 	for _, e := range c.history() {
-		if in, ok := e.Body.(Input); ok && in.Text == "Two" && (len(in.Notes) != 2 || !strings.HasPrefix(in.Notes[0], `<note kind="servers">`)) {
+		if in, ok := e.Body.(Input); ok && in.Text == "Two" && (len(in.Notes) != 2 || !strings.HasPrefix(in.Notes[0], "<mcp_servers>")) {
 			t.Errorf("the notes are %q", in.Notes)
 		}
 	}

@@ -15,11 +15,7 @@ import (
 	"github.com/afrase/deshi/internal/view"
 )
 
-const (
-	maxNote  = 16 << 10
-	maxHint  = 512  // bytes of chat-specific context from the host, never from an MCP server
-	maxNames = 1500 // bytes of tool names to suggest after a miss
-)
+const maxNames = 1500 // bytes of tool names to suggest after a miss
 
 // speak is ask for what goes on to the model. Before that it looks which skills and
 // servers there are and asks the host's what they have, not in the chat's goroutine:
@@ -114,12 +110,12 @@ func (o *offer) isNews(before log.Server) bool {
 // news is due with what has changed at the servers since the model was told,
 // which is all of it for one that forgets the rest. Their note comes first: of
 // too many notes a compaction keeps the last ones, and those on commands matter
-// more. share is what one thing may fill, in bytes.
+// more.
 //
 // The same goes for the skills, whose note is the second. But one that forgets the
 // rest is told of them only with the next message or request, so they take no room
 // from the summary.
-func (s *Session) news(anew bool, share int) notes.News {
+func (s *Session) news(anew bool) notes.News {
 	n := notes.Due(s.records, anew)
 	var k notes.Known
 	if !anew {
@@ -131,7 +127,7 @@ func (s *Session) news(anew bool, share int) notes.News {
 			info.Skills, info.SkillDisplay = told, display
 		}
 	}
-	if note, told := serversNote(k.Servers, s.offers, min(maxNote, share/8)); note != "" {
+	if note, told := serversNote(k.Servers, s.offers); note != "" {
 		n.Tell(note).Servers = told
 	}
 	return n
@@ -140,13 +136,12 @@ func (s *Session) news(anew bool, share int) notes.News {
 // serversNote announces new, changed and removed servers. Never include the
 // catalogue, even if another chat or a check already fetched it. The fixed
 // mcp tool definition already explains how to list and inspect tools.
-func serversNote(known map[string]log.Server, offers []offer, limit int) (note string, told map[string]*log.Server) {
+func serversNote(known map[string]log.Server, offers []offer) (note string, told map[string]*log.Server) {
 	if offers == nil { // nobody has looked yet
 		return "", nil
 	}
 	told = map[string]*log.Server{}
 	lines := map[string]string{}
-	hints := map[string]string{}
 	for _, o := range offers {
 		before, was := known[o.name]
 		if was && !o.isNews(before) {
@@ -165,9 +160,6 @@ func serversNote(known map[string]log.Server, offers []offer, limit int) (note s
 			line += " (tools changed)"
 		}
 		lines[o.name] = line
-		if o.host && o.about != "" {
-			hints[o.name] = notes.OneLine(o.about)
-		}
 	}
 	for name := range known {
 		if !slices.ContainsFunc(offers, func(o offer) bool { return o.name == name }) {
@@ -178,23 +170,15 @@ func serversNote(known map[string]log.Server, offers []offer, limit int) (note s
 	if len(told) == 0 {
 		return "", nil
 	}
-	for _, line := range lines {
-		limit -= len(line) + 1
-	}
 	var all []string
 	for _, name := range slices.Sorted(maps.Keys(lines)) {
-		line := lines[name]
-		if hint := notes.Start(hints[name], min(maxHint, limit-len(": "))); hint != "" {
-			line += ": " + hint
-			limit -= len(": ") + len(hint)
-		}
-		all = append(all, line)
+		all = append(all, lines[name])
 	}
-	return view.Note("servers", nil, strings.Join(all, "\n")), told
+	return view.Tag("mcp_servers", nil, strings.Join(all, "\n")), told
 }
 
-// list follows Freehand's `mcp tools`: one short line per tool. A lookup by
-// name gives the full text and schema without running the tool.
+// list gives one short line per tool. A lookup by name gives the full
+// description and schema without running the tool.
 func (o *offer) list() string {
 	var b strings.Builder
 	b.WriteString(notes.OneLine(o.name) + ":")

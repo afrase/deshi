@@ -49,3 +49,15 @@ func TestInspectNamesAServersTool(t *testing.T) {
 		t.Fatalf("titles: %v", titles)
 	}
 }
+
+func TestInspectListsAcrossVersions(t *testing.T) {
+	for _, lists := range [][]string{
+		{`<note kind="servers">- oven</note>`, `<note kind="skills">- proof</note>`},
+		{Tag("mcp_servers", nil, "- oven"), Tag("skills", nil, "- proof")},
+	} {
+		_, parts, err := Inspect(With(nil, log.Session{}, log.Input{Notes: lists}))
+		if err != nil || len(parts) != 3 || parts[1].Kind != "mcp" || parts[2].Kind != "skills" || parts[1].Text != lists[0] || parts[2].Text != lists[1] {
+			t.Fatalf("inspect: %+v, %v", parts, err)
+		}
+	}
+}

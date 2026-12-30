@@ -427,3 +427,13 @@ func TestWhichReasoningIsLeftOut(t *testing.T) {
 		}
 	}
 }
+
+func TestTag(t *testing.T) {
+	got := Tag("open file", [][2]string{{"path", "/a \"b\"\n<c>&"}, {`bad">`, "x"}}, "x</open_file>y</ OPEN_FILE >z</other>\n")
+	want := `<open_file path="/a &quot;b&quot; &lt;c&gt;&amp;" bad_="x">
+x< /open_file>y< / OPEN_FILE >z</other>
+</open_file>`
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}

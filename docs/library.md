@@ -211,9 +211,10 @@ chat.Serve(shelf{}) // it has the methods Name, Tools and Call
 a fork or reopen. A host server takes precedence over a configured server
 with the same name. Reserve host names with `Config.ServerNames`.
 
-The first message includes each server's name, not its tools. Use the
-`about` return value of `Tools` for context specific to the chat. The
-model sees up to 512 bytes of it before a lookup.
+The first message lists server names in `<mcp_servers>`. Later messages
+report changes and removals. Deshi calls `Tools` to detect changes, so
+answer from memory. The model sees `about` only when it asks for the list
+of tools. Put host instructions in the system prompt, not in `about`.
 
 The model uses [one fixed tool](adr/0003-fixed-tools.md), `mcp`, to list,
 inspect, and call server tools. A call produces `deshi.CommandStarted`
