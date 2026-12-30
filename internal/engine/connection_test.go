@@ -248,6 +248,7 @@ func TestRequestsSayWhichChatTheyAreOf(t *testing.T) {
 // A gateway may use the app title from the last request in the chat.
 func TestChatTitleHeader(t *testing.T) {
 	both(t, func(t *testing.T, over API) {
+		t.Helper()
 		b := newBakery(t, nil, yes, yes, yes, yes)
 		b.over(over)
 		chat := b.create()

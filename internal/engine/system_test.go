@@ -192,6 +192,7 @@ func TestEnvironmentFollowsTheVisiblePath(t *testing.T) {
 
 func TestContextBeforeTheMessage(t *testing.T) {
 	both(t, func(t *testing.T, over API) {
+		t.Helper()
 		own := homeWithSkills(t)
 		writeSkill(t, own, "proof", "Checks the loaf.")
 		b := newBakery(t, nil, yes)

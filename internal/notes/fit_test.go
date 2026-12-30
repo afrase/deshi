@@ -172,12 +172,12 @@ func TestAnyListOfSkills(t *testing.T) {
 
 func TestSkillListKeepsDescriptionsShort(t *testing.T) {
 	found := someSkills("/src", 2, 80)
-	found[1].Description = strings.Repeat("麦", 81)
+	found[1].Description = strings.Repeat("🍞", 81)
 	lines := FitSkills(found, MaxSkillList).Lines
 	if line := lines[0]; line.Told != toldWhole || line.Label != "- loaf-000: "+strings.Repeat("r", 80) {
 		t.Fatalf("%s: %q", line.Told, line.Label)
 	}
-	if line := lines[1]; line.Told != toldShort || line.Label != "- loaf-001: "+strings.Repeat("麦", 77)+"..." {
+	if line := lines[1]; line.Told != toldShort || line.Label != "- loaf-001: "+strings.Repeat("🍞", 77)+"..." {
 		t.Fatalf("%s: %q", line.Told, line.Label)
 	}
 }
