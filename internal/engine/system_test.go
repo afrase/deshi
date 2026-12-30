@@ -131,3 +131,30 @@ func TestBadTemplateLeavesNoChat(t *testing.T) {
 		}
 	}
 }
+
+// A host can leave out project files without losing its own instructions. A
+// compaction or a move must check again before reading from disk.
+func TestProjectInstructions(t *testing.T) {
+	shed := t.TempDir()
+	yes := fake.Reply{fake.Text("Yes.")}
+	b := newBakery(t, func(c *Config) {
+		c.ProjectInstructions = func(folder string) bool { return folder == shed }
+		c.Instructions = func(prompt.Data) (string, error) { return "Measure twice.", nil }
+	}, yes, yes, yes, yes)
+	b.must(os.WriteFile(filepath.Join(b.folder, "AGENTS.md"), []byte("Bake early."), 0o600))
+	b.must(os.WriteFile(filepath.Join(b.folder, "CLAUDE.md"), []byte("Bake late."), 0o600))
+	b.must(os.WriteFile(filepath.Join(shed, "CLAUDE.md"), []byte("Use oats."), 0o600))
+	c := b.create()
+	c.asks(strings.Repeat("Which flour? ", 100))
+	c.compact("", false)
+	c.ends(2)
+	c.asks("And now?")
+	c.fork(0, shed).asks("What about here?")
+	for i, r := range b.posts() {
+		text := string(r.Body)
+		if !strings.Contains(text, "Measure twice.") || strings.Contains(text, "Bake early.") || strings.Contains(text, "Bake late.") ||
+			strings.Contains(text, "Use oats.") != (i == 3) {
+			t.Errorf("unexpected instructions in request %d: %s", i+1, text)
+		}
+	}
+}

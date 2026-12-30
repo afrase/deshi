@@ -71,6 +71,9 @@ func sameTexts(a, b []log.File) bool {
 }
 
 func (s *Session) instructions(limit int) []log.File {
+	if allow := s.h.config.ProjectInstructions; allow != nil && !allow(s.first.Folder) {
+		return nil
+	}
 	found, err := instructions.Read(s.first.Folder, limit)
 	if err != nil {
 		s.h.config.Log.Warn("not all instruction files were read", "chat", s.id, "error", err)

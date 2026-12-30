@@ -29,20 +29,21 @@ import (
 
 // Config is what a Harness needs of the program around it.
 type Config struct {
-	Home           string
-	Env            func(session string) []string
-	Log            *slog.Logger
-	HTTP           *http.Client
-	Program        string
-	Prompt         func() string
-	System         func() string
-	Instructions   func(prompt.Data) (string, error)
-	Fit            func(Image) (Image, error)
-	ServerNames    []string
-	ProjectServers func(folder string) bool
-	Catalog        string
-	UseCatalog     func() bool
-	Cache          Cache
+	Home                string
+	Env                 func(session string) []string
+	Log                 *slog.Logger
+	HTTP                *http.Client
+	Program             string
+	Prompt              func() string
+	System              func() string
+	Instructions        func(prompt.Data) (string, error)
+	ProjectInstructions func(folder string) bool
+	Fit                 func(Image) (Image, error)
+	ServerNames         []string
+	ProjectServers      func(folder string) bool
+	Catalog             string
+	UseCatalog          func() bool
+	Cache               Cache
 }
 
 // Harness has the chats and connections of one folder. It may be used by

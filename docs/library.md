@@ -178,6 +178,12 @@ check a template before saving it, and `prompt.Render` to expand it here.
 Use only trusted templates. Pass the error back to stop `Create` without
 writing a chat. A chat and its forks keep the rendered text.
 
+To skip automatic [project instructions](cli.md#project-instructions),
+return false from `Config.ProjectInstructions` for the chat directory.
+Deshi checks before the first message and when it reloads files after a
+move or compaction. The default is to read them. This setting does not
+remove earlier messages, disable skills or restrict shell access.
+
 ## Inspect local images
 
 `view_image` is a native tool in new sessions. Its `CommandStarted` has
