@@ -12,11 +12,11 @@ A coding agent as a Go library (`deshi`) and a command (`cmd/deshi`), for macOS 
 - **One goroutine owns a session.** Others report to it, and each recovers from a panic, also in the code of the host.
 - **An embedded library stays in its place**: never the program's working folder, environment, signals, default HTTP client or default logger.
 - **A key is never logged**, put in an error, an event or a file, or passed as an argument.
-- Dependencies: the standard library, `golang.org/x/sys`, and what the Linux key store needs. No MCP or vendor SDK.
+- Dependencies: the standard library, `golang.org/x/sys`, and what the Linux key store needs. No MCP or vendor SDK. The terminal UI in `tui` is a module of its own: what it needs stays out of the root `go.mod`, and it uses only the public API.
 
 ## Where to look
 
-- The root package is the public API. `deshi.go` and `session.go` forward to `internal/engine/harness.go` and `internal/engine/session.go`. The CLI is in `cmd/deshi`.
+- The root package is the public API. `deshi.go` and `session.go` forward to `internal/engine/harness.go` and `internal/engine/session.go`. The CLI is in `cmd/deshi`, the terminal UI in `tui/cmd/deshi-tui`.
 - In `internal/engine`, follow a turn from `turn.go` to `request.go`. `internal/attempt` handles model refusals. `internal/api` speaks to model servers.
 - `internal/log` stores the records. `internal/view` builds the model’s view, `internal/notes` prepares updates about commands, skills and tools, and `internal/report` builds context and spending reports.
 - In `internal/engine`, `tool*.go` and `mcp*.go` connect the session to tools. `internal/mcp` speaks the protocol, `internal/mcp/signin` handles sign-in, and `internal/servers` stores server settings.
@@ -26,5 +26,5 @@ A coding agent as a Go library (`deshi`) and a command (`cmd/deshi`), for macOS 
 - Idiomatic Go. Comments say why, in short plain sentences. Source files stay near 400 lines.
 - Tests run against the scripted server in `fake`, with no network and no key, in a temporary home. No fixed sleeps: wait for the event.
 - Sample data is invented. A made-up key that has a vendor's shape is joined from two strings at run time.
-- Run the tests of the code you changed (`go test ./internal/api/...`), or push and let GitHub Actions check it. Run the full `make check` only when the user asks for it.
+- Run the tests of the code you changed (`go test ./internal/api/...`, or `make tui-test`), or push and let GitHub Actions check it. Run the full `make check` only when the user asks for it.
 - Commits: one change each, subject `area: what changed`, at most 72 characters, no trailers.

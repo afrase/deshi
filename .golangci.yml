@@ -63,6 +63,8 @@ linters:
         - importShadow # a local named after a package is fine where the package isn't used
         - initClause # `if n--; n == 0` keeps a counter's change beside its test
         - typeDefFirst # a helper method may sit beside its caller, above its type
+    gomoddirectives:
+      replace-local: true # tui is built with the library beside it
     gosec:
       excludes:
         - G104 # unchecked errors: errcheck reports them

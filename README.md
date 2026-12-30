@@ -55,11 +55,15 @@ the chat ID to stderr. Use that ID to continue the chat.
 deshi --resume ID -p "Which tests did you run?"
 ```
 
+For streaming replies, steering and model selection in one screen, build
+the [terminal UI](docs/tui.md) from a checkout with `make tui`.
+
 ## Documentation
 
 | Guide | What it covers |
 | --- | --- |
 | [Command line](docs/cli.md) | Prompts, project instructions, JSON output, and exit codes |
+| [Terminal UI](docs/tui.md) | Build and use `deshi-tui` |
 | [Connections and models](docs/connections.md) | API keys, ChatGPT plans, model selection, limits, and the public catalog |
 | [MCP servers](docs/mcp.md) | Local and remote tools, project settings, and sign-in |
 | [Skills](docs/skills.md) | Task instructions and slash commands |

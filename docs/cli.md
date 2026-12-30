@@ -42,8 +42,9 @@ sends the original bytes. Crop or resize large images first if needed.
 
 ## Resume a chat
 
-The CLI has no interactive mode. To continue the conversation, replace
-`ID` with the value after `Chat` on stderr.
+The CLI has no interactive mode. The [terminal UI](tui.md) has one and
+shares its chats. To continue a conversation here, replace `ID` with the
+value after `Chat` on stderr.
 
 ```sh
 deshi --resume ID -p "Which tests did you run?"
