@@ -121,7 +121,7 @@ func (s *Session) lookUp(ctx context.Context, input json.RawMessage) (*errand, f
 		return nil, notCalled("%s", wordsOf(err))
 	}
 	if asked.Tool == "" {
-		return nil, finding{how: log.HowEnded, text: has.whole(), last: "[to have one explained, give its name as `tool`]"}
+		return nil, finding{how: log.HowEnded, text: has.list(), last: "[give `tool` without `arguments` for the full description and schema]"}
 	}
 	if i = has.find(asked.Tool); i < 0 {
 		return nil, notCalled("%s has no tool %q. It has: %s", notes.OneLine(has.name), notes.Brief(asked.Tool), has.names(maxNames))

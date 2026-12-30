@@ -106,7 +106,7 @@ func TestACallToAServer(t *testing.T) {
 		"no arguments needed": {`{"server":"oven","tool":"clean","arguments":{}}`, nil, "command\nresult c1 ended Baked.\n[done in T s]", []string{`clean{}`}},
 		"the list": {
 			`{"server":"oven"}`, nil,
-			"result c1 ended oven: The oven of the shop.\n- bake(loaves: integer, flour?): Bakes loaves. Never at night.\n- clean(): Cleans the oven.\n[to have one explained, give its name as `tool`]", nil,
+			"result c1 ended oven: The oven of the shop.\n- bake: Bakes loaves.\n- clean: Cleans the oven.\n[give `tool` without `arguments` for the full description and schema]", nil,
 		},
 		"a tool explained":          {`{"server":"oven","tool":"bake"}`, nil, "result c1 ended " + explained + schema + "\nTo call it, give its `arguments` too.", nil},
 		"arguments left empty":      {`{"server":"oven","tool":"bake","arguments":""}`, nil, "result c1 ended " + explained + schema + "\nTo call it, give its `arguments` too.", nil},

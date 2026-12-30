@@ -17,13 +17,16 @@ the same `mcp` interface.
 
 | Arguments to `mcp` | Action |
 | --- | --- |
-| `server` | List the server's tools. |
+| `server` | List tool names and up to 160 characters of each first description line. |
 | `server`, `tool` | Describe the tool and its arguments. |
 | `server`, `tool`, `arguments` | Call the tool. Use `{}` for a tool that takes no arguments. |
 
-[Notes](../../internal/engine/tool_notes.go) describe available servers and tools.
-The log records what the model saw, so later messages can report
-changes without replacing the original definitions.
+[Notes](../../internal/engine/tool_notes.go) list servers by name. Even a
+short task used to pay for every cached tool description and signature.
+Now the model requests that information when it needs it. Only a host can
+supply a short hint alongside its name, for example the issue for the chat.
+The log still records a fingerprint of each catalogue so the next message
+can flag a change without sending the catalogue.
 
 ## Local images (format 3)
 
@@ -39,8 +42,8 @@ forks keep their original tool definitions.
 
 ## Consequences
 
-A chat can use a new server as soon as it learns about it. For a large
-server, the model may need an extra lookup before a call. Omitting
+A chat can use a new server as soon as it learns about it. The model
+may need an extra lookup before a call. Omitting
 `arguments` only requests a description, even for a tool with no inputs.
 
 A chat that began without `mcp` keeps its original tools when it reopens.

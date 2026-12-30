@@ -147,7 +147,7 @@ func TestCapabilities(t *testing.T) {
 	if v := report.Skills; v[0].Display != "whole" || v[0].Scope != "project" || v[1].State != "shadowed" || v[1].HiddenBy != v[0].File || v[2].State != "manual" || v[2].Display != "unlisted" {
 		t.Fatal("incorrect skill visibility")
 	}
-	if v := report.Servers; v[0].Display != "signatures" || len(v[0].Tools) != 2 || v[1].State != "not checked" || v[1].Display != "server" {
+	if v := report.Servers; v[0].Display != "server" || len(v[0].Tools) != 2 || v[1].State != "not checked" || v[1].Display != "server" {
 		t.Fatalf("incorrect MCP visibility %+v", v)
 	}
 	data, err := json.Marshal(report)

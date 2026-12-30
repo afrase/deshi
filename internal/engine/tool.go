@@ -88,6 +88,7 @@ type offer struct {
 	name   string
 	about  string
 	tools  []Tool // sorted by name
+	host   bool   // the host can supply brief context specific to this chat
 	listed bool   // false: it gave no list
 	entry  string // the mark of its entry in a file; "" for one of the host's own
 	kept   bool   // the list is an old one, that another chat may have got
@@ -120,7 +121,7 @@ func (s *Session) offerOf(ctx context.Context, server served) (offer, error) {
 	}
 	o, err := away(ctx, s, func() (offer, error) {
 		about, tools, err := server.Tools(ctx)
-		o := offer{name: server.name, about: about, tools: slices.Clone(tools), listed: err == nil}
+		o := offer{name: server.name, host: true, about: about, tools: slices.Clone(tools), listed: err == nil}
 		o.sort()
 		return o, err
 	})
