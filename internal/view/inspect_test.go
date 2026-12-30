@@ -9,7 +9,7 @@ import (
 func TestInspectOnlyRetainedContent(t *testing.T) {
 	var rs []log.Record
 	for i, body := range []log.Body{
-		log.Session{System: "sample"}, log.Input{Notes: []string{Note("servers", nil, "tools"), Note("skills", nil, "list"), "rye"}, Skill: &log.Skill{File: "rye/SKILL.md"}},
+		log.Session{System: "sample"}, log.Input{Notes: []string{Tag("mcp_servers", nil, "tools"), Tag("skills", nil, "list"), "rye"}, Skill: &log.Skill{File: "rye/SKILL.md"}},
 		log.Reply{Calls: []log.Call{{Call: "c1", Command: "echo dough"}}}, log.Result{Call: "c1", Text: "dough detail"},
 		log.Shrink{Drop: []log.Drop{{N: 4, Text: "omitted"}}}, log.Input{Text: "taken back"}, log.Rewind{To: 5},
 	} {
@@ -47,5 +47,17 @@ func TestInspectNamesAServersTool(t *testing.T) {
 	}
 	if titles["user"] != "Weigh the rye" || titles["calls"] != "mcp" || titles["results"] != "pantry weigh" {
 		t.Fatalf("titles: %v", titles)
+	}
+}
+
+func TestInspectListsAcrossVersions(t *testing.T) {
+	for _, lists := range [][]string{
+		{`<note kind="servers">- oven</note>`, `<note kind="skills">- proof</note>`},
+		{Tag("mcp_servers", nil, "- oven"), Tag("skills", nil, "- proof")},
+	} {
+		_, parts, err := Inspect(With(nil, log.Session{}, log.Input{Notes: lists}))
+		if err != nil || len(parts) != 3 || parts[1].Kind != "mcp" || parts[2].Kind != "skills" || parts[1].Text != lists[0] || parts[2].Text != lists[1] {
+			t.Fatalf("inspect: %+v, %v", parts, err)
+		}
 	}
 }

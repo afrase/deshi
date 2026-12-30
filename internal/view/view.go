@@ -127,6 +127,8 @@ func buildWith(records []log.Record, visit func(*builder, log.Record)) (*builder
 	path := sent(records)
 	b := &builder{by: pickedBy(records), open: map[string]string{}, skipped: map[string]bool{}}
 	b.dropped, b.shrunk, b.forgot = drops(path)
+	s, _ := sessionOf(records)
+	b.environment, b.folder = s.Environment, s.OriginalFolder()
 	for _, r := range path {
 		if err := b.add(r); err != nil {
 			return b, fmt.Errorf("record %d: %w", r.N, err)
@@ -228,6 +230,9 @@ func placeOf(d log.Drop) place {
 }
 
 type builder struct {
+	environment, folder string // fixed when the original chat was created
+	first               int64  // first input in the current view
+
 	by       log.By
 	shrunk   int64            // reasoning before this shrink doesn't fit
 	forgot   int64            // and none before this one is taken back
@@ -239,9 +244,12 @@ type builder struct {
 }
 
 func (b *builder) add(r log.Record) error {
+	if len(b.messages) == 0 {
+		b.first = r.N
+	}
 	switch body := r.Body.(type) {
 	case log.Compact:
-		b.say(b.input(r.N, log.Input{Files: body.Files, Images: body.Images, Text: body.Text})...)
+		b.say(b.input(r.N, log.Input{Told: body.Told, Files: body.Files, Images: body.Images, Text: body.Text})...)
 	case log.Input:
 		b.say(b.input(r.N, body)...)
 	case log.Reply:
@@ -256,11 +264,14 @@ func (b *builder) add(r log.Record) error {
 // input puts the user's own words last, since they are what to act on.
 func (b *builder) input(n int64, in log.Input) []Part {
 	var parts []Part
+	if text := b.place(n, in.Told); text != "" {
+		parts = append(parts, Part{Text: text})
+	}
 	for _, note := range in.Notes {
 		parts = append(parts, Part{Text: note})
 	}
 	for _, f := range in.Files {
-		parts = append(parts, Part{Text: Note("instructions", [][2]string{{"file", f.Path}}, f.Text)})
+		parts = append(parts, Part{Text: instructions(f, b.environment == "")})
 	}
 	parts = append(parts, b.pictures(n, in.Images)...)
 	if !blank(in.Text) {

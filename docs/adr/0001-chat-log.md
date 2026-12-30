@@ -20,6 +20,13 @@ from the log. [The API adapters](../../internal/api) encode it for the
 selected server. Given the same log and connection settings, deshi
 produces the same request bytes.
 
+Format 4 records the original system and start date separately from the
+prompt. Deshi builds the environment block from that record and the
+folder changes on the current path. Older writers would omit this block
+and render instruction files differently, so they may only read new
+logs. Chats without the separate environment, including their forks,
+keep the old file wrappers. Deshi replays stored notes verbatim.
+
 Only these operations change which earlier content the model sees.
 Each adds a record to the log.
 

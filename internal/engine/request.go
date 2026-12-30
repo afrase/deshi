@@ -71,6 +71,9 @@ func sameTexts(a, b []log.File) bool {
 }
 
 func (s *Session) instructions(limit int) []log.File {
+	if allow := s.h.config.ProjectInstructions; allow != nil && !allow(s.first.Folder) {
+		return nil
+	}
 	found, err := instructions.Read(s.first.Folder, limit)
 	if err != nil {
 		s.h.config.Log.Warn("not all instruction files were read", "chat", s.id, "error", err)
@@ -100,7 +103,7 @@ func (s *Session) send() {
 	more := t.plan.LeftOut(t.trial)
 	if t.summary != nil {
 		why, noCalls = log.ForCompact, t.summary.noCalls
-		more = append(more, log.Input{Notes: []string{view.Note("compact", nil, notes.Joined(" ", compactText, t.summary.hint))}})
+		more = append(more, log.Input{Notes: []string{view.Tag("compact", nil, notes.Joined(" ", compactText, t.summary.hint))}})
 	}
 	request, tokens, err := s.request(s.records, t.conn, t.plan.Options, noCalls, more...)
 	if err != nil {

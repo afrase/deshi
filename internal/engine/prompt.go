@@ -32,7 +32,7 @@ type Image struct {
 }
 
 // Note is a fact for the model that the user didn't write. The model gets it
-// as <note kind="..." name="value">text</note>.
+// as a block named by Kind, with Text between the tags on its own line.
 type Note struct {
 	Kind  string
 	Attrs [][2]string // names and values
@@ -45,17 +45,17 @@ func tools() []log.Tool {
 		Name: log.Bash,
 		Description: "Runs a command with bash in the chat's folder and returns stdout, stderr and the exit code. " +
 			"Every call is a new shell with no input and no terminal. " +
-			"After `wait` seconds the command goes on in the background and you get a note when it ends. " +
+			"After `wait` seconds it continues in the background. A <job> block gives its output path; another reports when it ends. " +
 			"Start servers this way with a short wait, not with &.",
 		Schema: json.RawMessage(`{"type":"object",` +
 			`"properties":{"command":{"type":"string"},"wait":{"type":"integer","description":"Seconds. Default 120."}},` +
 			`"required":["command"],"additionalProperties":false}`),
 	}, {
 		Name: mcp,
-		Description: "Uses the tool servers that the servers notes name. " +
-			"With `server` alone it lists that server's tools. " +
-			"With `tool` too it explains that tool and its arguments. " +
-			"With `arguments` too it calls the tool.",
+		Description: "Use a server from <mcp_servers>. " +
+			"Pass `server` to list tools. " +
+			"Add `tool` for its description and argument schema. " +
+			"Add `arguments` to call it.",
 		Schema: json.RawMessage(`{"type":"object",` +
 			`"properties":{"server":{"type":"string"},"tool":{"type":"string"},` +
 			`"arguments":{"type":"object","description":"The tool's own arguments; {} if it takes none."}},` +
@@ -85,7 +85,7 @@ func (p Prompt) input(dir string) (log.Input, error) {
 		return in, errors.New("the message is empty")
 	}
 	for _, n := range p.Notes {
-		in.Notes = append(in.Notes, view.Note(n.Kind, n.Attrs, n.Text))
+		in.Notes = append(in.Notes, view.Tag(n.Kind, n.Attrs, n.Text))
 	}
 	for _, i := range p.Images {
 		image, err := i.save(dir)

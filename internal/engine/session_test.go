@@ -47,7 +47,9 @@ func TestATurn(t *testing.T) {
 	want := `started
 options
 turn
-input <note kind="weather" at="noon">Rain</note>|Which flour?
+input <weather at="noon">
+Rain
+</weather>|Which flour?
 request
 reply tool_use I'll look.
 command
@@ -76,7 +78,7 @@ end done`
 	first := string(b.posts()[0].Body)
 	for _, want := range []string{
 		`"effort":"high"`, `"max_tokens":8000`, `"type":"adaptive"`, "Use rye.", "Which flour?", `"media_type":"image/png"`,
-		`"system":"You are a coding agent working with a user in ` + b.folder + `, on `, `not typed by the user."`,
+		`"system":"You are a coding agent.\n`, `ends your turn."`, `<environment>\ncwd: ` + b.folder + `\nsystem: `,
 	} {
 		if !strings.Contains(first, want) {
 			t.Errorf("the first request has no %s:\n%s", want, first)
@@ -146,7 +148,7 @@ func TestTheHostAddsToTheSystemPrompt(t *testing.T) {
 	c.fork(0, "").asks("Bake again")
 	b.create().asks("Bake")
 	posts := b.posts()
-	for i, want := range []string{`by the user.\n\nThis chat runs in a bakery.\nFrom the user: use rye."`, `use rye."`, `by the user."`} {
+	for i, want := range []string{`ends your turn.\n\nThis chat runs in a bakery.\nFrom the user: use rye."`, `use rye."`, `ends your turn."`} {
 		if !strings.Contains(string(posts[i].Body), want) {
 			t.Errorf("request %d has no %s:\n%s", i+1, want, posts[i].Body)
 		}
@@ -215,10 +217,10 @@ func TestAnEmptyReply(t *testing.T) {
 		steps []fake.Step
 		want  string
 	}{
-		"once":           {[]fake.Step{bake, fake.Reply{}, fake.Reply{fake.Text("Baked.")}}, "reply end\ninput <note kind=\"continue\">Go on from where you stopped.</note>|\nrequest\nreply end Baked.\nend done"},
-		"twice":          {[]fake.Step{bake, fake.Reply{fake.Thinking("Hm")}, fake.Reply{}}, "stopped.</note>|\nrequest\nreply end\n" + "end done"},
+		"once":           {[]fake.Step{bake, fake.Reply{}, fake.Reply{fake.Text("Baked.")}}, "reply end\ninput <continue>\nGo on from where you stopped.\n</continue>|\nrequest\nreply end Baked.\nend done"},
+		"twice":          {[]fake.Step{bake, fake.Reply{fake.Thinking("Hm")}, fake.Reply{}}, "stopped.\n</continue>|\nrequest\nreply end\n" + "end done"},
 		"now and again":  {[]fake.Step{fake.Reply{}, bake, fake.Reply{}, fake.Reply{fake.Text("Baked.")}}, "reply end Baked.\nend done"},
-		"without a call": {[]fake.Step{fake.Reply{}, fake.Reply{}}, "input Bake\nrequest\nreply end\ninput <note kind=\"continue\">Go on from where you stopped.</note>|\nrequest\nreply end\n" + "end done"},
+		"without a call": {[]fake.Step{fake.Reply{}, fake.Reply{}}, "input Bake\nrequest\nreply end\ninput <continue>\nGo on from where you stopped.\n</continue>|\nrequest\nreply end\n" + "end done"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil, c.steps...)
@@ -255,7 +257,7 @@ data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}
 	got := told(c.closeAndCompare())
 	for _, want := range []string{
 		"reply length One\nresult c1 not run [not run: the reply was cut at its length limit]\nresult c2 not run [not run: the reply was cut at its length limit]\n" +
-			"request\nreply length\ninput <note kind=\"cut\">Your reply was cut at its length limit, inside a tool call. That call was not run.</note>|\n" +
+			"request\nreply length\ninput <cut>\nYour reply was cut at its length limit, inside a tool call. That call was not run.\n</cut>|\n" +
 			"request\nreply tool_use\ncommand\nresult c3 ended short",
 		"result c9 not run [not run: the reply was cut at its length limit]\nend length\nturn",
 	} {
@@ -310,7 +312,9 @@ request
 reply length One
 end length
 turn
-input <note kind="continue">Go on from where you stopped.</note>|
+input <continue>
+Go on from where you stopped.
+</continue>|
 request
 reply end Two.
 end done

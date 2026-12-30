@@ -142,7 +142,7 @@ func TestViewImageOldChat(t *testing.T) {
 	b.must(err)
 	first, rest, _ := strings.Cut(string(data), "\n")
 	old, _, _ := strings.Cut(first, `,{"name":"view_image"`)
-	b.must(os.WriteFile(path, []byte(strings.Replace(old, `"v":3`, `"v":2`, 1)+"]}\n"+rest), 0o600))
+	b.must(os.WriteFile(path, []byte(strings.Replace(old, `"v":4`, `"v":2`, 1)+"]}\n"+rest), 0o600))
 	s, err := b.Open(t.Context(), c.id)
 	b.must(err)
 	c = b.watch(s)

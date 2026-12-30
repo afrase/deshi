@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	unseen = ": not connected yet: call mcp with this server to see its tools"
-	left   = ": no longer available"
+	changed = " (server changed)"
+	left    = ": no longer available"
 )
 
 // project writes the .mcp.json of the chats' folder, "" for none.
@@ -47,10 +47,8 @@ func TestTheServersOfTheFilesChange(t *testing.T) {
 		t.Helper()
 		c.asks(what)
 		notes := c.serverNotes()
-		if want != "" && !strings.HasPrefix(want, "-") {
+		if want != "" {
 			want = noted(want)
-		} else if want != "" {
-			want = `<note kind="servers">` + want[1:] + `</note>`
 		}
 		if got := notes[len(notes)-1]; got != want {
 			t.Errorf("%s: told %q, not %q", what, got, want)
@@ -58,52 +56,52 @@ func TestTheServersOfTheFilesChange(t *testing.T) {
 	}
 	now("nothing", "")
 	b.must(b.SaveMCPServer(shop))
-	now("a new one", "shop"+unseen)
+	now("a new one", "- shop")
 	now("nothing new", "")
 	shop.Args = []string{"--rye"}
 	b.must(b.SaveMCPServer(shop))
-	now("other arguments", "shop"+unseen)
+	now("other arguments", "- shop"+changed)
 	shop.Env, shop.Timeout = map[string]string{"KEY": "x"}, time.Minute
 	b.must(b.SaveMCPServer(shop))
 	now("another key", "")
 	b.project(`"shed": {"command": "shed"}, "counter": {"command": "x"}, "off": {"command": "x", "enabled": false}, "bad": {"type": "sse"}`)
-	now("a project's", "shed"+unseen)
+	now("a project's", "- shed")
 	b.project(`"shed": {"command": "shed"}, "shop": {"command": "shop of the project"}`)
-	now("a project's in place of the user's", "shop"+unseen)
+	now("a project's in place of the user's", "- shop"+changed)
 	allowed.Store(false)
-	now("the project isn't allowed any more", "shed"+left+"\nshop"+unseen)
+	now("the project isn't allowed any more", "shed"+left+"\n- shop"+changed)
 	allowed.Store(true)
 	b.project(`"shed`)
 	now("a file that is being written", "")
 	b.project("")
 	now("none", "")
 	b.must(b.TurnMCPServer("shop", false))
-	now("off", "-shop"+left)
+	now("off", "shop"+left)
 	b.must(b.TurnMCPServer("shop", true))
-	now("on", "shop"+unseen)
+	now("on", "- shop")
 	whole, err := os.ReadFile(b.servers.Path())
 	b.must(err)
 	b.must(os.WriteFile(b.servers.Path(), whole[:len(whole)/2], 0o600))
 	now("half a file", "")
 	b.must(os.WriteFile(b.servers.Path(), whole, 0o600))
 	c.Serve(&oven{name: "Shop"}) // of the host, and it comes first
-	now("one of the host with that name", "Shop: It has no tools.\nshop"+left)
+	now("one of the host with that name", "- Shop\nshop"+left)
 	c.Serve()
-	now("gone again", "Shop"+left+"\nshop"+unseen)
+	now("gone again", "Shop"+left+"\n- shop")
 	b.checkPrefixes()
 
 	b.must(b.DeleteMCPServer("shop"))
-	now("deleted", "-shop"+left)
+	now("deleted", "shop"+left)
 	c.rewind(find(t, c.history(), says("deleted")))
 	b.must(c.SetOptions(t.Context(), Options{Connection: "work", Model: "gardener-1"}))
-	now("told again after a rewind, to another model", "-shop"+left)
+	now("told again after a rewind, to another model", "shop"+left)
 	b.must(b.SaveMCPServer(shop))
 	c = c.fork(0, "")
-	now("in a fork", "shop"+unseen)
+	now("in a fork", "- shop")
 	c.compact("", true)
 	c.wait("compaction", func(events []Event) bool { return count[Compacted](events, nil) > 0 && c.quiet() })
 	now("after a compaction", "")
-	if last := string(b.last().Body); strings.Count(last, "shop"+unseen) != 1 {
+	if last := string(b.last().Body); strings.Count(last, "- shop") != 1 {
 		t.Errorf("the model gets %s", last)
 	}
 }

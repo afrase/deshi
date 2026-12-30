@@ -29,20 +29,21 @@ import (
 
 // Config is what a Harness needs of the program around it.
 type Config struct {
-	Home           string
-	Env            func(session string) []string
-	Log            *slog.Logger
-	HTTP           *http.Client
-	Program        string
-	Prompt         func() string
-	System         func() string
-	Instructions   func(prompt.Data) (string, error)
-	Fit            func(Image) (Image, error)
-	ServerNames    []string
-	ProjectServers func(folder string) bool
-	Catalog        string
-	UseCatalog     func() bool
-	Cache          Cache
+	Home                string
+	Env                 func(session string) []string
+	Log                 *slog.Logger
+	HTTP                *http.Client
+	Program             string
+	Prompt              func() string
+	System              func() string
+	Instructions        func(prompt.Data) (string, error)
+	ProjectInstructions func(folder string) bool
+	Fit                 func(Image) (Image, error)
+	ServerNames         []string
+	ProjectServers      func(folder string) bool
+	Catalog             string
+	UseCatalog          func() bool
+	Cache               Cache
 }
 
 // Harness has the chats and connections of one folder. It may be used by
@@ -139,7 +140,8 @@ func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Sessio
 		}
 	}
 
-	system, err := h.config.systemText(folder, time.Now())
+	data := facts(folder, h.config.Program, time.Now())
+	system, err := h.config.systemText(data)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +151,10 @@ func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Sessio
 	if h.closed {
 		return nil, ErrClosed
 	}
-	l, first, err := log.Create(h.sessions(), log.Session{Folder: folder, System: system, Tools: tools()})
+	l, first, err := log.Create(h.sessions(), log.Session{
+		Folder: folder, System: system, Tools: tools(),
+		Environment: "system: " + data.System + "\nstarted: " + data.Date,
+	})
 	if err != nil {
 		return nil, err
 	}

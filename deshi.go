@@ -41,6 +41,11 @@ type Config struct {
 	// gets. A host can use prompt.Render for a user's own template. An error
 	// stops Create before the chat is written.
 	Instructions func(prompt.Data) (string, error)
+	// ProjectInstructions decides whether to read AGENTS.md or CLAUDE.md
+	// for the first message, a change of folder or a compaction. nil: always.
+	// It runs on the session goroutine and must not call back into the session.
+	// It does not control skills or prevent the model from reading files.
+	ProjectInstructions func(folder string) bool
 	// Fit makes a picture that a tool gave small enough for a server, or fails if
 	// it can't be read. The model gets the name of the file then. nil sends every
 	// picture as it is.
@@ -93,8 +98,8 @@ func New(c Config) (*Harness, error) {
 // It is a Go text template over prompt.Data. See prompt.System for the
 // placeholders that older prompts used.
 //
-// It also says what text in <note> tags is. The harness tells the model what
-// happened in such notes, so another prompt should say it too.
+// The working directory, system and start date are separate from the
+// prompt. They accompany the first message, including after compaction.
 func DefaultPrompt() string { return engine.DefaultPrompt() }
 
 // Info is what a list shows of a chat.

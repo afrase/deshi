@@ -13,7 +13,7 @@ import (
 const mostNamed = 3
 
 const (
-	skillsText    = "Skills are reusable instructions. Read a SKILL.md with bash when useful. Relative paths start in its folder."
+	skillsText    = "Read SKILL.md when useful. Paths are relative to its folder."
 	newSkillsText = "New or changed skills."
 	forgotText    = "Earlier skill text was compacted."
 )
@@ -130,7 +130,7 @@ func SkillDisclosure(k Known, seen *SkillsSeen, limit int, display map[string]st
 	if len(lines) == 0 {
 		return "", nil
 	}
-	return view.Note("skills", nil, strings.Join(lines, "\n")), told
+	return view.Tag("skills", nil, strings.Join(lines, "\n")), told
 }
 
 // CanWait says whether there is nothing to tell but skills that are gone. Those are

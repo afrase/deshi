@@ -11,15 +11,15 @@ import (
 	"github.com/afrase/deshi/internal/skills"
 )
 
-const goneSkills = `<note kind="skills">No longer available: `
+const goneSkills = "<skills>\nNo longer available: "
 
 // listed is the first note on skills with these lines, as the model gets it.
 func listedSkills(lines string) string {
-	return `<note kind="skills">` + skillsText + "\n" + lines + "</note>"
+	return "<skills>\n" + skillsText + "\n" + lines + "\n</skills>"
 }
 
 func changedSkills(lines string) string {
-	return `<note kind="skills">` + newSkillsText + "\n" + lines + "</note>"
+	return "<skills>\n" + newSkillsText + "\n" + lines + "\n</skills>"
 }
 
 func inPlace(place, lines string) string { return skillHeading(place) + "\n" + lines }
@@ -70,15 +70,15 @@ func TestSkillsNote(t *testing.T) {
 		"its text is another":           {knows(proof, tidy), sees(edited, tidy), changedSkills(inPlace(near, "- proof: Checks it all.")), "proof"},
 		"its place is another":          {knows(proof), sees(mine), changedSkills(inPlace(far, checks)), "proof"},
 		"another one of that name":      {knows(proof), sees(broken, mine), changedSkills(inPlace(far, checks)), "proof"},
-		"one is gone":                   {knows(proof, tidy), sees(tidy), goneSkills + "proof</note>", "-proof"},
-		"all are gone":                  {knows(proof, tidy), sees(), goneSkills + "proof, tidy</note>", "-proof -tidy"},
-		"one is off":                    {knows(proof), sees(off, hidden), goneSkills + "proof</note>", "-proof"},
-		"one is broken":                 {knows(proof), sees(broken), goneSkills + "proof</note>", "-proof"},
-		"one is only for the user":      {knows(proof), sees(user), goneSkills + "proof</note>", "-proof"},
+		"one is gone":                   {knows(proof, tidy), sees(tidy), goneSkills + "proof\n</skills>", "-proof"},
+		"all are gone":                  {knows(proof, tidy), sees(), goneSkills + "proof, tidy\n</skills>", "-proof -tidy"},
+		"one is off":                    {knows(proof), sees(off, hidden), goneSkills + "proof\n</skills>", "-proof"},
+		"one is broken":                 {knows(proof), sees(broken), goneSkills + "proof\n</skills>", "-proof"},
+		"one is only for the user":      {knows(proof), sees(user), goneSkills + "proof\n</skills>", "-proof"},
 		"one goes and one comes":        {knows(proof), sees(tidy), changedSkills(inPlace(far, tidies) + "\nNo longer available: proof"), "-proof tidy"},
 		"one can't be read now":         {knows(proof), partly(away), "", ""},
 		"a place can't be read now":     {knows(proof, tidy), partly(tidy), "", ""},
-		"nor can another one's":         {knows(proof, tidy), partly(off), goneSkills + "proof</note>", "-proof"},
+		"nor can another one's":         {knows(proof, tidy), partly(off), goneSkills + "proof\n</skills>", "-proof"},
 		"after a compaction":            {Known{Forgot: true}, sees(proof), listedSkills(inPlace(near, checks) + "\n" + forgotText), "proof"},
 		"new ones when all were gone":   {knows(), sees(tidy), changedSkills(inPlace(far, tidies)), "tidy"},
 		"never known and not available": {Known{}, sees(off, broken, user), "", ""},
@@ -146,7 +146,7 @@ func TestSkillsThatWait(t *testing.T) {
 	// One that has no room any more can't be told as changed. So the model shall not go
 	// on by what it knows of it, until there is room again.
 	seen.Found[299].State = "edited"
-	if got := tell(3000); got != goneSkills+"loaf-299</note>" {
+	if got := tell(3000); got != goneSkills+"loaf-299\n</skills>" {
 		t.Errorf("an edit without room is told as %s", got)
 	}
 	if again := tell(3000); again != "" {

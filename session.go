@@ -41,8 +41,8 @@ type Prompt struct {
 type Image = engine.Image
 
 // Note is a fact for the model that the user didn't write. The model gets it
-// as <note kind="..." name="value">text</note>. Attrs holds the name and
-// value pairs.
+// as a block with Kind as the tag name and Attrs as name/value pairs. For
+// example, Kind "open file" becomes <open_file>. Text starts on a new line.
 type Note = engine.Note
 
 // Answer holds the model's Text and the Usage of all requests it took.

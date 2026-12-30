@@ -156,7 +156,7 @@ func (s *Session) Fork(ctx context.Context, at int64, folder string) (*Session, 
 		to = p.to
 	}
 	first := log.Session{
-		Folder: folder, System: s.first.System, Tool: s.first.Tool, Tools: s.first.Tools,
+		Folder: folder, Environment: s.first.Environment, System: s.first.System, Tool: s.first.Tool, Tools: s.first.Tools,
 		From: &log.From{
 			ID: s.id, At: to,
 			Commands: notes.KnownOn(records[:to]).LeftOut || slices.ContainsFunc(records[to:], notes.IsCommand),

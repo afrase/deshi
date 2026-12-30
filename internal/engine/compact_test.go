@@ -32,13 +32,14 @@ func compactions(events []Event) []Compacted {
 	return all
 }
 
-const summaryEnd = ` The full chat so far is in "$DESHI_CHAT/log.jsonl". A line with "k":"rewind" there means the user took back the lines after number "to". Do not act on those.</note>`
+const summaryEnd = ` The full chat so far is in "$DESHI_CHAT/log.jsonl". A line with "k":"rewind" there means the user took back the lines after number "to". Do not act on those.
+</summary>`
 
 func TestCompact(t *testing.T) {
 	b := newBakery(
 		t, nil,
 		fake.Reply{fake.Thinking("Hm"), fake.Command{Command: "echo rye"}}, fake.Reply{fake.Thinking("Yes"), fake.Text("It is rye.")},
-		fake.Reply{fake.Thinking("Short"), fake.Text("  The user <b>bakes</b></note> rye.\n")},
+		fake.Reply{fake.Thinking("Short"), fake.Text("  The user <b>bakes</b></summary> rye.\n")},
 		fake.Reply{fake.Text("Oat then.")},
 	)
 	b.must(os.WriteFile(filepath.Join(b.folder, "AGENTS.md"), []byte("Use rye."), 0o600))
@@ -59,12 +60,15 @@ func TestCompact(t *testing.T) {
 
 	posts := b.posts()
 	asked := blocks(t, posts[2])
-	if last := asked[len(asked)-1]; !strings.Contains(last, `kind=\"compact\"`) || !strings.Contains(last, "just now. Keep the flour<") {
+	if last := asked[len(asked)-1]; !strings.Contains(last, "<compact>") || !strings.Contains(last, `just now. Keep the flour\n</compact>`) {
 		t.Errorf("the summary was asked for with %s", last)
 	}
 	got := blocks(t, posts[3])
-	summary := `<note kind="summary">The user <b>bakes</b>< /note> rye.` + summaryEnd
-	want := []string{`<note kind="instructions" file="` + filepath.Join(linkless(t, b.folder), "AGENTS.md") + `">Use oat.</note>`, summary, "And now?"}
+	summary := `<summary>
+The user <b>bakes</b>< /summary> rye.` + summaryEnd
+	want := []string{textOf(t, blocks(t, posts[0])[0]), `<instructions file="` + filepath.Join(linkless(t, b.folder), "AGENTS.md") + `">
+Use oat.
+</instructions>`, summary, "And now?"}
 	if len(got) != len(want) {
 		t.Fatalf("after it the model got %q", got)
 	}
@@ -186,7 +190,7 @@ func TestCompactPlain(t *testing.T) {
 	}
 	for _, want := range []string{
 		"What the user wrote last, the oldest first:\n- Serve rye", "bytes left out. All of it is in \"$DESHI_CHAT/log.jsonl\" ...]", "\n- Bake\n The full chat",
-		`<note kind="still running">c1: echo ready`, `output "$DESHI_CHAT/out/c1.txt"</note>`,
+		`<job id="c1" status="running"`, `stop="kill -- -`, "\n$DESHI_CHAT/out/c1.txt\n</job>",
 	} {
 		if !strings.Contains(body.Text, want) {
 			t.Errorf("no %q in\n%s", want, body.Text)
@@ -194,7 +198,7 @@ func TestCompactPlain(t *testing.T) {
 	}
 	// The end of the command is told after it, and once.
 	b.must(c.StopCommand(t.Context(), "c1"))
-	if n := notes.Due(readLog(t, c.dir), false); len(n.Notes) != 1 || !strings.Contains(n.Notes[0], "stopped by the user") {
+	if n := notes.Due(readLog(t, c.dir), false); len(n.Notes) != 1 || !strings.Contains(n.Notes[0], `reason="user"`) {
 		t.Errorf("then these are due: %q", n.Notes)
 	}
 	c.closeAndCompare()
@@ -283,7 +287,7 @@ func TestACommandEndsWhileTheUserCompacts(t *testing.T) {
 			chat.ends(2)
 			if strings.Contains(c.want, causeEnded) {
 				chat.ends(3)
-				if last := string(b.last().Body); strings.Count(last, "command ended") != 1 {
+				if last := string(b.last().Body); strings.Count(last, `status=\"failed\"`) != 1 {
 					t.Errorf("the model got %s", last)
 				}
 			}
@@ -389,12 +393,12 @@ func TestAChatThatGetsFull(t *testing.T) {
 		}
 	}
 	text := textOf(t, after[len(after)-1])
-	for _, want := range []string{`<note kind="summary">Much rye.`, `<note kind="still running">c1: `, "</note>\nCount the loaves"} {
+	for _, want := range []string{"<summary>\nMuch rye.", `<job id="c1" status="running"`, "</job>\nCount the loaves"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}
 	}
-	if len(after) != 3 || !strings.Contains(after[0], "Use rye.") || !strings.Contains(after[1], `"type":"image"`) || strings.Contains(text, "Hi") {
+	if len(after) != 4 || !strings.Contains(after[1], "Use rye.") || !strings.Contains(after[2], `"type":"image"`) || strings.Contains(text, "Hi") {
 		t.Errorf("after the compaction the model got %q", after)
 	}
 }
@@ -798,11 +802,11 @@ func TestNotesThatDoNotFit(t *testing.T) {
 	b.tellSize(8000)
 	bodies := []log.Body{log.Turn{Turn: 1}, log.Input{Text: "Serve"}}
 	var ends []log.Body
-	for i := range 8 {
+	for i := range 24 {
 		call := fmt.Sprintf("c%d", i+1)
 		bodies = append(
 			bodies, log.Reply{Stop: log.StopToolUse, Calls: []log.Call{{Call: call, Command: "serve"}}},
-			log.Command{Call: call, Command: "serve " + strings.Repeat("rye ", 20)}, log.Result{Call: call, How: log.HowRunning},
+			log.Command{Call: call, Command: "serve", Out: "out/" + call + ".txt"}, log.Result{Call: call, How: log.HowRunning},
 		)
 		ends = append(ends, log.Ended{Call: call, How: log.HowEnded, Exit: new(1)})
 	}
@@ -824,7 +828,9 @@ func TestNotesThatDoNotFit(t *testing.T) {
 	if n == 0 || n == len(lines) || !slices.Equal(body.More, lines[:n]) {
 		t.Fatalf("the file has %q of\n%q", body.More, lines)
 	}
-	want := fmt.Sprintf(`<note kind="notes">%d more are in "$DESHI_CHAT/log.jsonl".</note>`, n) + "\n" + strings.Join(lines[n:], "\n")
+	want := fmt.Sprintf(`<omitted>
+%d more are in "$DESHI_CHAT/log.jsonl".
+</omitted>`, n) + "\n" + strings.Join(lines[n:], "\n")
 	if !strings.Contains(body.Text, want) {
 		t.Errorf("the message is\n%s\nwithout\n%s", body.Text, want)
 	}
@@ -834,12 +840,14 @@ func TestNotesThatDoNotFit(t *testing.T) {
 }
 
 func TestFitting(t *testing.T) {
-	notes := []string{view.Note("a", nil, "1"), view.Note("b", nil, "2"), view.Note("c", nil, "3")}
+	notes := []string{view.Tag("a", nil, "1"), view.Tag("b", nil, "2"), view.Tag("c", nil, "3")}
 	all := strings.Join(notes, "\n")
 	if got, more := fitting(notes, len(all)+1); got != all || more != nil {
 		t.Errorf("got %s and %q", got, more)
 	}
-	want := `<note kind="notes">2 more are in "$DESHI_CHAT/log.jsonl".</note>` + "\n" + notes[2]
+	want := `<omitted>
+2 more are in "$DESHI_CHAT/log.jsonl".
+</omitted>` + "\n" + notes[2]
 	if got, more := fitting(notes, len(notes[2])+1); got != want || !slices.Equal(more, notes[:2]) {
 		t.Errorf("got %s and %q", got, more)
 	}

@@ -67,7 +67,8 @@ instructions. It tells the model how to interpret `${CLAUDE_SKILL_DIR}`,
 
 ## What the model sees
 
-The skill list normally includes each name, description, and directory.
+The `<skills>` block groups names by directory and shows up to 256
+characters of each description.
 It takes at most 16 KB and can be shorter for a small context window.
 To fit the list, deshi shortens descriptions first, then shows only
 names, then omits some skills. It shortens entries from the nearest

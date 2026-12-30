@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,17 +16,17 @@ import (
 var christmas = time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 
 func TestTheDefaultPrompt(t *testing.T) {
-	system := map[string]string{"darwin": "macOS", "linux": "Linux"}[runtime.GOOS]
-	first := fmt.Sprintf(
-		"You are a coding agent working with a user in /src/bakery, on %s (%s). This chat began on 2026-12-25.\n\nYou work", system, runtime.GOARCH,
-	)
+	const want = `You are a coding agent.
+Respond in the user’s language.
+Calling a tool returns its result and lets you continue.
+A reply without a tool call ends your turn.`
 	for name, c := range map[string]Config{"none": {}, "the default, given back": {Prompt: DefaultPrompt}} {
-		got, err := c.systemText("/src/bakery", christmas)
+		got, err := c.systemText(facts("/src/bakery", "shop", christmas))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(got, first) || strings.ContainsAny(got, "{}") {
-			t.Errorf("%s: %.200s", name, got)
+		if got != want {
+			t.Errorf("%s: got %q, want %q", name, got, want)
 		}
 	}
 }
@@ -46,7 +45,7 @@ func TestAnotherPrompt(t *testing.T) {
 		"none":             {Config{Prompt: text("")}, "/oven", ""},
 		"only the host's":  {Config{Prompt: text(""), System: text("Bake.")}, "/oven", "Bake."},
 	} {
-		if got, err := c.config.systemText(c.folder, christmas); err != nil || got != c.want {
+		if got, err := c.config.systemText(facts(c.folder, "shop", christmas)); err != nil || got != c.want {
 			t.Errorf("%s: got %q, %v", name, got, err)
 		}
 	}
@@ -105,7 +104,7 @@ func TestPromptFacts(t *testing.T) {
 			return prompt.Render(`{{.Program}}: {{.Weekday}}, {{.Date}} {{.Time}} {{.TimeZone}}`, d)
 		},
 	}
-	got, err := c.systemText(folder, christmas)
+	got, err := c.systemText(facts(folder, c.Program, christmas))
 	want := filepath.Base(root) + ": " + folder + " (" + runtime.GOOS + "/" + runtime.GOARCH + ")\n\n{{.Program}}\n\nshop: Friday, 2026-12-25 10:00:00 UTC"
 	if err != nil || got != want {
 		t.Errorf("got %q, %v, want %q", got, err, want)
@@ -127,4 +126,66 @@ func TestBadTemplateLeavesNoChat(t *testing.T) {
 			t.Errorf("created %v, %v", files, err)
 		}
 	}
+}
+
+// A host can leave out project files without losing its own instructions. A
+// compaction or a move must check again before reading from disk.
+func TestProjectInstructions(t *testing.T) {
+	shed := t.TempDir()
+	yes := fake.Reply{fake.Text("Yes.")}
+	b := newBakery(t, func(c *Config) {
+		c.ProjectInstructions = func(folder string) bool { return folder == shed }
+		c.Instructions = func(prompt.Data) (string, error) { return "Measure twice.", nil }
+	}, yes, yes, yes, yes)
+	b.must(os.WriteFile(filepath.Join(b.folder, "AGENTS.md"), []byte("Bake early."), 0o600))
+	b.must(os.WriteFile(filepath.Join(b.folder, "CLAUDE.md"), []byte("Bake late."), 0o600))
+	b.must(os.WriteFile(filepath.Join(shed, "CLAUDE.md"), []byte("Use oats."), 0o600))
+	c := b.create()
+	c.asks(strings.Repeat("Which flour? ", 100))
+	c.compact("", false)
+	c.ends(2)
+	c.asks("And now?")
+	c.fork(0, shed).asks("What about here?")
+	for i, r := range b.posts() {
+		text := string(r.Body)
+		if !strings.Contains(text, "Measure twice.") || strings.Contains(text, "Bake early.") || strings.Contains(text, "Bake late.") ||
+			strings.Contains(text, "Use oats.") != (i == 3) {
+			t.Errorf("unexpected instructions in request %d: %s", i+1, text)
+		}
+	}
+}
+
+func TestEnvironmentFollowsTheVisiblePath(t *testing.T) {
+	var start prompt.Data
+	b := newBakery(t, func(c *Config) {
+		c.Instructions = func(data prompt.Data) (string, error) { start = data; return "", nil }
+	}, yes, yes, yes, yes, yes, yes)
+	c := b.create()
+	check := func(first, moved string) {
+		t.Helper()
+		got := blocks(t, b.last())
+		want := "<environment>\ncwd: " + first + "\nsystem: " + start.System + "\nstarted: " + start.Date + "\n</environment>"
+		all := strings.Join(got, "")
+		if textOf(t, got[0]) != want || strings.Count(all, "<environment>") != 1 ||
+			(moved == "" && strings.Contains(all, "<cwd>")) || (moved != "" && strings.Count(all, `<cwd>\n`+moved+`\n</cwd>`) != 1) {
+			t.Errorf("expected %q, update %q; got %q", want, moved, got)
+		}
+	}
+	c.asks("Bake")
+	check(b.folder, "")
+	c.asks("Again")
+	check(b.folder, "")
+	other := t.TempDir()
+	fork := c.fork(0, other)
+	fork.asks("Where?")
+	check(b.folder, other)
+	fork.compact("", true)
+	fork.ends(4)
+	fork.asks("Now?")
+	check(other, "")
+	fork.rewind(find(t, fork.history(), says("Bake")))
+	fork.asks("Start again")
+	check(other, "")
+	fork.fork(0, b.folder).asks("Back")
+	check(other, b.folder)
 }

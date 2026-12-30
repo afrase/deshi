@@ -183,7 +183,7 @@ func TestBrokenLineOpensForReadingUpToIt(t *testing.T) {
 
 func TestNewerVersionIsOnlyRead(t *testing.T) {
 	dir, _ := newChat(t, t.TempDir())
-	data := bytes.Replace(readFile(t, dir), []byte(`"v":3`), []byte(`"v":4`), 1)
+	data := bytes.Replace(readFile(t, dir), []byte(`"v":4`), []byte(`"v":5`), 1)
 	writeFile(t, dir, data)
 	l, read := open(t, dir)
 	if len(read) != 10 {
@@ -203,7 +203,7 @@ func TestNewerVersionWithAnotherFirstLine(t *testing.T) {
 	root := t.TempDir()
 	dir, records := newChat(t, root)
 	_, rest, _ := bytes.Cut(readFile(t, dir), []byte("\n"))
-	first := `{"n":1,"t":"2026-12-24T12:00:00Z","k":"session","tool":[],"system":[{"text":"You garden."}],"v":4,"id":"a","folder":"/src/garden"}`
+	first := `{"n":1,"t":"2026-12-24T12:00:00Z","k":"session","tool":[],"system":[{"text":"You garden."}],"v":5,"id":"a","folder":"/src/garden"}`
 	writeFile(t, dir, append([]byte(first+"\n"), rest...))
 	l, read := open(t, dir)
 	if err := l.ReadOnly(); err == nil || !strings.Contains(err.Error(), "newer version") {

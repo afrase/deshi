@@ -73,10 +73,10 @@ Use `deshi mcp check` to check all enabled servers. To check only one,
 give its name, as in `deshi mcp check garden`. A check connects to the
 server and reads its tool list.
 
-Until a chat or a check reaches a server, the model knows only its name.
-The next message tells the model about available tools. Changes to
-either configuration file also take effect with the next message,
-including in open chats.
+The first message lists server names, even for servers you already checked.
+The model can use `mcp` to list a server's tools and then inspect a tool's
+full description and input schema. Neither lookup runs a tool. Changes to
+servers and their tools take effect with the next message in open chats.
 
 Each chat connects to a server the first time the model inspects or
 calls it. deshi closes the connection when the chat closes, the server

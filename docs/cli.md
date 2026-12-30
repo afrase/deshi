@@ -14,7 +14,9 @@ deshi -p "The login test fails, fix it" --model work/MODEL
 Use the full name from `deshi models`, including the connection name and
 the slash. The CLI starts a new chat in the current directory. Each shell
 command starts a fresh Bash process there, without a terminal or stdin.
-When the CLI exits, it stops any commands that still run.
+A command that outlasts its wait continues in the background. The model
+gets a [job status and output path](library.md#background-commands).
+The CLI ends after one turn and stops any commands that still run.
 
 | Option | Effect |
 | --- | --- |
@@ -70,15 +72,28 @@ directory. In each directory it uses `AGENTS.md` if present, otherwise
 
 ## System prompt
 
-To customize the system prompt, save a copy of the default text.
+`deshi prompt` prints the entire default system prompt:
+
+```text
+You are a coding agent.
+Respond in the user’s language.
+Calling a tool returns its result and lets you continue.
+A reply without a tool call ends your turn.
+```
+
+The first message has a separate `<environment>` block with the working
+directory, OS, architecture and local start date. Deshi also includes
+project files as `<instructions file="…">`, lists skills in `<skills>`
+and names available servers in `<mcp_servers>`. It sends tool details
+only when the model asks. These blocks aren't part of the prompt file.
+
+To customize the prompt, save a copy:
 
 ```sh
 deshi prompt > prompt.txt
 ```
 
-Edit the file. Keep the explanation of `<note>` tags so the model can
-distinguish deshi's notes from your messages. The file is a
-[Go text template](https://pkg.go.dev/text/template). For example:
+Edit the file. It is a [Go text template](https://pkg.go.dev/text/template). For example:
 
 ```text
 Work in {{.Folder}} on {{.System}}. The chat began on {{.Date}}.

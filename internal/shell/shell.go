@@ -24,7 +24,6 @@ type Spec struct {
 	Dir     string   // where it runs, an absolute path
 	Env     []string // the whole environment; a few variables are added
 	Output  string   // the file to make for its output; it must not exist
-	Shown   string   // that file as the model is told of it
 
 	// Live gets the output as it is written; nil if nobody looks. The
 	// command's goroutine calls it: it must not block or call the Command.

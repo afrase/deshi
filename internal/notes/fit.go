@@ -14,6 +14,7 @@ import (
 // Limits for the list of skills.
 const (
 	MaxSkillList = 16 << 10 // the most that the list of skills takes, in bytes
+	mostAbout    = 256      // characters of a description in the initial list
 	leastAbout   = 40       // a description isn't cut to fewer characters; it goes before that
 )
 
@@ -64,7 +65,7 @@ func FitSkills(found []skills.Found, limit int) SkillList {
 			n = len(rest)
 		}
 		shelf := &skillShelf{lines: rest[:n], kept: n}
-		shelf.cut(skills.MaxDescription)
+		shelf.cut(mostAbout)
 		shelves, rest = append(shelves, shelf), rest[n:]
 	}
 
@@ -77,7 +78,7 @@ func FitSkills(found []skills.Found, limit int) SkillList {
 	}
 	asLongAsFits := func(s *skillShelf) {
 		left := limit - size() + s.size
-		s.cut(leastAbout + sort.Search(skills.MaxDescription-leastAbout, func(i int) bool {
+		s.cut(leastAbout + sort.Search(mostAbout-leastAbout, func(i int) bool {
 			s.cut(leastAbout + i + 1)
 			return s.size > left
 		}))
@@ -131,7 +132,7 @@ func (s *skillShelf) leaveOut() {
 func (s *skillShelf) heading() string { return skillHeading(s.lines[0].Place.Folder) }
 
 func skillHeading(folder string) string {
-	return "In " + ForBash(folder) + ", each in NAME/SKILL.md:"
+	return ForBash(folder) + "/NAME/SKILL.md:"
 }
 
 // ForBash gives a path as the model can put it in a command for bash, so that it

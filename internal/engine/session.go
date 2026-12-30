@@ -146,7 +146,7 @@ func (s *Session) Continue(ctx context.Context) error {
 		}
 		var in log.Input
 		if answered {
-			in.Notes = []string{view.Note("continue", nil, continueText)}
+			in.Notes = []string{view.Tag("continue", nil, continueText)}
 		}
 		return s.start("", in)
 	})

@@ -2,29 +2,11 @@ package notes
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/afrase/deshi/internal/orderedjson"
 )
-
-// Signature is a tool with its arguments, as bake(loaves: integer, flour?).
-func Signature(name string, schema json.RawMessage) string {
-	needed := required(schema)
-	var arguments []string
-	for _, p := range properties(schema) {
-		argument := p.Name
-		if !slices.Contains(needed, p.Name) {
-			argument += "?"
-		}
-		if kind := typeOf(p.Value); kind != "string" {
-			argument += ": " + kind
-		}
-		arguments = append(arguments, argument)
-	}
-	return OneLine(name + "(" + strings.Join(arguments, ", ") + ")")
-}
 
 // properties gives a schema's in the order they stand there. One that can't be
 // read has none.
@@ -52,41 +34,6 @@ func TakesNothing(schema json.RawMessage) bool {
 	_ = json.Unmarshal(schema, &s) // the same
 	more, isBool := s.AdditionalProperties.(bool)
 	return len(properties(schema)) == 0 && !more && (isBool || s.AdditionalProperties == nil)
-}
-
-// typeOf gives the type of an argument in one word. null beside another type is
-// left out: the argument may be missing then.
-func typeOf(schema json.RawMessage) string {
-	var s struct {
-		Type         any
-		Items        json.RawMessage
-		AnyOf, OneOf []json.RawMessage
-	}
-	_ = json.Unmarshal(schema, &s) // the same
-	var kinds []string
-	switch t := s.Type.(type) {
-	case string:
-		kinds = []string{t}
-	case []any:
-		for _, one := range t {
-			kinds = append(kinds, fmt.Sprint(one))
-		}
-	default:
-		for _, one := range slices.Concat(s.AnyOf, s.OneOf) {
-			kinds = append(kinds, typeOf(one))
-		}
-	}
-	if len(kinds) > 1 {
-		kinds = slices.DeleteFunc(kinds, func(kind string) bool { return kind == "null" })
-	}
-	switch {
-	case len(kinds) != 1:
-		return "any"
-	case kinds[0] == "array":
-		return typeOf(s.Items) + "[]"
-	default:
-		return kinds[0]
-	}
 }
 
 // OneLine keeps what a server says from looking like more than one line.

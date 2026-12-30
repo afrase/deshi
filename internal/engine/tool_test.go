@@ -79,8 +79,8 @@ func uses(arguments string) fake.Part { return fake.Call{Tool: "mcp", Arguments:
 // The definition goes into every request of a chat for good, so it changes only
 // on purpose.
 func TestTheToolForServers(t *testing.T) {
-	const want = `{"name":"mcp","description":"Uses the tool servers that the servers notes name. With ` + "`server`" + ` alone it lists that server's tools. ` +
-		"With `tool` too it explains that tool and its arguments. With `arguments` too it calls the tool." + `","input_schema":{"type":"object",` +
+	const want = `{"name":"mcp","description":"Use a server from <mcp_servers>. Pass ` + "`server`" + ` to list tools. ` +
+		"Add `tool` for its description and argument schema. Add `arguments` to call it." + `","input_schema":{"type":"object",` +
 		`"properties":{"server":{"type":"string"},"tool":{"type":"string"},"arguments":{"type":"object","description":"The tool's own arguments; {} if it takes none."}},` +
 		`"required":["server"],"additionalProperties":false}}`
 	b := newBakery(t, nil, fake.Reply{fake.Text("Yes.")})
@@ -106,7 +106,7 @@ func TestACallToAServer(t *testing.T) {
 		"no arguments needed": {`{"server":"oven","tool":"clean","arguments":{}}`, nil, "command\nresult c1 ended Baked.\n[done in T s]", []string{`clean{}`}},
 		"the list": {
 			`{"server":"oven"}`, nil,
-			"result c1 ended oven: The oven of the shop.\n- bake(loaves: integer, flour?): Bakes loaves. Never at night.\n- clean(): Cleans the oven.\n[to have one explained, give its name as `tool`]", nil,
+			"result c1 ended oven: The oven of the shop.\n- bake: Bakes loaves.\n- clean: Cleans the oven.\n[give `tool` without `arguments` for the full description and schema]", nil,
 		},
 		"a tool explained":          {`{"server":"oven","tool":"bake"}`, nil, "result c1 ended " + explained + schema + "\nTo call it, give its `arguments` too.", nil},
 		"arguments left empty":      {`{"server":"oven","tool":"bake","arguments":""}`, nil, "result c1 ended " + explained + schema + "\nTo call it, give its `arguments` too.", nil},

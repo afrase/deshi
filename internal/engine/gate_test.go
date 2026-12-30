@@ -30,7 +30,7 @@ func what(body string) string {
 	var has strings.Builder
 	for _, part := range [][2]string{
 		{"T", `"thinking":{"type":"adaptive"`}, {"E", `"output_config"`}, {"s", `"signature"`},
-		{" half", "taken out to save room"}, {" cut", "about to be cut down"}, {" anew", `<note kind=\"summary`},
+		{" half", "taken out to save room"}, {" cut", "about to be cut down"}, {" anew", "<summary>"},
 	} {
 		if strings.Contains(body, part[1]) {
 			has.WriteString(part[0])

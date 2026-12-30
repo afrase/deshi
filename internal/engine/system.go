@@ -11,35 +11,21 @@ import (
 	"github.com/afrase/deshi/prompt"
 )
 
-// defaultPrompt is rendered once, as the chat is created.
-const defaultPrompt = `You are a coding agent working with a user in {{.Folder}}, on {{.System}}. This chat began on {{.Date}}.
-
-You work in a loop. When you call tools, you get their results and can continue. A reply without a tool call ends your turn. Never end with a promise to do work you can do now.
-
-# While you work
-Do everything the user asked for and nothing more. Keep going until it's done. Find out what you can from files and commands. Reserve questions for things only the user can know or decide. If an approach fails, find out why and try another.
-
-Before your first tool call, say in one sentence what you'll do. Give brief updates when you learn something important, change course, get stuck or start a slow step. Send each update in the same reply as your next tool call.
-
-# When you finish
-Before you say a change works, run something that shows it. Say what you couldn't verify.
-
-The user may see only your final reply. Give the result and where to find it. If you're blocked, explain what you tried and what you need. Write in Markdown in the user's language.
-
-# Notes
-Text in <note> tags was added by the program that runs you, not typed by the user.`
+const defaultPrompt = `You are a coding agent.
+Respond in the user’s language.
+Calling a tool returns its result and lets you continue.
+A reply without a tool call ends your turn.`
 
 // DefaultPrompt is used when Config.Prompt is nil.
 func DefaultPrompt() string { return defaultPrompt }
 
 // systemText is what a new chat tells the model. Each chat keeps the text it
 // began with.
-func (c Config) systemText(folder string, now time.Time) (string, error) {
+func (c Config) systemText(data prompt.Data) (string, error) {
 	text := defaultPrompt
 	if c.Prompt != nil {
 		text = c.Prompt()
 	}
-	data := facts(folder, c.Program, now)
 	first, err := prompt.System(text, data)
 	if err != nil {
 		return "", fmt.Errorf("system prompt: %w", err)

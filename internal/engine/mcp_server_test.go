@@ -103,8 +103,8 @@ func numberIn(t *testing.T, text string) int {
 	return pid
 }
 
-// A server is started by the first call, not by the chat, and then the chat
-// knows its tools. So does the next chat, without a start.
+// A server starts on the first call, not when a chat opens. Even with a
+// cached list, the next chat gets only the name.
 func TestAServerOfTheUser(t *testing.T) {
 	for _, over := range []MCPKind{MCPLocal, MCPRemote} {
 		t.Run(string(over), func(t *testing.T) {
@@ -127,17 +127,17 @@ func TestAServerOfTheUser(t *testing.T) {
 			c.asks("And now?")
 			c.asks("Still?")
 			notes := c.serverNotes()
-			if notes[0] != noted("shop: not connected yet: call mcp with this server to see its tools") || notes[1] != "" || notes[3] != "" {
+			if notes[0] != noted("- shop") || notes[1] != "" || notes[3] != "" {
 				t.Errorf("it was told %q", notes)
 			}
-			if !strings.HasPrefix(notes[2], noted("shop: The shop of the meadow.\n- ask(): It does ask.")[:200]) || !strings.Contains(notes[2], "\n- echo(text, at?: integer, tone?): It does echo.") {
+			if notes[2] != noted("- shop (tools available)") {
 				t.Errorf("then it was told %q", notes[2])
 			}
 			b.checkPrefixes()
 			next := b.create()
 			next.asks("Hello")
-			if got := next.serverNotes(); got[0] != notes[2] {
-				t.Errorf("the next chat was told\n%s\nand not\n%s", got[0], notes[2])
+			if got := next.serverNotes(); got[0] != notes[0] {
+				t.Errorf("the next chat was told\n%s\nand not\n%s", got[0], notes[0])
 			}
 			if n := journal.Count("initialize"); n != 1 || journal.Count("echo rye") != 1 {
 				t.Errorf("it was asked %q", journal.Lines())
@@ -210,7 +210,7 @@ func TestAToolThatAppears(t *testing.T) {
 			t.Errorf("quiet=%v: got %q", quiet, got)
 		}
 		c.asks("And now?")
-		if got := c.serverNotes()[1]; !strings.Contains(got, "\n- extra_1(): One more") {
+		if got := c.serverNotes()[1]; got != noted("- shop (tools available)") {
 			t.Errorf("quiet=%v: told %q", quiet, got)
 		}
 	}
@@ -399,7 +399,7 @@ func TestTwoChatsWithOneServer(t *testing.T) {
 		notes := c.serverNotes()
 		return notes[len(notes)-1]
 	}
-	if got := last(one); !strings.Contains(got, "extra_1") {
+	if got := last(one); got != noted("- shop (tools changed)") {
 		t.Errorf("the one was told %q", got)
 	}
 	if got := last(two); got != "" {
@@ -417,7 +417,7 @@ func TestTwoChatsWithOneServer(t *testing.T) {
 	// A new one has never heard of the server.
 	three := b.create()
 	three.asks("Hello")
-	if got := last(three); !strings.Contains(got, "extra_1") {
+	if got := last(three); got != noted("- shop") {
 		t.Errorf("the third was told %q", got)
 	}
 }

@@ -88,6 +88,29 @@ and their [fields and JSON names](../internal/engine/event.go).
 - `deshi.TurnEnded` gives the outcome in `How`. Only `"done"` indicates
   success.
 
+### Background commands
+
+Use `deshi.CommandResult` and `deshi.CommandEnded` for your UI. When a
+command exceeds `wait`, `CommandResult.How` is `"running"`. The tool
+result ends with one `<job>` block giving the ID, PID, stop command and
+output path. There is no second running notification. Use `chat.Running()`
+and `chat.StopCommand(ctx, id)` to manage commands from the host.
+
+When a command ends, deshi gives the model a block like this:
+
+```text
+<job id="c1" status="completed" exit="0" time="11:06:12.347" duration="5.023s">
+$DESHI_CHAT/out/c1.txt
+</job>
+```
+
+`time` is the local time when the shell exited. `duration` is elapsed
+seconds, not time since handoff. Nonzero exits report `failed`. A stop
+reports `stopped` with a reason. Recovery reports `unknown` if the end
+wasn't observed, without inventing a time or exit code. Completions arrive
+in log order and can start a turn. A user stop doesn't start one. A fork
+reports inherited jobs as `elsewhere` and doesn't receive their completions.
+
 ## Control a turn
 
 | Method | When to use it |
@@ -167,16 +190,32 @@ to restore the original context.
 
 ## Customize the system prompt
 
-`Config.Prompt` replaces the first part of the system prompt. Start with
-`deshi.DefaultPrompt()` to keep its [Go template fields](cli.md#system-prompt)
-and its explanation of `<note>` tags. `Config.System` appends your program's
-instructions as literal text.
+The harness runs the tool loop. The host decides how to present results,
+when to request progress updates and what UI instructions the model needs.
+By default the library and CLI use the same [four lines](cli.md#system-prompt).
+`Config.Prompt` replaces them with a trusted Go template. Returning `""`
+omits them. `Config.System` appends your program's instructions as literal
+text. Nonempty parts are separated by a blank line.
 
 `Config.Instructions` can append a user's own instructions after that. It
 receives the same `prompt.Data` as the first part. Use `prompt.Check` to
 check a template before saving it, and `prompt.Render` to expand it here.
 Use only trusted templates. Pass the error back to stop `Create` without
 writing a chat. A chat and its forks keep the rendered text.
+
+The first visible message starts with `<environment>`, independently of the
+system prompt. A fork keeps the original start date and system. Moving to
+a different directory adds a `<cwd>` update without editing the copied
+messages. Compaction begins with one full block for the current directory.
+`Prompt.Notes` adds host context in order before the user's text. Each
+`Note.Kind` names its block (`open file` becomes `<open_file>`). Deshi
+escapes attribute values and breaks up closing tags inside the block.
+
+To skip automatic [project instructions](cli.md#project-instructions),
+return false from `Config.ProjectInstructions` for the chat directory.
+Deshi checks before the first message and when it reloads files after a
+move or compaction. The default is to read them. This setting does not
+remove earlier messages, disable skills or restrict shell access.
 
 ## Inspect local images
 
@@ -204,6 +243,11 @@ chat.Serve(shelf{}) // it has the methods Name, Tools and Call
 `Serve` replaces the host's current list of servers. Call it again after
 a fork or reopen. A host server takes precedence over a configured server
 with the same name. Reserve host names with `Config.ServerNames`.
+
+The first message lists server names in `<mcp_servers>`. Later messages
+report changes and removals. Deshi calls `Tools` to detect changes, so
+answer from memory. The model sees `about` only when it asks for the list
+of tools. Put host instructions in the system prompt, not in `about`.
 
 The model uses [one fixed tool](adr/0003-fixed-tools.md), `mcp`, to list,
 inspect, and call server tools. A call produces `deshi.CommandStarted`

@@ -33,6 +33,10 @@ var samples = []struct {
 			`"tools":[{"name":"bash"},{"name":"mcp","input_schema":{"type":"object"}}]}`,
 	},
 	{
+		Session{V: 4, ID: "d", Folder: "/src", System: "You bake.", Environment: "system: Linux (arm64)\nstarted: 2026-12-24"},
+		`"k":"session","v":4,"id":"d","folder":"/src","system":"You bake.","environment":"system: Linux (arm64)\nstarted: 2026-12-24"}`,
+	},
+	{
 		Options{
 			Connection: "work", API: "messages", URL: "https://api.example", Model: "baker-1", Effort: "high",
 			Window: 200000, Output: 64000, Adaptive: true, Unsure: true, Efforts: []string{"low", "high"}, Refused: "max",
@@ -112,6 +116,14 @@ var samples = []struct {
 		Result{Call: "c2", How: HowEnded, Text: "[done]", Failed: true, Images: []Image{{File: "img/ab.png", Type: "image/png", Bytes: 9}}, Asks: true, Out: "out/c2.txt"},
 		`"k":"result","call":"c2","how":"ended","text":"[done]","failed":true,` +
 			`"images":[{"file":"img/ab.png","type":"image/png","bytes":9}],"asks":true,"out":"out/c2.txt"}`,
+	},
+	{
+		Result{Call: "c3", How: HowRunning, JobBytes: 60, Text: "<job id=\"c3\" status=\"running\">\n$DESHI_CHAT/out/c3.txt\n</job>"},
+		`"k":"result","call":"c3","how":"running","text":"<job id=\"c3\" status=\"running\">\n$DESHI_CHAT/out/c3.txt\n</job>","job_bytes":60}`,
+	},
+	{
+		Ended{At: noon, Call: "c3", How: HowEnded, Exit: new(0), Took: 5023},
+		`"k":"ended","at":"2026-12-24T12:00:00Z","call":"c3","how":"ended","exit":0,"ms":5023}`,
 	},
 	{Ended{Call: "c1", How: HowStopped, Exit: new(143), Took: 9}, `"k":"ended","call":"c1","how":"stopped","exit":143,"ms":9}`},
 	{

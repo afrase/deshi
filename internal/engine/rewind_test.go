@@ -230,7 +230,7 @@ func TestRewindAfterStop(t *testing.T) {
 	c.say("Use rye")
 	c.ends(3)
 	posts := b.posts()
-	if got := blocks(t, posts[len(posts)-1]); len(got) != 3 || !strings.Contains(got[2], "Use rye") {
+	if got := blocks(t, posts[len(posts)-1]); len(got) != 4 || !strings.Contains(got[3], "Use rye") {
 		t.Errorf("the model got %q", got)
 	}
 	want := "end done\nrewind\nturn\ninput Use rye\nrequest\nreply end Rye it is.\nend done"
@@ -292,12 +292,12 @@ func TestAServerOutlivesARewind(t *testing.T) {
 
 	events := c.history()
 	got := told(events)
-	for note, times := range map[string]int{`kind="still running"`: 1, `kind="left out"`: 1, `kind="command ended"`: 1, "\nended c1": 1, "\ncommand": 1} {
+	for note, times := range map[string]int{`input <job id="c1" status="running"`: 1, "<left_out>": 1, `input <job id="c1" status="failed"`: 1, "\nended c1": 1, "\ncommand": 1} {
 		if n := strings.Count(got, note); n != times {
 			t.Errorf("%s is there %d times in\n%s", note, n, got)
 		}
 	}
-	if !strings.Contains(got, "\ninput <note kind=\"still running\">c1: echo ready;") {
+	if !strings.Contains(got, `input <job id="c1" status="running" pid="N" stop="kill -- -N">`) {
 		t.Errorf("the chat is\n%s", got)
 	}
 	// Its end was only told in this part, so it is told again.
@@ -306,7 +306,7 @@ func TestAServerOutlivesARewind(t *testing.T) {
 	c.say("Is it there?")
 	c.ends(7)
 	posts := b.posts()
-	if last := string(posts[len(posts)-1].Body); strings.Count(last, "command ended") != 1 || strings.Count(last, "still running") != 1 {
+	if last := string(posts[len(posts)-1].Body); strings.Count(last, `status=\"failed\"`) != 1 || strings.Count(last, `status=\"running\"`) != 1 {
 		t.Errorf("the model got %s", last)
 	}
 	c.sameWhenReadBack()
@@ -331,7 +331,7 @@ func TestARewoundChatIsQuiet(t *testing.T) {
 	c.ends(2)
 	posts := b.posts()
 	last := blocks(t, posts[len(posts)-1])
-	if len(last) != 4 || !strings.Contains(last[3], "command ended") {
+	if len(last) != 5 || !strings.Contains(last[4], `status=\"failed\"`) {
 		t.Errorf("the model got %q", last)
 	}
 	c.sameWhenReadBack()

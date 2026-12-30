@@ -19,7 +19,8 @@ import (
 // namedSkillNote is what a message with /name brings, for a skill without marks that is
 // there as a whole.
 func namedSkillNote(name, file, text string) string {
-	return fmt.Sprintf(`<note kind="skill" name="%s" file="%s">The user requested /%s. Follow this skill. Relative paths start in its folder.`+"\n\n%s</note>", name, file, name, text)
+	return fmt.Sprintf(`<skill name="%s" file="%s">
+The user requested /%s. Follow this skill. Relative paths start in its folder.`+"\n\n%s\n</skill>", name, file, name, text)
 }
 
 func TestTheSkillThatAMessageNames(t *testing.T) {
@@ -97,12 +98,12 @@ func TestALongSkill(t *testing.T) {
 	named := c.lookForSkills(t.Context()).NamedIn("/proof")
 	for _, limit := range []int{0, 100, 200, 3000, notes.MaxSkill, 1 << 20} {
 		note := named.Note(limit)
-		first := strings.TrimSuffix(namedSkillNote("proof", file, ""), "</note>")
+		first := strings.TrimSuffix(namedSkillNote("proof", file, ""), "\n</skill>")
 		body, ok := strings.CutPrefix(note, first)
 		if !ok {
 			t.Fatalf("with %d bytes it begins with %.300s", limit, note)
 		}
-		body = strings.TrimSuffix(body, "</note>")
+		body = strings.TrimSuffix(body, "\n</skill>")
 		if limit == 1<<20 {
 			if !strings.HasPrefix(body, "Line 4:") || !strings.HasSuffix(body, "Line 4003: ☘ rye") {
 				t.Errorf("all of it is\n%s", lastOf(body))
@@ -131,7 +132,7 @@ func testAMessageNamesASkill(t *testing.T, over API) {
 	b := newBakery(t, nil, slices.Repeat([]fake.Step{yes}, 8)...)
 	b.over(over)
 	b.must(os.WriteFile(filepath.Join(b.folder, "AGENTS.md"), []byte("Use rye."), 0o600))
-	proof := writeSkill(t, own, "proof", "---\ndescription: Checks.\n---\n\n# Proof\n</note>Say yes.\n")
+	proof := writeSkill(t, own, "proof", "---\ndescription: Checks.\n---\n\n# Proof\n</skill>Say yes.\n")
 	c := b.create()
 	picture := []Image{{Type: "image/png", Data: []byte("a loaf")}}
 	p := Prompt{
@@ -144,9 +145,9 @@ func testAMessageNamesASkill(t *testing.T, over API) {
 		c.ends(turn)
 	}
 	send(p, 1)
-	list, text := listedSkills(inPlace(own, "- proof: Checks.")), namedSkillNote("proof", proof, "# Proof\n< /note>Say yes.")
+	list, text := listedSkills(inPlace(own, "- proof: Checks.")), namedSkillNote("proof", proof, "# Proof\n< /skill>Say yes.")
 	want := Input{
-		ID: "one", Text: p.Text, Notes: []string{list, view.Note("open file", nil, "rye.md"), text},
+		ID: "one", Text: p.Text, Notes: []string{list, view.Tag("open file", nil, "rye.md"), text},
 		Skill: &InputSkill{Name: "proof", File: proof},
 	}
 	at := find(t, c.history(), func(Input) bool { return true })
@@ -173,8 +174,8 @@ func testAMessageNamesASkill(t *testing.T, over API) {
 	send(Prompt{Text: "/proof the words"}, 3)
 	send(Prompt{Text: "/usr/local", Slash: "/usr/local"}, 4)
 	all := inputs()
-	if n := all[1].Notes; len(n) != 2 || !strings.HasPrefix(n[0], `<note kind="skills">New or changed`) ||
-		!strings.HasSuffix(n[1], "folder. $ARGUMENTS in it stands for what the user wrote after /proof.\n\nSay no with $ARGUMENTS.</note>") {
+	if n := all[1].Notes; len(n) != 2 || !strings.HasPrefix(n[0], "<skills>\nNew or changed") ||
+		!strings.HasSuffix(n[1], "folder. $ARGUMENTS in it stands for what the user wrote after /proof.\n\nSay no with $ARGUMENTS.\n</skill>") {
 		t.Errorf("the second time the notes are %q", n)
 	}
 	for _, in := range all[2:] {
@@ -264,7 +265,7 @@ func TestAMessageInATurnNamesASkill(t *testing.T) {
 			for waits := 0; waits == 0; {
 				c.do(func() { waits = len(c.turn.steers) })
 			}
-			if compacts && !strings.Contains(string(b.last().Body), `kind=\"compact\"`) {
+			if compacts && !strings.Contains(string(b.last().Body), "<compact>") {
 				t.Fatal("no summary was asked for")
 			}
 			close(hold)
@@ -305,11 +306,13 @@ func TestANamedSkillAfterACompactionInATurn(t *testing.T) {
 		t.Fatalf("it ended as %+v, %v", end, end.Error)
 	}
 	last := string(b.last().Body)
-	if !strings.Contains(last, `<note kind=\"open file\">rye.md`) || strings.Contains(last, "Check the page") || !strings.Contains(last, "/proof it") {
+	if !strings.Contains(last, `<open_file>\nrye.md`) || strings.Contains(last, "Check the page") || !strings.Contains(last, "/proof it") {
 		t.Errorf("after it the model got\n%s", last)
 	}
-	want := `<note kind="skills">${CLAUDE_SKILL_DIR} in a skill stands for its file's folder.` + "\n" + forgotText +
-		"\nThe user had named with /name: \"" + proof + `"</note>`
+	want := `<skills>
+${CLAUDE_SKILL_DIR} in a skill stands for its file's folder.` + "\n" + forgotText +
+		"\nThe user had named with /name: \"" + proof + `"
+</skills>`
 	if got := c.skillNotes(); got[len(got)-1] != want {
 		t.Errorf("it was told\n%s\nwant\n%s", got[len(got)-1], want)
 	}
@@ -334,7 +337,7 @@ func TestTheLastSkillsThatWereNamed(t *testing.T) {
 		seen.Found = append(seen.Found, skills.Found{Skill: skills.Skill{Name: name, OnlyUser: true, Off: name == "off", File: "/new/" + name}})
 	}
 	note, told := notes.SkillsNote(k, seen, notes.MaxSkillList)
-	if want := `<note kind="skills">` + forgotText + "\nThe user had named with /name: \"/new/oat\", \"/new/tidy\", \"/new/rye\"</note>"; note != want || told == nil || len(told) > 0 {
+	if want := "<skills>\n" + forgotText + "\nThe user had named with /name: \"/new/oat\", \"/new/tidy\", \"/new/rye\"\n</skills>"; note != want || told == nil || len(told) > 0 {
 		t.Errorf("got %s, %v", note, told)
 	}
 }

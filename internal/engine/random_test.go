@@ -159,11 +159,11 @@ func (p *player) by() log.By { return log.By{p.options.API, p.options.URL, p.opt
 func (p *player) input() log.Input {
 	in := log.Input{ID: fmt.Sprintf("p%d", len(p.records)), Text: p.words(), Files: p.files(), Images: p.pictures()}
 	if p.chance(20) {
-		in.Notes = []string{view.Note("continue", nil, "Go on.")}
+		in.Notes = []string{view.Tag("continue", nil, "Go on.")}
 	}
 	if p.chance(20) {
 		in.Skill = &log.Skill{Name: fmt.Sprintf("loaf%d", p.rng.IntN(5))}
-		in.Notes = append(in.Notes, view.Note("skill", [][2]string{{"name", in.Skill.Name}}, p.words()))
+		in.Notes = append(in.Notes, view.Tag("skill", [][2]string{{"name", in.Skill.Name}}, p.words()))
 	}
 	if p.chance(30) {
 		p.offers = nil
@@ -184,7 +184,7 @@ func (p *player) input() log.Input {
 // them as they are.
 func (p *player) tell(in *log.Input) {
 	p.t.Helper()
-	note, told := serversNote(notes.KnownOn(p.records).Servers, p.offers, maxNote)
+	note, told := serversNote(notes.KnownOn(p.records).Servers, p.offers)
 	if note == "" {
 		return
 	}
@@ -405,7 +405,7 @@ func (p *player) serve(c log.Call) {
 
 func (p *player) compact() {
 	p.add(log.Compact{
-		By: log.CompactByUser, How: log.CompactModel, Text: view.Note("summary", nil, p.words()),
+		By: log.CompactByUser, How: log.CompactModel, Text: view.Tag("summary", nil, p.words()),
 		Files: p.files(), Images: p.pictures(),
 	})
 	p.changed()

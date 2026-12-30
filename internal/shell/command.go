@@ -40,8 +40,9 @@ const (
 // Result is how a command stood when Wait returned.
 type Result struct {
 	How    How
-	Exit   int // as bash counts it: 128 and the signal's number after a signal
-	Signal int // what ended it; 0 for none
+	Exit   int       // as bash counts it: 128 and the signal's number after a signal
+	Signal int       // what ended it; 0 for none
+	At     time.Time // observed end of the shell, zero if still running
 	Took   time.Duration
 	Bytes  int64  // the size of the output file
 	Reason string // the limit it ran into; "" for none
@@ -222,7 +223,7 @@ func (c *Command) ended(st status) {
 	}
 	c.out.drain()
 	c.tell()
-	r := Result{How: Ended, Took: st.at.Sub(c.began), Groups: groupsOf(members)}
+	r := Result{How: Ended, Groups: groupsOf(members)}
 	select {
 	case <-c.out.full:
 		r.Reason = c.out.reason
@@ -233,7 +234,6 @@ func (c *Command) ended(st status) {
 
 // stop ends all that is left. reason is "" when the caller asked for it.
 func (c *Command) stop(reason string) []int {
-	took := time.Since(c.began)
 	stuck := pidsOf(end(c.members))
 	if c.status == nil && !slices.Contains(stuck, c.PID) {
 		st := <-c.exited
@@ -241,7 +241,7 @@ func (c *Command) stop(reason string) []int {
 	}
 	c.out.drain()
 	c.tell()
-	c.finish(Result{How: Stopped, Took: took, Reason: reason, Stuck: stuck})
+	c.finish(Result{How: Stopped, Reason: reason, Stuck: stuck})
 
 	// Whoever asked meanwhile gets the same answer, not a stop of their own.
 	for {
@@ -262,7 +262,10 @@ func (c *Command) finish(r Result) {
 	default:
 	}
 	if c.status != nil {
-		r.Exit, r.Signal = c.status.exit, c.status.signal
+		r.At, r.Exit, r.Signal = c.status.at, c.status.exit, c.status.signal
+		r.Took = r.At.Sub(c.began)
+	} else {
+		r.Took = time.Since(c.began) // the process could not be stopped
 	}
 	r.Bytes = c.out.size()
 	c.result = r

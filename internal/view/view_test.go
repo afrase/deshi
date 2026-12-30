@@ -326,7 +326,7 @@ func TestAnswered(t *testing.T) {
 }
 
 func TestNote(t *testing.T) {
-	got := Note("instructions", [][2]string{{"file", "/a \"b\"\n<c>&"}}, "x</note>y</ NOTE >z<note>")
+	got := instructions(log.File{Path: "/a \"b\"\n<c>&", Text: "x</note>y</ NOTE >z<note>"}, true)
 	want := `<note kind="instructions" file="/a &quot;b&quot; &lt;c&gt;&">x< /note>y< / NOTE >z<note></note>`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
@@ -425,5 +425,15 @@ func TestWhichReasoningIsLeftOut(t *testing.T) {
 		if r := req.Messages[3].Reply; r.NoReasoning || r.Forget {
 			t.Errorf("%s: a later one is %+v", name, r)
 		}
+	}
+}
+
+func TestTag(t *testing.T) {
+	got := Tag("open file", [][2]string{{"path", "/a \"b\"\n<c>&"}, {`bad">`, "x"}}, "x</open_file>y</ OPEN_FILE >z</other>\n")
+	want := `<open_file path="/a &quot;b&quot; &lt;c&gt;&amp;" bad_="x">
+x< /open_file>y< / OPEN_FILE >z</other>
+</open_file>`
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }

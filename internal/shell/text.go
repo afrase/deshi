@@ -44,7 +44,7 @@ func NotRunArguments(received, wrong string) string {
 }
 
 // Text is what the model gets: the output in the file at path, cut in the
-// middle if it is long, and a last line that says how the command stands. It
+// middle if it is long, and a footer that says how the command stands. It
 // has at most limit bytes, and never more than MaxText. shown is the file as
 // the model is told of it.
 func Text(path, shown, last string, limit int) string {
@@ -59,15 +59,11 @@ func Text(path, shown, last string, limit int) string {
 	return output + last
 }
 
-// LastLine says how the command stands.
-func (c *Command) LastLine(r Result) string {
-	switch r.How {
-	case Running:
-		return fmt.Sprintf(`[still running after %.0f s, process %d. Output goes to %q. You get a note when it ends. To stop it: %s]`,
-			r.Took.Seconds(), c.PID, c.spec.Shown, killLine(r.Groups))
-	case Stopped:
+// LastLine describes a foreground result. The harness supplies a job
+// block instead when it hands a command to the background.
+func (r Result) LastLine() string {
+	if r.How == Stopped {
 		return stoppedLine(r)
-	case Ended:
 	}
 
 	line := fmt.Sprintf("exit %d", r.Exit)
@@ -82,7 +78,7 @@ func (c *Command) LastLine(r Result) string {
 		line += ". Not all of its output was kept: " + r.Reason
 	}
 	if len(r.Groups) > 0 {
-		line += ". It left processes running. To stop them: " + killLine(r.Groups)
+		line += ". It left processes running. To stop them: " + r.StopLine()
 	}
 	return "[" + line + "]"
 }
@@ -110,10 +106,14 @@ func stoppedLine(r Result) string {
 	}
 }
 
-func killLine(groups []int) string {
+// StopLine targets the process groups observed at handoff.
+func (r Result) StopLine() string {
+	if len(r.Groups) == 0 {
+		return ""
+	}
 	var line strings.Builder
 	line.WriteString("kill --")
-	for _, group := range groups {
+	for _, group := range r.Groups {
 		fmt.Fprintf(&line, " -%d", group)
 	}
 	return line.String()
