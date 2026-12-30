@@ -81,10 +81,7 @@ func Build(records []log.Record) (Request, error) {
 	if !ok {
 		return Request{}, errors.New("the chat doesn't begin with a session record")
 	}
-	req := Request{CacheKey: session.ID, System: session.System, Tools: session.Offered()}
-	if session.First != nil {
-		req.CacheKey = session.First.ID
-	}
+	req := Request{CacheKey: session.Original().ID, System: session.System, Tools: session.Offered()}
 	var err error
 	if req.Messages, err = messages(records); err != nil {
 		return Request{}, err
@@ -128,7 +125,9 @@ func buildWith(records []log.Record, visit func(*builder, log.Record)) (*builder
 	b := &builder{by: pickedBy(records), open: map[string]string{}, skipped: map[string]bool{}}
 	b.dropped, b.shrunk, b.forgot = drops(path)
 	s, _ := sessionOf(records)
-	b.environment, b.folder = s.Environment, s.OriginalFolder()
+	first := s.Original()
+	b.environment, b.folder = s.Environment, first.Folder
+	b.groupContext = first.V >= 5
 	for _, r := range path {
 		if err := b.add(r); err != nil {
 			return b, fmt.Errorf("record %d: %w", r.N, err)
@@ -231,7 +230,8 @@ func placeOf(d log.Drop) place {
 
 type builder struct {
 	environment, folder string // fixed when the original chat was created
-	first               int64  // first input in the current view
+	groupContext        bool
+	first               int64 // first input in the current view
 
 	by       log.By
 	shrunk   int64            // reasoning before this shrink doesn't fit
@@ -263,15 +263,20 @@ func (b *builder) add(r log.Record) error {
 
 // input puts the user's own words last, since they are what to act on.
 func (b *builder) input(n int64, in log.Input) []Part {
-	var parts []Part
+	var blocks []string
 	if text := b.place(n, in.Told); text != "" {
-		parts = append(parts, Part{Text: text})
+		blocks = append(blocks, text)
 	}
-	for _, note := range in.Notes {
-		parts = append(parts, Part{Text: note})
-	}
+	blocks = append(blocks, in.Notes...)
 	for _, f := range in.Files {
-		parts = append(parts, Part{Text: instructions(f, b.environment == "")})
+		blocks = append(blocks, instructions(f, b.environment == ""))
+	}
+	if b.groupContext && len(blocks) > 0 {
+		blocks = []string{Tag("context", nil, strings.Join(blocks, "\n"))}
+	}
+	var parts []Part
+	for _, text := range blocks {
+		parts = append(parts, Part{Text: text})
 	}
 	parts = append(parts, b.pictures(n, in.Images)...)
 	if !blank(in.Text) {

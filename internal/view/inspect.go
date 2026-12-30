@@ -86,11 +86,8 @@ func (s *sections) visit(b *builder, r log.Record) {
 }
 
 func (s *sections) input(b *builder, n int64, in log.Input, kind string) {
-	parts := b.input(n, in)
-	if b.place(n, in.Told) != "" {
-		s.text(n, "environment", "", parts[0].Text)
-		parts = parts[1:]
-	}
+	// Keep the sources separate even when the model gets one context block.
+	s.text(n, "environment", "", b.place(n, in.Told))
 	for i, text := range in.Notes {
 		if i == len(in.Notes)-1 && in.Skill != nil {
 			s.text(n, "skill", in.Skill.File, text)
@@ -98,12 +95,10 @@ func (s *sections) input(b *builder, n int64, in log.Input, kind string) {
 			s.text(n, NoteKind(text), "", text)
 		}
 	}
-	parts = parts[len(in.Notes):]
-	for i, f := range in.Files {
-		s.text(n, "instructions", f.Path, parts[i].Text)
+	for _, f := range in.Files {
+		s.text(n, "instructions", f.Path, instructions(f, b.environment == ""))
 	}
-	parts = parts[len(in.Files):]
-	s.images(n, parts[:len(in.Images)])
+	s.images(n, b.pictures(n, in.Images))
 	if !blank(in.Text) {
 		s.titled(n, kind, "", log.Title(in.Text), in.Text)
 	}

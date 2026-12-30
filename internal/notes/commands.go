@@ -37,7 +37,7 @@ type Known struct {
 func KnownOn(records []log.Record) Known {
 	s, _ := records[0].Body.(log.Session)
 	k := Known{
-		running: map[string]bool{}, folder: s.OriginalFolder(), LeftOut: s.From != nil && s.From.Commands,
+		running: map[string]bool{}, folder: s.Original().Folder, LeftOut: s.From != nil && s.From.Commands,
 		Servers: map[string]log.Server{}, Display: map[string]string{}, Skills: map[string]string{},
 	}
 	for _, r := range view.Path(records) {
@@ -58,7 +58,7 @@ func KnownOn(records []log.Record) Known {
 			clear(k.Skills)
 			clear(k.Display)
 			k.Rules, k.Forgot = false, true
-			k.folder = s.OriginalFolder()
+			k.folder = s.Original().Folder
 			k.hear(b.Told)
 		case log.Rewind:
 			k.LeftOut = k.LeftOut || slices.ContainsFunc(records[b.To:r.N-1], IsCommand)
@@ -172,7 +172,7 @@ func Due(records []log.Record, anew bool) News {
 		n.Notes = append(n.Notes, view.Tag("left_out", nil, leftOutText))
 	}
 	if anew {
-		k.folder = s.OriginalFolder()
+		k.folder = s.Original().Folder
 	}
 	if s.Folder != k.folder {
 		told.Folder = s.Folder

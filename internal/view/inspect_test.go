@@ -51,11 +51,25 @@ func TestInspectNamesAServersTool(t *testing.T) {
 }
 
 func TestInspectListsAcrossVersions(t *testing.T) {
-	for _, lists := range [][]string{
-		{`<note kind="servers">- oven</note>`, `<note kind="skills">- proof</note>`},
-		{Tag("mcp_servers", nil, "- oven"), Tag("skills", nil, "- proof")},
+	old := []string{`<note kind="servers">- oven</note>`, `<note kind="skills">- proof</note>`}
+	current := []string{Tag("mcp_servers", nil, "- oven"), Tag("skills", nil, "- proof")}
+	for _, c := range []struct {
+		session log.Session
+		lists   []string
+		blocks  int
+	}{
+		{log.Session{V: 3}, old, 2},
+		{log.Session{V: 4}, current, 2},
+		{log.Session{V: log.Version, First: &log.First{V: 4}}, current, 2},
+		{log.Session{V: log.Version}, current, 1},
 	} {
-		_, parts, err := Inspect(With(nil, log.Session{}, log.Input{Notes: lists}))
+		lists := c.lists
+		records := With(nil, c.session, log.Input{Notes: lists})
+		req, err := Build(records)
+		if err != nil || len(req.Messages[0].Parts) != c.blocks {
+			t.Fatalf("request: %+v, %v", req, err)
+		}
+		_, parts, err := Inspect(records)
 		if err != nil || len(parts) != 3 || parts[1].Kind != "mcp" || parts[2].Kind != "skills" || parts[1].Text != lists[0] || parts[2].Text != lists[1] {
 			t.Fatalf("inspect: %+v, %v", parts, err)
 		}

@@ -15,7 +15,9 @@ import (
 // try to run those as shell commands and recover them as processes.
 // Format 4 renders environment and instruction blocks. Earlier programs
 // would silently change the input covered by signed reasoning.
-const Version = 4
+// Format 5 groups the generated blocks in one context part. Older
+// programs would split them when continuing a chat.
+const Version = 5
 
 // Record is one line of the log.
 type Record struct {
@@ -41,12 +43,12 @@ type Session struct {
 	Tools       []Tool `json:"tools,omitempty"`
 }
 
-// OriginalFolder is where the first chat in this line of forks began.
-func (s Session) OriginalFolder() string {
+// Original gives the chat whose request prefix every fork must reproduce.
+func (s Session) Original() First {
 	if s.First != nil {
-		return s.First.Folder
+		return *s.First
 	}
-	return s.Folder
+	return First{ID: s.ID, Folder: s.Folder, V: s.V}
 }
 
 // Offered gives the tools that the model is told of.
@@ -65,11 +67,11 @@ type From struct {
 	Commands bool   `json:"commands,omitempty"` // commands ran there after At
 }
 
-// First is the chat a line of forks began with: its id is the cache key,
-// and its folder is where that chat began.
+// First keeps the cache key, initial folder and input format across forks.
 type First struct {
 	ID     string `json:"id"`
 	Folder string `json:"folder"`
+	V      int    `json:"v,omitempty"` // zero for forks made before format 5
 }
 
 // Bash is the name of the tool that a call without one is for.

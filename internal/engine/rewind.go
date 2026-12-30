@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -161,7 +160,7 @@ func (s *Session) Fork(ctx context.Context, at int64, folder string) (*Session, 
 			ID: s.id, At: to,
 			Commands: notes.KnownOn(records[:to]).LeftOut || slices.ContainsFunc(records[to:], notes.IsCommand),
 		},
-		First: cmp.Or(s.first.First, &log.First{ID: s.id, Folder: s.first.Folder}),
+		First: new(s.first.Original()),
 	}
 	var more []log.Body
 	if _, o, ok := view.Picked(records); ok {

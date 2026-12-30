@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -122,7 +123,8 @@ func TestAForkOfAnOldChat(t *testing.T) {
 	data, err := os.ReadFile(path)
 	b.must(err)
 	first, rest, _ := strings.Cut(string(data), "\n")
-	old, _, _ := strings.Cut(strings.Replace(strings.Replace(first, `"v":4`, `"v":1`, 1), `"tools":[`, `"tool":`, 1), `,{"name":"mcp"`)
+	first = strings.Replace(first, fmt.Sprintf(`"v":%d`, log.Version), `"v":1`, 1)
+	old, _, _ := strings.Cut(strings.Replace(first, `"tools":[`, `"tool":`, 1), `,{"name":"mcp"`)
 	old += "}"
 	b.must(os.WriteFile(path, []byte(old+"\n"+rest), 0o600))
 
@@ -141,7 +143,8 @@ func TestAForkOfAnOldChat(t *testing.T) {
 	c.asks("And here?")
 	fork.asks("And here?")
 	b.checkPrefixes()
-	if posts := b.posts(); !bytes.Equal(posts[1].Body, posts[2].Body) || strings.Contains(string(posts[1].Body), "oven") {
+	if posts := b.posts(); !bytes.Equal(posts[1].Body, posts[2].Body) || strings.Contains(string(posts[1].Body), "oven") ||
+		bytes.Contains(posts[1].Body, []byte("<context>")) {
 		t.Errorf("the chat sent\n%s\nand the fork\n%s", posts[1].Body, posts[2].Body)
 	}
 }
@@ -242,7 +245,7 @@ func TestAForkLeavesTheFirstChatAlone(t *testing.T) {
 		}
 		b.server.Add(fake.Reply{fake.Text("Hello.")})
 		fork.asks("Hi")
-		if got := blocks(t, b.last()); len(got) != 3 || !strings.Contains(got[1], "left out") {
+		if got := blocks(t, b.last()); len(got) != 2 || !strings.Contains(got[0], "left out") {
 			t.Errorf("then the model got %q", got)
 		}
 	}
