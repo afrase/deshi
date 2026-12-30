@@ -81,7 +81,7 @@ func (u *ui) anew() tea.Cmd {
 	if before == nil {
 		return nil
 	}
-	u.picked = u.options()
+	u.picked, u.servers = u.options(), projectServers(u.harness, u.folder)
 	if u.stream != nil {
 		u.stream.stop()
 	}

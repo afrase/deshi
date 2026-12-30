@@ -141,6 +141,14 @@ func (u *ui) enter() tea.Cmd {
 		u.pickModel() // the text stays in the input
 		return nil
 	}
+	if u.chat == nil {
+		// The file may be another one than when the screen named its servers.
+		if now := projectServers(u.harness, u.folder); now != u.servers {
+			u.servers = now
+			u.tell("The project's .mcp.json has changed. Enter sends the message all the same", nil)
+			return nil // the text stays in the input
+		}
+	}
 	if u.chat != nil && u.stream == nil {
 		u.tell("The chat can't be followed any more. End the program and resume the chat", nil)
 		return nil

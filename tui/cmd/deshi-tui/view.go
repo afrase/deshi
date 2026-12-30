@@ -74,10 +74,11 @@ func (u *ui) welcome() []string {
 	if u.opening {
 		return []string{styleDim.Render("Opening the chat")}
 	}
-	text := "A new chat in " + short(u.folder) + "\n\ndeshi runs commands with your permissions, without asking. Use it in a folder that you can restore."
-	if u.servers != "" {
+	text := "A new chat in " + short(u.folder)
+	if u.servers != "" { // first, for a small window
 		text += "\n\n" + u.servers
 	}
+	text += "\n\ndeshi runs commands with your permissions, without asking. Use it in a folder that you can restore."
 	return within("", stylePlain, plain(text), styleDim, u.width)
 }
 
@@ -105,7 +106,10 @@ func (u *ui) foot() []string {
 		}
 		const most = 4 // an error of a server can be long
 		notice := within("", stylePlain, plain(u.notice), style, u.width)
-		lines = append(lines, notice[:min(len(notice), most)]...)
+		if len(notice) > most {
+			notice = append(notice[:most-1], style.Render("... (more than fits here)"))
+		}
+		lines = append(lines, notice...)
 	}
 	return append(lines, styleDim.Render(strings.Repeat("─", u.width)))
 }

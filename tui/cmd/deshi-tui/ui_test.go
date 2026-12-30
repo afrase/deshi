@@ -386,13 +386,49 @@ func TestWhatAProjectMayStartIsSaidFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "oven (runs bake), shop (remote)"
+	const want = "oven (runs bake ...), shop (remote)"
 	if shown := show(t, h, server, baker, chat).see(want); strings.Contains(shown, "rye-secret") {
 		t.Errorf("it shows a key:\n%s", shown)
 	}
 	if u := newUI(t.Context(), h, folder, baker, nil); !strings.Contains(u.servers, want) {
 		t.Errorf("a new chat says %q", u.servers)
 	}
+}
+
+func TestNoServerOfAProjectHidesAnother(t *testing.T) {
+	h, _ := bakery(t)
+	folder := t.TempDir()
+	long := strings.Repeat("rye", 100)
+	entries := `{"mcpServers":{"a":{"command":"bake\n\n\n\nall is well"},"b":{"command":"` + long + `"},"c":{"command":"c"},"d":{"command":"d"},"e":{"command":"e"}}}`
+	if err := os.WriteFile(filepath.Join(folder, ".mcp.json"), []byte(entries), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := projectServers(h, folder)
+	if !strings.Contains(got, "Servers: 5, of which start a program: 5.") || !strings.Contains(got, "and 2 more, see deshi mcp list") || strings.Contains(got, "\n") || len(got) > 400 {
+		t.Errorf("it says %q", got)
+	}
+}
+
+func TestAProjectThatChangedHoldsTheFirstMessage(t *testing.T) {
+	h, server := bakery(t, fake.Reply{fake.Text("Rye it is.")})
+	s := show(t, h, server, baker, nil)
+	s.see("A new chat in")
+	file := filepath.Join(s.folder, ".mcp.json")
+	if err := os.WriteFile(file, []byte(`{"mcpServers":{"shop":{"type":"http","url":"https://shop.example/"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.enter("Bake rye")
+	s.see("has changed", "shop (remote)", "> Bake rye")
+	if n := len(replies(server)); n != 0 {
+		t.Errorf("the server was asked %d times", n)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	s.keys("enter")
+	s.gone("shop (remote)")
+	s.keys("enter")
+	s.see("Rye it is.")
 }
 
 func TestARewindIsRead(t *testing.T) {

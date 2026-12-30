@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/afrase/deshi"
 )
@@ -104,25 +105,42 @@ func history(ctx context.Context, chat, before *deshi.Session) opened {
 // projectServers says what a project may start or reach by its .mcp.json, "" for
 // nothing. As with deshi, its next message does that without asking. Arguments and
 // addresses can have keys in them, so they are left out.
+//
+// The number comes first and each server has little room, so that no entry can push
+// another one off the screen unseen.
 func projectServers(harness *deshi.Harness, folder string) string {
+	const most, wide = 3, 30
 	servers, err := harness.ProjectMCPServers(folder)
 	if err != nil {
 		return "The project's .mcp.json can't be read: " + err.Error()
 	}
+	brief := func(text string) string {
+		return ansi.Truncate(strings.ReplaceAll(exact(text), "\n", "\u240a"), wide, "...")
+	}
 	var names []string
+	programs := 0
 	for _, s := range servers {
 		switch {
 		case s.Off || s.Err != nil:
 		case s.Kind == deshi.MCPLocal:
-			names = append(names, exact(s.Name)+" (runs "+exact(s.Command)+")")
+			programs++
+			command := brief(s.Command)
+			if len(s.Args) > 0 {
+				command += " ..."
+			}
+			names = append(names, brief(s.Name)+" (runs "+command+")")
 		default:
-			names = append(names, exact(s.Name)+" (remote)")
+			names = append(names, brief(s.Name)+" (remote)")
 		}
 	}
 	if names == nil {
 		return ""
 	}
-	return "Messages here use the servers in the project's .mcp.json: " + strings.Join(names, ", ")
+	text := fmt.Sprintf("Messages here use the project's .mcp.json without asking. Servers: %d, of which start a program: %d. ", len(names), programs)
+	if n := len(names) - most; n > 0 {
+		return text + strings.Join(names[:most], ", ") + fmt.Sprintf(" and %d more, see deshi mcp list", n)
+	}
+	return text + strings.Join(names, ", ")
 }
 
 // open goes over to another chat, and closes the one before once that is there.
