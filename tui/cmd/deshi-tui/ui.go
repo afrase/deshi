@@ -21,6 +21,7 @@ type ui struct {
 	harness *deshi.Harness
 	folder  string        // of new chats
 	picked  deshi.Options // the model for a new chat
+	servers string        // what the project there may start
 
 	chat    *deshi.Session // nil until a new chat has its first message
 	script  *transcript
@@ -55,6 +56,7 @@ type ui struct {
 
 func newUI(ctx context.Context, harness *deshi.Harness, folder string, picked deshi.Options, chat *deshi.Session) *ui {
 	u := &ui{ctx: ctx, harness: harness, folder: folder, picked: picked, chat: chat, script: newTranscript(), now: time.Now()}
+	u.servers = projectServers(harness, folder)
 	u.waiting, u.recall = context.WithCancel(ctx)
 	u.input = textarea.New()
 	u.input.Prompt = "> "
@@ -93,6 +95,8 @@ type (
 		before *deshi.Session // the one to close, nil for none
 		events []deshi.Event
 		err    error
+
+		servers string // what its project may start
 	}
 	// sent says what became of a prompt.
 	sent struct {
@@ -199,6 +203,9 @@ func (u *ui) opened(msg opened) tea.Cmd {
 	cmds := []tea.Cmd{u.stream.next, u.measure(), u.clock()}
 	if msg.before != nil {
 		cmds = append(cmds, closeChat(u.ctx, msg.before))
+	}
+	if msg.servers != "" && !fresh { // a new chat has said it before its first message
+		u.tell(msg.servers, nil)
 	}
 	if fresh {
 		for _, p := range u.sending { // its first message

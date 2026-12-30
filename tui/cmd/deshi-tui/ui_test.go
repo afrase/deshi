@@ -375,6 +375,26 @@ func TestAForkHasNoJobsOfTheOtherChat(t *testing.T) {
 	}
 }
 
+func TestWhatAProjectMayStartIsSaidFirst(t *testing.T) {
+	h, server := bakery(t)
+	folder := t.TempDir()
+	const entries = `{"mcpServers":{"oven":{"command":"bake","args":["--key","rye-secret"]},"shop":{"type":"http","url":"https://shop.example/?key=rye-secret"}}}`
+	if err := os.WriteFile(filepath.Join(folder, ".mcp.json"), []byte(entries), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := h.Create(t.Context(), folder, baker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "oven (runs bake), shop (remote)"
+	if shown := show(t, h, server, baker, chat).see(want); strings.Contains(shown, "rye-secret") {
+		t.Errorf("it shows a key:\n%s", shown)
+	}
+	if u := newUI(t.Context(), h, folder, baker, nil); !strings.Contains(u.servers, want) {
+		t.Errorf("a new chat says %q", u.servers)
+	}
+}
+
 func TestARewindIsRead(t *testing.T) {
 	h, server := bakery(t, fake.Reply{fake.Text("Rye it is.")}, fake.Reply{fake.Text("Buns.")})
 	chat, err := h.Create(t.Context(), t.TempDir(), baker)

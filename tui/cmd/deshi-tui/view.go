@@ -75,6 +75,9 @@ func (u *ui) welcome() []string {
 		return []string{styleDim.Render("Opening the chat")}
 	}
 	text := "A new chat in " + short(u.folder) + "\n\ndeshi runs commands with your permissions, without asking. Use it in a folder that you can restore."
+	if u.servers != "" {
+		text += "\n\n" + u.servers
+	}
 	return within("", stylePlain, plain(text), styleDim, u.width)
 }
 

@@ -21,7 +21,9 @@ Skip `connect add` if `deshi models` already lists your models. Without
 
 > [!WARNING]
 > deshi runs commands and calls tools with your permissions, without asking.
-> Use a trusted project you can restore.
+> Your first message can also start programs from the project's
+> [`.mcp.json`](mcp.md#project-servers). The UI names them when it opens a
+> chat. Use a trusted project you can restore.
 
 | Option | Effect |
 | --- | --- |

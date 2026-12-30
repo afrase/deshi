@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -81,8 +82,12 @@ func (s *stream) next() tea.Msg {
 
 // read gets all that a chat has so far.
 func (u *ui) read(chat *deshi.Session) tea.Cmd {
-	ctx := u.ctx
-	return func() tea.Msg { return history(ctx, chat, nil) }
+	ctx, harness := u.ctx, u.harness
+	return func() tea.Msg {
+		o := history(ctx, chat, nil)
+		o.servers = projectServers(harness, chat.Info().Folder)
+		return o
+	}
 }
 
 func history(ctx context.Context, chat, before *deshi.Session) opened {
@@ -96,6 +101,30 @@ func history(ctx context.Context, chat, before *deshi.Session) opened {
 	return o
 }
 
+// projectServers says what a project may start or reach by its .mcp.json, "" for
+// nothing. As with deshi, its next message does that without asking. Arguments and
+// addresses can have keys in them, so they are left out.
+func projectServers(harness *deshi.Harness, folder string) string {
+	servers, err := harness.ProjectMCPServers(folder)
+	if err != nil {
+		return "The project's .mcp.json can't be read: " + err.Error()
+	}
+	var names []string
+	for _, s := range servers {
+		switch {
+		case s.Off || s.Err != nil:
+		case s.Kind == deshi.MCPLocal:
+			names = append(names, exact(s.Name)+" (runs "+exact(s.Command)+")")
+		default:
+			names = append(names, exact(s.Name)+" (remote)")
+		}
+	}
+	if names == nil {
+		return ""
+	}
+	return "Messages here use the servers in the project's .mcp.json: " + strings.Join(names, ", ")
+}
+
 // open goes over to another chat, and closes the one before once that is there.
 func (u *ui) open(id string) tea.Cmd {
 	u.opening = true
@@ -106,6 +135,7 @@ func (u *ui) open(id string) tea.Cmd {
 			return opened{err: err}
 		}
 		o := history(ctx, chat, before)
+		o.servers = projectServers(harness, chat.Info().Folder)
 		if o.err != nil {
 			o.err = errors.Join(o.err, chat.Close(ctx))
 		}
