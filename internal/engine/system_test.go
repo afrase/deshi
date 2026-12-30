@@ -18,19 +18,19 @@ var christmas = time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 
 func TestTheDefaultPrompt(t *testing.T) {
 	system := map[string]string{"darwin": "macOS", "linux": "Linux"}[runtime.GOOS]
-	where := fmt.Sprintf("Commands run in /src/bakery on %s (%s). This chat began on 2026-12-25.", system, runtime.GOARCH)
+	where := fmt.Sprintf("You are a coding agent in /src/bakery on %s (%s). Chat started 2026-12-25.", system, runtime.GOARCH)
 	for name, c := range map[string]Config{"none": {}, "the default, given back": {Prompt: DefaultPrompt}} {
 		got, err := c.systemText("/src/bakery", christmas)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"You are a coding agent.", "no tool calls ends the turn", "## Progress updates", where, "<note>"} {
+		for _, want := range []string{where, "first tool call", "ends your turn", "<note>"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s: missing %q", name, want)
 			}
 		}
-		if strings.ContainsAny(got, "{}") || strings.Contains(got, "transcript.json") || strings.Contains(got, "prune_context") {
-			t.Errorf("%s: unexpanded fields or instructions for an unavailable tool: %s", name, got)
+		if len(got) > 450 || strings.ContainsAny(got, "{}\n") || strings.Contains(got, "transcript.json") || strings.Contains(got, "prune_context") {
+			t.Errorf("%s: unexpected default prompt: %s", name, got)
 		}
 	}
 }

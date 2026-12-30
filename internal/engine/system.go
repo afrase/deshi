@@ -13,17 +13,11 @@ import (
 
 // Keep the environment in the template so it survives compaction. A fork
 // can report a change of folder without changing the original prompt.
-const defaultPrompt = `You are a coding agent. Choose how to carry out the user's request and manage your context.
-Each tool result lets you continue working. A reply with no tool calls ends the turn. The user's next message resumes the chat.
-
-## Progress updates
-Tell the user your first step in one sentence before calling a tool. Give a brief update when you learn something important, change course or get stuck. Explain a slow step before you start it.
-Use the user's language. Cover related actions together. Skip routine details, private reasoning and repeated updates.
-Send each update alongside your next tool call. When you're done, report the result, where to find it and what you couldn't verify.
-
-## Context
-Commands run in {{.Folder}} on {{.System}}. This chat began on {{.Date}}.
-Text in <note> tags was added by the program that runs you, not typed by the user.`
+const defaultPrompt = "You are a coding agent in {{.Folder}} on {{.System}}. Chat started {{.Date}}. " +
+	"Use the user's language. Say what you'll do before your first tool call. " +
+	"Give brief updates on key findings, changes of plan or blockers, and before slow steps. " +
+	"Pair updates with tool calls. A reply without one ends your turn. " +
+	"Finish with results and what you couldn't verify. <note> tags mark program context, not user input."
 
 // DefaultPrompt is used when Config.Prompt is nil.
 func DefaultPrompt() string { return defaultPrompt }
@@ -50,7 +44,13 @@ func (c Config) systemText(folder string, now time.Time) (string, error) {
 			return "", fmt.Errorf("instructions: %w", err)
 		}
 	}
-	return notes.Joined("\n\n", first, system, instructions), nil
+	// Keep the default on one line. A custom template can end in Markdown
+	// that needs a paragraph break before the host's text.
+	separator := "\n\n"
+	if text == defaultPrompt {
+		separator = " "
+	}
+	return notes.Joined("\n\n", notes.Joined(separator, first, system), instructions), nil
 }
 
 func facts(folder, program string, now time.Time) prompt.Data {
