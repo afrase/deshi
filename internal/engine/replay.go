@@ -59,6 +59,7 @@ func bodyOf(body log.Body) Body {
 		return CommandResult{
 			Call: b.Call, How: b.How, Exit: b.Exit, Took: ms(b.Took), Text: b.Text, Left: b.Left,
 			Failed: b.Failed, Images: images(b.Images), Output: b.Out,
+			Written: written(b), Reason: reason(b), Files: b.Named,
 		}
 	case log.Ended:
 		return CommandEnded{Call: b.Call, How: b.How, Exit: b.Exit, Took: ms(b.Took), Left: b.Left, Reason: b.Reason}
@@ -67,7 +68,7 @@ func bodyOf(body log.Body) Body {
 	case log.Compact:
 		return Compacted{
 			Request: b.Request, By: b.By, How: b.How, Text: b.Text,
-			Before: b.Before, After: b.After, Usage: (*Usage)(b.Usage),
+			Before: b.Before, After: b.After, Usage: (*Usage)(b.Usage), Summary: summaryOf(b),
 		}
 	case log.Rewind:
 		return Rewound(b)

@@ -312,17 +312,30 @@ type Result struct {
 	Left      bool   `json:"left,omitempty"`  // it ended and left processes behind
 	Text      string `json:"text"`
 	JobBytes  int    `json:"job_bytes,omitempty"` // length of the running job block at the end of Text
+	// Written are the parts of Text that the command or tool wrote itself, by
+	// start and end. Between two of them something was left out. It is empty if
+	// there are none, and nil if nobody said, as in older logs.
+	Written [][2]int `json:"written,omitzero"`
 	// Failed says that the tool itself reported an error.
 	Failed bool    `json:"failed,omitempty"`
 	Images []Image `json:"images,omitempty"` // the model gets them after the results
 	// Named are images that only Text names.
 	Named []string `json:"named,omitempty"`
+	// Missed are the images and files that something went wrong with. Text says it
+	// too, but may be cut there. A file of another type in Named isn't one of them.
+	Missed []Missed `json:"missed,omitempty"`
 	// Asks says that the call was a question to the user, put or not. What stands
 	// behind it in the reply doesn't run.
 	Asks bool `json:"asks,omitempty"`
 	// Out is the output file if there is no Command record to name it, as for
 	// a list of a server's tools.
 	Out string `json:"out,omitempty"`
+}
+
+// Missed is an image or a file of a call that the model didn't get.
+type Missed struct {
+	File bool   `json:"file,omitempty"` // it is no image
+	Why  string `json:"why,omitempty"`  // why the model got only its name; "" if it could not be kept
 }
 
 // Job gives the whole handoff, including how to stop the process groups.
@@ -384,7 +397,7 @@ type Compact struct {
 	How          string   `json:"how"`
 	Told         *Told    `json:"told,omitempty"`
 	Text         string   `json:"text"`
-	Whole        string   `json:"whole,omitempty"` // the summary, if it was too long for Text
+	Whole        string   `json:"whole,omitempty"` // the summary, if Text has only a part of it or had to change a tag in it
 	More         []string `json:"more,omitempty"`  // notes that did not fit in Text, which points here
 	Files        []File   `json:"files,omitempty"`
 	Images       []Image  `json:"images,omitempty"`

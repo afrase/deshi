@@ -187,10 +187,10 @@ func resultOf(c *command, r shell.Result, path string, limit int) log.Result {
 	} else {
 		footer = r.LastLine()
 	}
+	text, written := shell.Text(path, view.Shown(c.out), footer, limit)
 	return log.Result{
 		Call: c.call.Call, How: string(r.How), Exit: exitOf(r), Took: r.Took.Milliseconds(),
-		Bytes: r.Bytes, Left: leaves(r), JobBytes: jobBytes,
-		Text:    shell.Text(path, view.Shown(c.out), footer, limit),
+		Bytes: r.Bytes, Left: leaves(r), JobBytes: jobBytes, Text: text, Written: written,
 		Clipped: r.Bytes > int64(min(limit, shell.MaxText)-len(footer)-1),
 	}
 }
@@ -264,6 +264,11 @@ func (s *Session) ran(c *command, r log.Result) {
 	s.next()
 }
 
+const (
+	stoppedByFault = "[stopped by a fault in the program]"
+	cutOffByFault  = "[cut off by a fault in the program. " + maybeDone + "]"
+)
+
 // broke is for a panic beside the call in front: nobody waits for it now.
 func (s *Session) broke(err error) {
 	t := s.turn
@@ -272,9 +277,9 @@ func (s *Session) broke(err error) {
 	c := t.command
 	switch {
 	case c != nil:
-		r.How, r.Left, r.Text = log.HowUnknown, true, "[stopped by a fault in the program]"
+		r.How, r.Left, r.Text = log.HowUnknown, true, stoppedByFault
 	case openBooks(s.records).asked == r.Call:
-		r.How, r.Text = log.HowUnknown, "[cut off by a fault in the program. It may or may not have been done]"
+		r.How, r.Text = log.HowUnknown, cutOffByFault
 	}
 	s.ran(c, r)
 	if c != nil {

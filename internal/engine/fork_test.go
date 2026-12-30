@@ -144,7 +144,7 @@ func TestAForkOfAnOldChat(t *testing.T) {
 	fork.asks("And here?")
 	b.checkPrefixes()
 	if posts := b.posts(); !bytes.Equal(posts[1].Body, posts[2].Body) || strings.Contains(string(posts[1].Body), "oven") ||
-		bytes.Contains(posts[1].Body, []byte("<context>")) {
+		bytes.Contains(posts[1].Body, []byte(`"<context>\n`)) { // the prompt names the tag, but no block has it
 		t.Errorf("the chat sent\n%s\nand the fork\n%s", posts[1].Body, posts[2].Body)
 	}
 }

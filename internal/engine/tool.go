@@ -33,6 +33,7 @@ type ToolResult struct {
 	Failed bool // the tool reported an error, and Text says which
 
 	uris []string // of Images, "" for one that has none; nil if none has one
+	help string   // what the model has to know of the tool below Text; "" for nothing
 	lost string   // what the model has to hear of the server beside it; "" for nothing
 }
 

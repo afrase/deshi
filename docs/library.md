@@ -88,11 +88,52 @@ and their [fields and JSON names](../internal/engine/event.go).
 - `deshi.TurnEnded` gives the outcome in `How`. Only `"done"` indicates
   success.
 
+### Separate model text from your UI
+
+The harness owns what the model sees. Your program, as the host, owns
+what the user sees. You shouldn't have to parse text formatted for the
+model to find what to show.
+
+`CommandResult.Text`, `Compacted.Text` and the blocks in `Input.Notes` are
+what the model gets. Their form can change in any release, so don't show
+or parse them. Use these fields instead:
+
+| Field | Contents |
+| --- | --- |
+| `Input.Text` | The message itself, without the generated blocks. |
+| `CommandResult.Written` | What the command or tool wrote, without its last line break. `nil` if it wrote nothing. |
+| `CommandResult.Reason` | Why a call didn't run, broke off or was stopped, why some of its output is missing, or why the model didn't get an image. Empty if the user stopped it. |
+| `CommandResult.Files` | Images and other files from a tool that the model got only by name. `Images` has the ones it can see. |
+| `Compacted.Summary` | The model's whole summary. Empty for a plain compaction, which asks no model. |
+
+`Written` usually has one part. If the output was too long, it has more,
+with something left out between each two. Mark those gaps in your own way:
+
+```go
+shown := strings.Join(result.Written, "…")
+```
+
+The whole output is in the file that `CommandStarted.Output` names, or
+`CommandResult.Output` if there was no `CommandStarted`. Take the status
+from `How`, `Exit`, `Took`, `Left` and `Failed`.
+
+These fields come from the log, so they are the same live and in the
+history. They also work for chats from older versions, with some limits:
+
+- A closing tag in an old summary can read `< /summary>`.
+- In output that was shortened, text identical to deshi's own mark for that
+  call counts as a gap.
+- If a server refused the arguments of a call, `Written` also has the help on
+  the tool that deshi put below the answer.
+- A line of deshi's that the call may have written itself stays in `Written`.
+  Examples are the line for an output that could not be read, if a crash cut
+  the command off, and lines beside many bad UTF-8 bytes.
+
 ### Background commands
 
 Use `deshi.CommandResult` and `deshi.CommandEnded` for your UI. When a
-command exceeds `wait`, `CommandResult.How` is `"running"`. The tool
-result ends with one `<job>` block giving the ID, PID, stop command and
+command exceeds `wait`, `CommandResult.How` is `"running"`. For the model,
+the result ends with one `<job>` block giving the ID, PID, stop command and
 output path. There is no second running notification. Use `chat.Running()`
 and `chat.StopCommand(ctx, id)` to manage commands from the host.
 
@@ -198,9 +239,9 @@ the change to restore the original context.
 
 The harness runs the tool loop. The host decides how to present results,
 when to request progress updates and what UI instructions the model needs.
-By default the library and CLI use the same [four lines](cli.md#system-prompt).
-`Config.Prompt` replaces them with a trusted Go template. Returning `""`
-omits them. `Config.System` appends your program's instructions as literal
+By default the library and CLI use the same [short prompt](cli.md#system-prompt).
+`Config.Prompt` replaces it with a trusted Go template. Returning `""`
+omits it. `Config.System` appends your program's instructions as literal
 text. Nonempty parts are separated by a blank line.
 
 `Config.Instructions` can append a user's own instructions after that. It

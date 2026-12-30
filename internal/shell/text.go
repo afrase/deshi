@@ -27,6 +27,13 @@ const (
 	CutOff        = "[cut off when the program restarted. It may or may not have finished. Check before you run it again]"
 )
 
+// Parts of the lines below that say why an output isn't there, or not all of it.
+const (
+	Unreadable  = "its output can't be read: "
+	NotAllKept  = "Not all of its output was kept"
+	LeftRunning = "It left processes running"
+)
+
 // NotStarted is what a call gets when Start failed.
 func NotStarted(err error) string {
 	return "[could not start: " + err.Error() + "]"
@@ -46,17 +53,17 @@ func NotRunArguments(received, wrong string) string {
 // Text is what the model gets: the output in the file at path, cut in the
 // middle if it is long, and a footer that says how the command stands. It
 // has at most limit bytes, and never more than MaxText. shown is the file as
-// the model is told of it.
-func Text(path, shown, last string, limit int) string {
+// the model is told of it. kept is as Parts gives it for all of it, and never nil.
+func Text(path, shown, last string, limit int) (text string, kept [][2]int) {
 	limit = min(limit, MaxText) - len(last) - 1 // and a newline
 	output, err := cutFile(path, shown, limit)
 	if err != nil {
-		output = "[its output can't be read: " + plain(err) + "]"
+		return "[" + Unreadable + plain(err) + "]\n" + last, [][2]int{}
 	}
-	if output != "" && !strings.HasSuffix(output, "\n") {
-		output += "\n"
+	if len(output.text) > 0 && !bytes.HasSuffix(output.text, []byte("\n")) {
+		output.add("\n")
 	}
-	return output + last
+	return string(output.text) + last, output.kept
 }
 
 // LastLine describes a foreground result. The harness supplies a job
@@ -75,10 +82,10 @@ func (r Result) LastLine() string {
 	}
 	line += fmt.Sprintf(", %.1f s", r.Took.Seconds())
 	if r.Reason != "" {
-		line += ". Not all of its output was kept: " + r.Reason
+		line += ". " + NotAllKept + ": " + r.Reason
 	}
 	if len(r.Groups) > 0 {
-		line += ". It left processes running. To stop them: " + r.StopLine()
+		line += ". " + LeftRunning + ". To stop them: " + r.StopLine()
 	}
 	return "[" + line + "]"
 }
@@ -119,6 +126,60 @@ func (r Result) StopLine() string {
 	return line.String()
 }
 
+// cutting is a text of which something may be left out.
+type cutting struct {
+	text []byte
+	kept [][2]int // the start and the end in text of what is as it was
+	left []int64  // how many bytes were left out before each of kept
+}
+
+// add adds words of our own.
+func (c *cutting) add(text string) { c.text = append(c.text, text...) }
+
+// keep adds a part of the text.
+func (c *cutting) keep(text string) {
+	c.join(cutting{text: []byte(text), kept: [][2]int{{0, len(text)}}, left: []int64{0}})
+}
+
+// omit adds a mark for so many bytes. It stands between two parts, whatever is
+// left of them.
+func (c *cutting) omit(mark string, left int64) {
+	if len(c.kept) == 0 {
+		c.keep("")
+	}
+	c.add(mark)
+	c.kept, c.left = append(c.kept, [2]int{len(c.text), len(c.text)}), append(c.left, left)
+}
+
+// join adds another cutting. Two parts with nothing between them become one.
+func (c *cutting) join(other cutting) {
+	at := len(c.text)
+	c.text = append(c.text, other.text...)
+	for i, part := range other.kept {
+		start, end := at+part[0], at+part[1]
+		if n := len(c.kept); n > 0 && c.kept[n-1][1] == start {
+			c.kept[n-1][1] = end
+		} else {
+			c.kept, c.left = append(c.kept, [2]int{start, end}), append(c.left, other.left[i])
+		}
+	}
+}
+
+// startOf gives what is left of the start of the data, of which the cutting has
+// all. If the start ends where something was left out, its last part is empty.
+func (c *cutting) startOf(start []byte) [][2]int {
+	kept := [][2]int{}
+	for i, part := range c.kept {
+		if len(start) == 0 {
+			break
+		}
+		start = start[min(c.left[i], int64(len(start))):]
+		text, used := front(start, part[1]-part[0]) // a bad byte is longer in the cutting
+		kept, start = append(kept, [2]int{part[0], part[0] + len(text)}), start[used:]
+	}
+	return kept
+}
+
 // cutter cuts output to a size and says where the whole of it is.
 type cutter struct {
 	shown string
@@ -128,27 +189,41 @@ type cutter struct {
 // Cut gives a text as it is or, if it has more than limit bytes, its start and
 // its end with a line between them that says that all of it is in shown.
 func Cut(text, shown string, limit int) string {
-	return cutter{shown: shown, line: limit}.middle([]byte(text), nil, int64(len(text)), limit)
+	cut, _ := Parts(text, shown, 0, limit)
+	return cut
+}
+
+// Parts is Cut, and gives the start and the end in cut of each part that is left
+// of the first own bytes of the text. Between two of them something was left out.
+// One at an end may be empty. If own is 0 there are none.
+func Parts(text, shown string, own, limit int) (cut string, kept [][2]int) {
+	c := cutter{shown: shown, line: limit}.middle([]byte(text), nil, int64(len(text)), limit)
+	if own < len(text) {
+		c.kept = c.startOf([]byte(text[:own]))
+	}
+	return string(c.text), c.kept
 }
 
 // cutFile is Cut for a file. If it has more than limit bytes its long lines are cut
 // first, which may be enough.
-func cutFile(path, shown string, limit int) (string, error) {
+func cutFile(path, shown string, limit int) (cutting, error) {
 	head, tail, size, err := readEnds(path)
 	if err != nil {
-		return "", err
+		return cutting{}, err
 	}
 	return cutter{shown: shown, line: maxLine}.middle(head, tail, size, limit), nil
 }
 
 // middle cuts what has size bytes. head is all of it, or tail is its end.
-func (c cutter) middle(head, tail []byte, size int64, limit int) string {
+func (c cutter) middle(head, tail []byte, size int64, limit int) cutting {
 	whole := int64(len(head)) == size
 
 	cut := c
 	if whole {
 		if text, used := front(head, limit); used == len(head) {
-			return text
+			var all cutting
+			all.keep(text)
+			return all
 		}
 		if text, used := cut.fromStart(head, limit, true); used == len(head) {
 			return text
@@ -163,7 +238,10 @@ func (c cutter) middle(head, tail []byte, size int64, limit int) string {
 	}
 	rest, usedRest := cut.fromEnd(tail, half, whole)
 
-	return first + cut.mark(size-int64(usedFirst)-int64(usedRest)) + "\n" + rest
+	left := size - int64(usedFirst) - int64(usedRest)
+	first.omit(cut.mark(left)+"\n", left)
+	first.join(rest)
+	return first
 }
 
 // readEnds reads a small file whole into head, and of a large one the two
@@ -199,73 +277,78 @@ func (c cutter) mark(left int64) string {
 // many bytes of data they stand for. If data isn't whole its last line goes
 // on elsewhere, and only its start is given: its end comes from the other
 // side.
-func (c cutter) fromStart(data []byte, limit int, whole bool) (text string, used int) {
-	var out strings.Builder
+func (c cutter) fromStart(data []byte, limit int, whole bool) (out cutting, used int) {
 	for used < len(data) {
 		end := bytes.IndexByte(data[used:], '\n') + 1
 		if end == 0 && !whole {
-			start, n := front(data[used:], min(c.line/2, limit-out.Len()-1))
+			start, n := front(data[used:], min(c.line/2, limit-len(out.text)-1))
 			if n > 0 {
-				out.WriteString(start + "\n")
+				out.keep(start)
+				out.add("\n")
 			}
-			return out.String(), used + n
+			return out, used + n
 		}
 		if end == 0 {
 			end = len(data) - used
 		}
 		line := c.shorten(data[used : used+end])
-		if out.Len()+len(line) > limit {
+		if len(out.text)+len(line.text) > limit {
 			break
 		}
-		out.WriteString(line)
+		out.join(line)
 		used += end
 	}
-	return out.String(), used
+	return out, used
 }
 
 // fromEnd is fromStart from the other end.
-func (c cutter) fromEnd(data []byte, limit int, whole bool) (text string, used int) {
-	var lines []string
+func (c cutter) fromEnd(data []byte, limit int, whole bool) (out cutting, used int) {
+	var lines []cutting
 	size := 0
 	for used < len(data) {
 		rest := data[:len(data)-used]
 		start := bytes.LastIndexByte(rest[:len(rest)-1], '\n') + 1
 		if start == 0 && !whole {
-			line, n := back(rest, min(c.line/2, limit-size))
+			end, n := back(rest, min(c.line/2, limit-size))
+			var line cutting
+			line.keep(end)
 			lines = append(lines, line)
 			used += n
 			break
 		}
 		line := c.shorten(rest[start:])
-		if size+len(line) > limit {
+		if size+len(line.text) > limit {
 			break
 		}
 		lines = append(lines, line)
-		size += len(line)
+		size += len(line.text)
 		used += len(rest) - start
 	}
 
-	var out strings.Builder
 	for _, line := range slices.Backward(lines) {
-		out.WriteString(line)
+		out.join(line)
 	}
-	return out.String(), used
+	return out, used
 }
 
 // shorten makes a line readable and cuts it inside if it is too long.
-func (c cutter) shorten(line []byte) string {
+func (c cutter) shorten(line []byte) (out cutting) {
 	line, newline := bytes.CutSuffix(line, []byte("\n"))
 	text, used := front(line, c.line)
 	if used < len(line) {
 		half := max(0, c.line-len(c.mark(int64(len(line))))) / 2
 		first, n := front(line, half)
 		last, m := back(line, half)
-		text = first + c.mark(int64(len(line)-n-m)) + last
+		left := int64(len(line) - n - m)
+		out.keep(first)
+		out.omit(c.mark(left), left)
+		text = last
 	}
 	if newline {
 		text += "\n"
 	}
-	return text
+	out.keep(text)
+	return out
 }
 
 // front is as much of the start of data as fits in limit bytes, with bad

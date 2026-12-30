@@ -103,6 +103,9 @@ func (s *Session) anew(how, text string) log.Compact {
 		c.Whole, text = text, part // the file has it then, as the cut says
 	}
 	c.Text = view.Tag("summary", nil, text+whereText)
+	if how == log.CompactModel && c.Whole == "" && summaryIn(c.Text) != text {
+		c.Whole = text // it had a tag that would have ended the block
+	}
 	used += len(c.Text) + len(state)
 
 	images := 0

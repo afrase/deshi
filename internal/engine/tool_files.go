@@ -116,6 +116,14 @@ func (s *Session) sized(images []Image, uris []string) []shot {
 	return shots
 }
 
+// notKept is the line for the model in place of an image or a file.
+func notKept(file bool) string {
+	if file {
+		return "[a file could not be kept]"
+	}
+	return "[an image could not be kept]"
+}
+
 // develop keeps the pictures of a call in the chat's folder and adds them to its
 // result. It gives a line on each for the text.
 func (s *Session) develop(shots []shot, r *log.Result) string {
@@ -125,13 +133,13 @@ func (s *Session) develop(shots []shot, r *log.Result) string {
 		switch {
 		case err != nil:
 			s.h.config.Log.Warn("a picture of a call could not be kept", "chat", s.id, "call", r.Call, "error", err)
-			what := "an image"
-			if shot.kind != "" {
-				what = "a file"
-			}
-			lines = append(lines, "["+what+" could not be kept]")
+			r.Missed = append(r.Missed, log.Missed{File: shot.kind != ""})
+			lines = append(lines, notKept(shot.kind != ""))
 		case shot.why != "":
 			r.Named = append(r.Named, file)
+			if shot.kind == "" {
+				r.Missed = append(r.Missed, log.Missed{Why: shot.why})
+			}
 			lines = append(lines, shot.place(file, ", not shown: "+shot.why))
 		default:
 			r.Images = append(r.Images, log.Image{File: file, Type: shot.Type, Bytes: int64(len(shot.Data))})

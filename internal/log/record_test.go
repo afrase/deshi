@@ -126,6 +126,10 @@ var samples = []struct {
 			`"images":[{"file":"img/ab.png","type":"image/png","bytes":9}],"asks":true,"out":"out/c2.txt"}`,
 	},
 	{
+		Result{Call: "c4", How: HowEnded, Text: "rye\n[done]", Written: [][2]int{{0, 4}}, Named: []string{"img/cd"}, Missed: []Missed{{Why: "it is broken"}, {File: true}}},
+		`"k":"result","call":"c4","how":"ended","text":"rye\n[done]","written":[[0,4]],"named":["img/cd"],"missed":[{"why":"it is broken"},{"file":true}]}`,
+	},
+	{
 		Result{Call: "c3", How: HowRunning, JobBytes: 60, Text: "<job id=\"c3\" status=\"running\">\n$DESHI_CHAT/out/c3.txt\n</job>"},
 		`"k":"result","call":"c3","how":"running","text":"<job id=\"c3\" status=\"running\">\n$DESHI_CHAT/out/c3.txt\n</job>","job_bytes":60}`,
 	},

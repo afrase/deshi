@@ -127,6 +127,7 @@ func TestSessionAsAnEmbedder(t *testing.T) {
 	}
 	var input int64
 	var result, reply string
+	var written []string
 turn:
 	for event, err := range chat.Events(ctx, 0) {
 		if err != nil {
@@ -138,7 +139,7 @@ turn:
 				input = event.N
 			}
 		case deshi.CommandResult:
-			result = body.Text
+			result, written = body.Text, body.Written
 		case deshi.Reply:
 			reply = body.Text
 		case deshi.TurnEnded:
@@ -148,8 +149,8 @@ turn:
 			break turn
 		}
 	}
-	if input == 0 || !strings.HasPrefix(result, "12\n") || reply != "Twelve." {
-		t.Fatalf("input %d, tool result %q, reply %q", input, result, reply)
+	if input == 0 || !strings.HasPrefix(result, "12\n") || !slices.Equal(written, []string{"12"}) || reply != "Twelve." {
+		t.Fatalf("input %d, tool result %q, written %q, reply %q", input, result, written, reply)
 	}
 	if v := model.Violations(); len(v) != 0 {
 		t.Error(v)

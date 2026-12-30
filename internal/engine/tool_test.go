@@ -185,9 +185,9 @@ func TestTheEventsOfACall(t *testing.T) {
 		}
 	}
 	want := []Body{
-		CommandResult{Call: "c1", How: "ended", Output: "out/c1.txt"},
+		CommandResult{Call: "c1", How: "ended", Output: "out/c1.txt", Written: []string{"oven: clean\nCleans the oven.\nIt takes no arguments."}},
 		CommandStarted{Call: "c2", Server: "oven", Tool: "clean", Output: "out/c2.txt"},
-		CommandResult{Call: "c2", How: "ended", Failed: true},
+		CommandResult{Call: "c2", How: "ended", Failed: true, Written: []string{"Hot"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
