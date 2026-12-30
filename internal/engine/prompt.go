@@ -32,7 +32,7 @@ type Image struct {
 }
 
 // Note is a fact for the model that the user didn't write. The model gets it
-// as <note kind="..." name="value">text</note>.
+// as a block named by Kind, with Text between the tags on its own line.
 type Note struct {
 	Kind  string
 	Attrs [][2]string // names and values
@@ -85,7 +85,7 @@ func (p Prompt) input(dir string) (log.Input, error) {
 		return in, errors.New("the message is empty")
 	}
 	for _, n := range p.Notes {
-		in.Notes = append(in.Notes, view.Note(n.Kind, n.Attrs, n.Text))
+		in.Notes = append(in.Notes, view.Tag(n.Kind, n.Attrs, n.Text))
 	}
 	for _, i := range p.Images {
 		image, err := i.save(dir)

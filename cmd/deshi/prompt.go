@@ -45,7 +45,7 @@ func prompt(ctx context.Context, args []string, std streams) (err error) {
 	case r.resume != "" && r.text != "":
 		return wrong("a chat keeps the text it began with, so --resume and --prompt don't go together")
 	}
-	text, err := firstText(r.text, std)
+	text, err := firstText(r.text)
 	if err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func prompt(ctx context.Context, args []string, std streams) (err error) {
 }
 
 // firstText reads the file with what the chat begins with, "" for none.
-func firstText(file string, std streams) (string, error) {
+func firstText(file string) (string, error) {
 	if file == "" {
 		return "", nil
 	}
@@ -79,9 +79,6 @@ func firstText(file string, std streams) (string, error) {
 	text := strings.TrimSpace(string(data))
 	if text == "" {
 		return "", fmt.Errorf("%s is empty", file)
-	}
-	if !strings.Contains(text, "<note>") {
-		say(std.err, "The text in "+file+" doesn't say what <note> tags are. deshi tells the model in them what happens, as when a command ends.")
 	}
 	return text, nil
 }

@@ -46,11 +46,11 @@ func TestDue(t *testing.T) {
 }
 
 const (
-	leftOutNote = `<note kind="left out">` + leftOutText + `</note>`
+	leftOutNote = "<left_out>\n" + leftOutText + "\n</left_out>"
 	runsNote    = `<note kind="still running">c1: serve, process 42, output "$DESHI_CHAT/out/c1.txt"</note>`
 	theirNote   = `<note kind="in another chat" call="c1">serve, process 42, was started in the chat this one was copied from. ` +
 		`You get no note when it ends. Leave it alone unless the user asks.</note>`
-	folderNote = `<note kind="folder">Your commands now run in /src/shed, no longer in /src/shop.</note>`
+	folderNote = "<cwd>\n/src/shed\n</cwd>"
 )
 
 // What a rewind and a fork make due, and for a model that forgets all else.
@@ -95,7 +95,7 @@ func TestDueAfterARewindAndInAFork(t *testing.T) {
 		"the summary said nothing": {[]log.Body{fork(1, "/src/shed", false), log.Input{Told: &log.Told{Folder: "/src/shed"}}, log.Compact{}}, []string{folderNote}, []string{folderNote}},
 		"and there and back": {
 			[]log.Body{fork(2, "/src/shop", false), log.Input{Told: &log.Told{Folder: "/src/shed"}}},
-			[]string{`<note kind="folder">Your commands now run in /src/shop, no longer in /src/shed.</note>`}, nil,
+			[]string{"<cwd>\n/src/shop\n</cwd>"}, nil,
 		},
 	} {
 		var records []log.Record

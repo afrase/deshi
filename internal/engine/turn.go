@@ -73,7 +73,7 @@ func (s *Session) start(cause string, in log.Input) error {
 	if err := s.begin(log.Turn{Cause: cause}, conn, options); err != nil {
 		return err
 	}
-	if len(in.Notes)+len(in.Images) > 0 || in.Text != "" {
+	if in.Told != nil || len(in.Notes)+len(in.Images) > 0 || in.Text != "" {
 		if err := s.add(in); err != nil {
 			s.halt(log.EndFailed, notWritten(err))
 			return err
@@ -177,7 +177,7 @@ func (s *Session) goOn(reply log.Reply) {
 		// Now and then a model says nothing after a command's result. Asked
 		// the same again it says nothing again. Twice means it has no more
 		// to add.
-		s.prod(view.Note("continue", nil, continueText))
+		s.prod(view.Tag("continue", nil, continueText))
 	case over:
 		s.halt(end.How, end.Error)
 	case tooLong:
@@ -206,7 +206,7 @@ func (s *Session) wasCut(half bool) {
 		s.answer(log.Result{Call: t.calls[0].Call, How: log.HowNotRun, Text: shell.NotRunCut})
 	}
 	if half && t.end == nil {
-		s.prod(view.Note("cut", nil, cutText))
+		s.prod(view.Tag("cut", nil, cutText))
 		return
 	}
 	s.next()

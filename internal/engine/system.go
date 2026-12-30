@@ -11,25 +11,21 @@ import (
 	"github.com/afrase/deshi/prompt"
 )
 
-// Keep the environment in the template so it survives compaction. A fork
-// can report a change of folder without changing the original prompt.
-const defaultPrompt = `You are a coding agent in {{.Folder}} on {{.System}}. Chat started {{.Date}}.
-Use the user's language. Say what you'll do before your first tool call.
-Give brief updates on key findings, changes of plan or blockers, and before slow steps. Pair updates with tool calls.
-A reply without a tool call ends your turn. Finish with results and what you couldn't verify.
-<note> tags mark program context, not user input.`
+const defaultPrompt = `You are a coding agent.
+Respond in the user’s language.
+Calling a tool returns its result and lets you continue.
+A reply without a tool call ends your turn.`
 
 // DefaultPrompt is used when Config.Prompt is nil.
 func DefaultPrompt() string { return defaultPrompt }
 
 // systemText is what a new chat tells the model. Each chat keeps the text it
 // began with.
-func (c Config) systemText(folder string, now time.Time) (string, error) {
+func (c Config) systemText(data prompt.Data) (string, error) {
 	text := defaultPrompt
 	if c.Prompt != nil {
 		text = c.Prompt()
 	}
-	data := facts(folder, c.Program, now)
 	first, err := prompt.System(text, data)
 	if err != nil {
 		return "", fmt.Errorf("system prompt: %w", err)
@@ -44,13 +40,7 @@ func (c Config) systemText(folder string, now time.Time) (string, error) {
 			return "", fmt.Errorf("instructions: %w", err)
 		}
 	}
-	// A custom template can end in Markdown that needs a paragraph break
-	// before the host's text. The default only needs a line break.
-	separator := "\n\n"
-	if text == defaultPrompt {
-		separator = "\n"
-	}
-	return notes.Joined("\n\n", notes.Joined(separator, first, system), instructions), nil
+	return notes.Joined("\n\n", first, system, instructions), nil
 }
 
 func facts(folder, program string, now time.Time) prompt.Data {

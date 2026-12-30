@@ -56,7 +56,7 @@ func (s *sections) visit(b *builder, r log.Record) {
 	case log.Input:
 		s.input(b, n, v, "user")
 	case log.Compact:
-		s.input(b, n, log.Input{Files: v.Files, Text: v.Text, Images: v.Images}, "summary")
+		s.input(b, n, log.Input{Told: v.Told, Files: v.Files, Text: v.Text, Images: v.Images}, "summary")
 	case log.Reply:
 		if leftOut(v) {
 			return
@@ -87,6 +87,10 @@ func (s *sections) visit(b *builder, r log.Record) {
 
 func (s *sections) input(b *builder, n int64, in log.Input, kind string) {
 	parts := b.input(n, in)
+	if b.place(n, in.Told) != "" {
+		s.text(n, "environment", "", parts[0].Text)
+		parts = parts[1:]
+	}
 	for i, text := range in.Notes {
 		if i == len(in.Notes)-1 && in.Skill != nil {
 			s.text(n, "skill", in.Skill.File, text)

@@ -15,23 +15,23 @@ import (
 )
 
 const (
-	skillsText    = "Skills are reusable instructions. Read a SKILL.md with bash when useful. Relative paths start in its folder."
+	skillsText    = "Read SKILL.md when useful. Paths are relative to its folder."
 	newSkillsText = "New or changed skills."
 	forgotText    = "Earlier skill text was compacted."
 )
-const goneSkills = `<note kind="skills">No longer available: `
+const goneSkills = "<skills>\nNo longer available: "
 
 // listed is the first note on skills with these lines, as the model gets it.
 func listedSkills(lines string) string {
-	return `<note kind="skills">` + skillsText + "\n" + lines + "</note>"
+	return "<skills>\n" + skillsText + "\n" + lines + "\n</skills>"
 }
 
 func changedSkills(lines string) string {
-	return `<note kind="skills">` + newSkillsText + "\n" + lines + "</note>"
+	return "<skills>\n" + newSkillsText + "\n" + lines + "\n</skills>"
 }
 
 func inPlace(place, lines string) string {
-	return "In " + notes.ForBash(place) + ", each in NAME/SKILL.md:\n" + lines
+	return notes.ForBash(place) + "/NAME/SKILL.md:\n" + lines
 }
 
 // The names of skills that are gone have a limit. The rest waits for the next message,
@@ -49,7 +49,7 @@ func TestManySkillsThatAreGone(t *testing.T) {
 	c.asks("Two")
 	c.asks("Three")
 	got := c.skillNotes()
-	if len(got) != 3 || !strings.HasPrefix(got[1], goneSkills+"loaf-000, ") || !strings.HasPrefix(got[2], goneSkills) || !strings.HasSuffix(got[2], ", loaf-139</note>") {
+	if len(got) != 3 || !strings.HasPrefix(got[1], goneSkills+"loaf-000, ") || !strings.HasPrefix(got[2], goneSkills) || !strings.HasSuffix(got[2], ", loaf-139\n</skills>") {
 		t.Errorf("it was told %q", got)
 	}
 	b.checkPrefixes()
@@ -79,7 +79,7 @@ func (c *chat) skillNotes() []string {
 	var notes []string
 	for _, e := range c.history() {
 		if in, ok := e.Body.(Input); ok {
-			i := slices.IndexFunc(in.Notes, func(note string) bool { return strings.HasPrefix(note, `<note kind="skills">`) })
+			i := slices.IndexFunc(in.Notes, func(note string) bool { return strings.HasPrefix(note, "<skills>\n") })
 			if i < 0 {
 				notes = append(notes, "")
 			} else {
@@ -111,7 +111,7 @@ func testSkillsChangeInAChat(t *testing.T, over API) {
 	b.must(b.TurnSkill("tidy", false))
 	c.asks("Five")
 	mine, project := inPlace(own, "- tidy: Tidies."), inPlace(theirs, "- proof: Checks.")
-	want := []string{"", listedSkills(project + "\n" + mine), "", changedSkills(project), goneSkills + "tidy</note>"}
+	want := []string{"", listedSkills(project + "\n" + mine), "", changedSkills(project), goneSkills + "tidy\n</skills>"}
 	if got := c.skillNotes(); !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n\n"), strings.Join(want, "\n\n"))
 	}
@@ -150,7 +150,7 @@ func testSkillsChangeInAChat(t *testing.T, over API) {
 	// A fork in another folder doesn't have the project's.
 	fork = c.fork(0, t.TempDir())
 	fork.asks("And here?")
-	if got := fork.skillNotes(); got[4] != goneSkills+"proof</note>" {
+	if got := fork.skillNotes(); got[4] != goneSkills+"proof\n</skills>" {
 		t.Errorf("in another folder it was told %q", got[4])
 	}
 }
@@ -206,7 +206,7 @@ func TestSkillsAfterACompactionInATurn(t *testing.T) {
 	posts := b.posts()
 	last := string(posts[len(posts)-1].Body)
 	list := inPlace(own, "- proof: Checks.\n- tidy: Tidies.\n") + forgotText
-	if n := strings.Count(last, `kind=\"skills\"`); n != 1 || strings.Contains(last, "secret step") || !strings.Contains(last, `kind=\"summary\"`) {
+	if n := strings.Count(last, "<skills>"); n != 1 || strings.Contains(last, "secret step") || !strings.Contains(last, "<summary>") {
 		t.Errorf("the model gets %d notes in %s", n, last)
 	}
 	if notes := c.skillNotes(); notes[len(notes)-1] != listedSkills(list) {

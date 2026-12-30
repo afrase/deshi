@@ -47,7 +47,7 @@ func testStopInAReply(t *testing.T, over API) {
 	b.must(c.Continue(t.Context()))
 	c.ends(3)
 	got := script(c.closeAndCompare())
-	want := "reply  Slicing\nend stopped\nturn\ninput <note kind=\"continue\">Go on from where you stopped.</note>|\nrequest\nreply end On it.\nend done"
+	want := "reply  Slicing\nend stopped\nturn\ninput <continue>\nGo on from where you stopped.\n</continue>|\nrequest\nreply end On it.\nend done"
 	if !strings.HasSuffix(got, want) || !strings.Contains(got, "reply  Welcome\n\n back.\nend stopped\nturn\ninput Bake") {
 		t.Errorf("got\n%s", got)
 	}

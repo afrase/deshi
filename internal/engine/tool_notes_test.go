@@ -230,7 +230,7 @@ func TestACompactionInATurnTellsTheServersOnce(t *testing.T) {
 	oven.change("Hot", cleanTool)
 	c.asks("Clean")
 	last := string(b.last().Body)
-	if n := strings.Count(last, "</mcp_servers>"); n != 1 || !strings.Contains(last, "- oven") || strings.Contains(last, "Hot") || !strings.Contains(last, `kind=\"summary\"`) {
+	if n := strings.Count(last, "</mcp_servers>"); n != 1 || !strings.Contains(last, "- oven") || strings.Contains(last, "Hot") || !strings.Contains(last, "<summary>") {
 		t.Errorf("the model gets %d notes in %s", n, last)
 	}
 }

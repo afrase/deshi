@@ -103,7 +103,7 @@ func (s *Session) send() {
 	more := t.plan.LeftOut(t.trial)
 	if t.summary != nil {
 		why, noCalls = log.ForCompact, t.summary.noCalls
-		more = append(more, log.Input{Notes: []string{view.Note("compact", nil, notes.Joined(" ", compactText, t.summary.hint))}})
+		more = append(more, log.Input{Notes: []string{view.Tag("compact", nil, notes.Joined(" ", compactText, t.summary.hint))}})
 	}
 	request, tokens, err := s.request(s.records, t.conn, t.plan.Options, noCalls, more...)
 	if err != nil {

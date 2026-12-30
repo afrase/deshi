@@ -36,7 +36,7 @@ uses the same start record, cancellation, image storage and replay as
 server tools. It has no server or process. It never interprets command
 output as an instruction to send a file.
 
-New logs use format 3 so an older program can read but not run them:
+Format 3 lets an older program read these logs but not run them:
 it would mistake the new tool for a shell command. Existing chats and
 forks keep their original tool definitions.
 

@@ -56,9 +56,9 @@ func TestTheListOfSkills(t *testing.T) {
 		{Skill: skills.Skill{Name: "page-title", Description: "Writes the title.", OnlyModel: true, File: own.Folder + "/Page Title/SKILL.md", Place: own}},
 	}
 	list := FitSkills(found, MaxSkillList)
-	const want = `In "/ida/bakery/.agents/skills", each in NAME/SKILL.md:
+	const want = `"/ida/bakery/.agents/skills"/NAME/SKILL.md:
 - proof: Checks a page.
-In "/ida/\"own\"/skills", each in NAME/SKILL.md:
+"/ida/\"own\"/skills"/NAME/SKILL.md:
 - bare
 - page-title (in "Page Title"): Writes the title.`
 	if got := list.whole(); got != want {
@@ -117,8 +117,8 @@ func TestTheListOfSkillsIsMadeToFit(t *testing.T) {
 		{30, 500, [2]string{"whole 30", "name 500"}, "", 0}, // the first are whole again when the others are names
 		{50, 500, [2]string{"short 50", "name 500"}, "", MaxSkillList - 51},
 		{400, 500, [2]string{"name 400", "name 500"}, "", 0},
-		{500, 999, [2]string{"name 500", "name 974, none 25"}, `25 more skills have no room here. Look in: "/ida/.agents/skills"`, MaxSkillList - 11},
-		{1600, 9, [2]string{"name 1436, none 164", "none 9"}, `173 more skills have no room here. Look in: "/bakery/.agents/skills", "/ida/.agents/skills"`, MaxSkillList - 11},
+		{500, 999, [2]string{"name 500", "name 976, none 23"}, `23 more skills have no room here. Look in: "/ida/.agents/skills"`, MaxSkillList - 11},
+		{1600, 9, [2]string{"name 1437, none 163", "none 9"}, `172 more skills have no room here. Look in: "/bakery/.agents/skills", "/ida/.agents/skills"`, MaxSkillList - 11},
 	} {
 		list := FitSkills(slices.Concat(someSkills(near, c.near, 250), someSkills(far, c.far, 250)), MaxSkillList)
 		if got := [2]string{list.counted(near), list.counted(far)}; got != c.told {
@@ -167,5 +167,12 @@ func TestAnyListOfSkills(t *testing.T) {
 		if len(list.Lines) != len(found) || list.more != "" && !strings.HasPrefix(list.more, fmt.Sprint(left, " more skill")) || (left == 0) != (list.more == "") && limit > 100 {
 			t.Fatalf("%d of %d are left out, and it says %q", left, len(found), list.more)
 		}
+	}
+}
+
+func TestSkillListKeepsDescriptionsShort(t *testing.T) {
+	line := FitSkills(someSkills("/src", 1, 1024), MaxSkillList).Lines[0]
+	if line.Told != toldShort || line.Label != "- loaf-000: "+strings.Repeat("r", 253)+"..." {
+		t.Fatalf("%s: %q", line.Told, line.Label)
 	}
 }

@@ -57,7 +57,7 @@ func (n *NamedSkill) Note(limit int) string {
 	first := []string{"The user requested /" + n.word + ". Follow this skill. Relative paths start in its folder."}
 	first = append(first, n.Marks.Explained(n.word)...)
 	text := strings.Trim(n.start(limit), "\r\n")
-	return view.Note("skill", [][2]string{{"name", n.Name}, {"file", n.File}}, Joined("\n\n", strings.Join(first, " "), text))
+	return view.Tag("skill", [][2]string{{"name", n.Name}, {"file", n.File}}, Joined("\n\n", strings.Join(first, " "), text))
 }
 
 // start gives the text, or the whole lines at its start that fit and where the rest

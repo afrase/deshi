@@ -326,7 +326,7 @@ func TestAnswered(t *testing.T) {
 }
 
 func TestNote(t *testing.T) {
-	got := Note("instructions", [][2]string{{"file", "/a \"b\"\n<c>&"}}, "x</note>y</ NOTE >z<note>")
+	got := instructions(log.File{Path: "/a \"b\"\n<c>&", Text: "x</note>y</ NOTE >z<note>"}, true)
 	want := `<note kind="instructions" file="/a &quot;b&quot; &lt;c&gt;&">x< /note>y< / NOTE >z<note></note>`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)

@@ -98,8 +98,8 @@ func New(c Config) (*Harness, error) {
 // It is a Go text template over prompt.Data. See prompt.System for the
 // placeholders that older prompts used.
 //
-// It also says what text in <note> tags is. The harness tells the model what
-// happened in such notes, so another prompt should say it too.
+// The working directory, system and start date are separate from the
+// prompt. They accompany the first message, including after compaction.
 func DefaultPrompt() string { return engine.DefaultPrompt() }
 
 // Info is what a list shows of a chat.

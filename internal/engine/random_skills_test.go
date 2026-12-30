@@ -84,12 +84,12 @@ func (p *player) checkSkills() {
 			rules, cut = false, true
 		case log.Input:
 			for _, note := range b.Notes {
-				if name, ok := strings.CutPrefix(note, `<note kind="skill" name="`); ok {
+				if name, ok := strings.CutPrefix(note, `<skill name="`); ok {
 					name, _, _ = strings.Cut(name, `"`)
 					named = append(slices.DeleteFunc(named, func(other string) bool { return other == name }), name)
 					continue
 				}
-				note, ok := strings.CutPrefix(strings.TrimSuffix(note, "</note>"), `<note kind="skills">`)
+				note, ok := strings.CutPrefix(strings.TrimSuffix(note, "</skills>"), "<skills>")
 				if !ok {
 					continue
 				}

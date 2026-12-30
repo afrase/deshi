@@ -3,6 +3,8 @@ package view
 import (
 	"regexp"
 	"strings"
+
+	"github.com/afrase/deshi/internal/log"
 )
 
 var (
@@ -10,12 +12,7 @@ var (
 	attrEscapes = strings.NewReplacer(`"`, "&quot;", "<", "&lt;", ">", "&gt;", "\r", " ", "\n", " ")
 )
 
-// Note writes what the program tells the model, in the form the system
-// text explains. A closing tag inside text is broken up, so that a file
-// can't end its note and go on as if it were the user.
-//
-// Chats are built again from their log with this form: changing it changes
-// what running chats have already sent.
+// Note preserves the wrapper used by earlier versions.
 func Note(kind string, attrs [][2]string, text string) string {
 	var b strings.Builder
 	b.WriteString(`<note kind="` + attrEscapes.Replace(kind) + `"`)
@@ -24,6 +21,34 @@ func Note(kind string, attrs [][2]string, text string) string {
 	}
 	b.WriteString(">" + closingNote.ReplaceAllString(text, "< $1") + "</note>")
 	return b.String()
+}
+
+// Files, unlike finished notes, are rendered again on every request.
+// A fork of a legacy chat must still reproduce the original bytes.
+func instructions(f log.File, legacy bool) string {
+	if legacy {
+		return Note("instructions", [][2]string{{"file", f.Path}}, f.Text)
+	}
+	return Tag("instructions", [][2]string{{"file", f.Path}}, f.Text)
+}
+
+// The first message after a compaction stands alone. Later moves append
+// only the new working directory, leaving the original message untouched.
+func (b *builder) place(n int64, told *log.Told) string {
+	if b.environment == "" {
+		return ""
+	}
+	folder := b.folder
+	if told != nil && told.Folder != "" {
+		folder = told.Folder
+	}
+	if n != b.first {
+		if told == nil || told.Folder == "" {
+			return ""
+		}
+		return Tag("cwd", nil, folder)
+	}
+	return Tag("environment", nil, "cwd: "+folder+"\n"+b.environment)
 }
 
 var (

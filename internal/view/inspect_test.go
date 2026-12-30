@@ -9,7 +9,7 @@ import (
 func TestInspectOnlyRetainedContent(t *testing.T) {
 	var rs []log.Record
 	for i, body := range []log.Body{
-		log.Session{System: "sample"}, log.Input{Notes: []string{Note("servers", nil, "tools"), Note("skills", nil, "list"), "rye"}, Skill: &log.Skill{File: "rye/SKILL.md"}},
+		log.Session{System: "sample"}, log.Input{Notes: []string{Tag("mcp_servers", nil, "tools"), Tag("skills", nil, "list"), "rye"}, Skill: &log.Skill{File: "rye/SKILL.md"}},
 		log.Reply{Calls: []log.Call{{Call: "c1", Command: "echo dough"}}}, log.Result{Call: "c1", Text: "dough detail"},
 		log.Shrink{Drop: []log.Drop{{N: 4, Text: "omitted"}}}, log.Input{Text: "taken back"}, log.Rewind{To: 5},
 	} {

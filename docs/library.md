@@ -167,16 +167,26 @@ to restore the original context.
 
 ## Customize the system prompt
 
-`Config.Prompt` replaces the first part of the system prompt. Start with
-`deshi.DefaultPrompt()` to keep its [Go template fields](cli.md#system-prompt)
-and its explanation of `<note>` tags. `Config.System` appends your program's
-instructions as literal text.
+The harness runs the tool loop. The host decides how to present results,
+when to request progress updates and what UI instructions the model needs.
+By default the library and CLI use the same [four lines](cli.md#system-prompt).
+`Config.Prompt` replaces them with a trusted Go template. Returning `""`
+omits them. `Config.System` appends your program's instructions as literal
+text. Nonempty parts are separated by a blank line.
 
 `Config.Instructions` can append a user's own instructions after that. It
 receives the same `prompt.Data` as the first part. Use `prompt.Check` to
 check a template before saving it, and `prompt.Render` to expand it here.
 Use only trusted templates. Pass the error back to stop `Create` without
 writing a chat. A chat and its forks keep the rendered text.
+
+The first visible message starts with `<environment>`, independently of the
+system prompt. A fork keeps the original start date and system. Moving to
+a different directory adds a `<cwd>` update without editing the copied
+messages. Compaction begins with one full block for the current directory.
+`Prompt.Notes` adds host context in order before the user's text. Each
+`Note.Kind` names its block (`open file` becomes `<open_file>`). Deshi
+escapes attribute values and breaks up closing tags inside the block.
 
 To skip automatic [project instructions](cli.md#project-instructions),
 return false from `Config.ProjectInstructions` for the chat directory.

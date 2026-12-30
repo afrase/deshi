@@ -230,7 +230,7 @@ func TestRewindAfterStop(t *testing.T) {
 	c.say("Use rye")
 	c.ends(3)
 	posts := b.posts()
-	if got := blocks(t, posts[len(posts)-1]); len(got) != 3 || !strings.Contains(got[2], "Use rye") {
+	if got := blocks(t, posts[len(posts)-1]); len(got) != 4 || !strings.Contains(got[3], "Use rye") {
 		t.Errorf("the model got %q", got)
 	}
 	want := "end done\nrewind\nturn\ninput Use rye\nrequest\nreply end Rye it is.\nend done"
@@ -292,7 +292,7 @@ func TestAServerOutlivesARewind(t *testing.T) {
 
 	events := c.history()
 	got := told(events)
-	for note, times := range map[string]int{`kind="still running"`: 1, `kind="left out"`: 1, `kind="command ended"`: 1, "\nended c1": 1, "\ncommand": 1} {
+	for note, times := range map[string]int{`kind="still running"`: 1, "<left_out>": 1, `kind="command ended"`: 1, "\nended c1": 1, "\ncommand": 1} {
 		if n := strings.Count(got, note); n != times {
 			t.Errorf("%s is there %d times in\n%s", note, n, got)
 		}

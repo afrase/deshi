@@ -13,7 +13,9 @@ import (
 // single tool, in Session.Tool, and go on.
 // Format 3 adds non-shell tools without a server. Earlier programs would
 // try to run those as shell commands and recover them as processes.
-const Version = 3
+// Format 4 renders environment and instruction blocks. Earlier programs
+// would silently change the input covered by signed reasoning.
+const Version = 4
 
 // Record is one line of the log.
 type Record struct {
@@ -28,14 +30,23 @@ type Body interface{ kind() string }
 // Session is the first line. System and the tools stay as the chat got them,
 // because a change would make the model's earlier reasoning invalid.
 type Session struct {
-	V      int    `json:"v"`
-	ID     string `json:"id"`
-	Folder string `json:"folder"`
-	From   *From  `json:"from,omitempty"`
-	First  *First `json:"first,omitempty"`
-	System string `json:"system"`
-	Tool   Tool   `json:"tool,omitzero"` // of a chat that began in format 1, or of its fork
-	Tools  []Tool `json:"tools,omitempty"`
+	V           int    `json:"v"`
+	ID          string `json:"id"`
+	Folder      string `json:"folder"`
+	From        *From  `json:"from,omitempty"`
+	First       *First `json:"first,omitempty"`
+	System      string `json:"system"`
+	Environment string `json:"environment,omitempty"` // system and start date; empty for legacy chats and their forks
+	Tool        Tool   `json:"tool,omitzero"`         // of a chat that began in format 1, or of its fork
+	Tools       []Tool `json:"tools,omitempty"`
+}
+
+// OriginalFolder is where the first chat in this line of forks began.
+func (s Session) OriginalFolder() string {
+	if s.First != nil {
+		return s.First.Folder
+	}
+	return s.Folder
 }
 
 // Offered gives the tools that the model is told of.
@@ -55,7 +66,7 @@ type From struct {
 }
 
 // First is the chat a line of forks began with: its id is the cache key,
-// and its folder is the one System names.
+// and its folder is where that chat began.
 type First struct {
 	ID     string `json:"id"`
 	Folder string `json:"folder"`

@@ -436,14 +436,13 @@ func TestAnotherFirstText(t *testing.T) {
 	}
 	for _, test := range []struct {
 		text, sent string
-		warns      bool
 	}{
-		{"You bake in {{.Folder}}. A <note> is from the oven.\n", `"You bake in ` + folder, false},
-		{"You bake.", `"You bake."`, true},
+		{"You bake in {{.Folder}}.\n", `"You bake in ` + folder},
+		{"You bake.", `"You bake."`},
 	} {
 		s.write("first.md", test.text)
 		out, errs, code := s.run("-p", "Bake", "--model", "work/baker-1", "--prompt", "first.md")
-		if out != "Baked.\n" || code != 0 || strings.Contains(errs, "doesn't say what <note> tags are") != test.warns {
+		if out != "Baked.\n" || code != 0 || strings.Contains(errs, "<note>") {
 			t.Errorf("got %q, %q, exit %d", out, errs, code)
 		}
 		requests := s.server.Requests()

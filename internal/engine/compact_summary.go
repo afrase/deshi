@@ -96,13 +96,13 @@ func (s *Session) anew(how, text string) log.Compact {
 	} else if c.Told != nil && len(c.Told.Servers) > 0 {
 		c.CatalogBytes = len(news.Notes[0])
 	}
-	left := min(third, maxSummary) - len(state) - len(whereText) - len(view.Note("summary", nil, ""))
+	left := min(third, maxSummary) - len(state) - len(whereText) - len(view.Tag("summary", nil, ""))
 	if how == log.CompactPlain {
 		text = plainText + listed(earlier, left-len(plainText))
 	} else if part := shell.Cut(text, chatFile, left); part != text {
 		c.Whole, text = text, part // the file has it then, as the cut says
 	}
-	c.Text = view.Note("summary", nil, text+whereText)
+	c.Text = view.Tag("summary", nil, text+whereText)
 	used += len(c.Text) + len(state)
 
 	images := 0
@@ -141,7 +141,7 @@ func fitting(notes []string, limit int) (text string, more []string) {
 	if first == 0 {
 		return strings.Join(notes, "\n"), nil
 	}
-	missing := view.Note("notes", nil, fmt.Sprintf("%d more are in %q.", first, chatFile))
+	missing := view.Tag("omitted", nil, fmt.Sprintf("%d more are in %q.", first, chatFile))
 	return format.Joined("\n", missing, strings.Join(notes[first:], "\n")), notes[:first]
 }
 

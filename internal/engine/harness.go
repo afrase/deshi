@@ -140,7 +140,8 @@ func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Sessio
 		}
 	}
 
-	system, err := h.config.systemText(folder, time.Now())
+	data := facts(folder, h.config.Program, time.Now())
+	system, err := h.config.systemText(data)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +151,10 @@ func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Sessio
 	if h.closed {
 		return nil, ErrClosed
 	}
-	l, first, err := log.Create(h.sessions(), log.Session{Folder: folder, System: system, Tools: tools()})
+	l, first, err := log.Create(h.sessions(), log.Session{
+		Folder: folder, System: system, Tools: tools(),
+		Environment: "system: " + data.System + "\nstarted: " + data.Date,
+	})
 	if err != nil {
 		return nil, err
 	}

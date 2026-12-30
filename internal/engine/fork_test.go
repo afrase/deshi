@@ -122,7 +122,7 @@ func TestAForkOfAnOldChat(t *testing.T) {
 	data, err := os.ReadFile(path)
 	b.must(err)
 	first, rest, _ := strings.Cut(string(data), "\n")
-	old, _, _ := strings.Cut(strings.Replace(strings.Replace(first, `"v":3`, `"v":1`, 1), `"tools":[`, `"tool":`, 1), `,{"name":"mcp"`)
+	old, _, _ := strings.Cut(strings.Replace(strings.Replace(first, `"v":4`, `"v":1`, 1), `"tools":[`, `"tool":`, 1), `,{"name":"mcp"`)
 	old += "}"
 	b.must(os.WriteFile(path, []byte(old+"\n"+rest), 0o600))
 
@@ -202,7 +202,7 @@ func TestAForkLeavesTheFirstChatAlone(t *testing.T) {
 		if strings.Count(got, `<note kind="in another chat" call="c1">echo ready;`) != 1 || strings.Contains(got, "still running\">") {
 			t.Errorf("%s: the fork was told\n%s", name, got)
 		}
-		if strings.Contains(got, `kind="left out"`) != (name == "quiet") { // c2 ran after it
+		if strings.Contains(got, "<left_out>") != (name == "quiet") { // c2 ran after it
 			t.Errorf("%s: the fork was told\n%s", name, got)
 		}
 	}
@@ -242,7 +242,7 @@ func TestAForkLeavesTheFirstChatAlone(t *testing.T) {
 		}
 		b.server.Add(fake.Reply{fake.Text("Hello.")})
 		fork.asks("Hi")
-		if got := blocks(t, b.last()); len(got) != 2 || !strings.Contains(got[0], "left out") {
+		if got := blocks(t, b.last()); len(got) != 3 || !strings.Contains(got[1], "left out") {
 			t.Errorf("then the model got %q", got)
 		}
 	}
@@ -290,7 +290,7 @@ func TestAForkInAnotherFolder(t *testing.T) {
 		fork.say("Sure?")
 		fork.ends(3)
 		body := string(b.last().Body)
-		note := "Your commands now run in " + shed + ", no longer in " + b.folder + "."
+		note := `<cwd>\n` + shed + `\n</cwd>`
 		if strings.Count(body, note) != 1 || strings.Contains(body, "Use oat.") != isNew || strings.Count(body, "Use rye.") != 1 {
 			t.Errorf("the model got %s", body)
 		}
@@ -300,13 +300,13 @@ func TestAForkInAnotherFolder(t *testing.T) {
 		// The summary has to say it again.
 		fork.compact("", false)
 		fork.ends(4)
-		if got := compactions(fork.events()); len(got) != 1 || strings.Count(got[0].Text, note) != 1 {
+		if got := compactions(fork.events()); len(got) != 1 || strings.Contains(got[0].Text, note) {
 			t.Errorf("the summary is %+v", got)
 		}
 		b.server.Add(fake.Reply{fake.Text("Here.")})
 		fork.say("Where now?")
 		fork.ends(5)
-		if got := blocks(t, b.last()); strings.Count(strings.Join(got, ""), note) != 1 {
+		if got := blocks(t, b.last()); !strings.Contains(got[0], `<environment>\ncwd: `+shed+`\n`) || strings.Contains(strings.Join(got, ""), "<cwd>") {
 			t.Errorf("then the model got %q", got)
 		}
 		fork.sameWhenReadBack()
