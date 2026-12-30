@@ -21,7 +21,7 @@ const ovenLines = "- oven: The oven of the shop"
 
 // noted is the note on the servers with these lines, as the model gets it.
 func noted(lines string) string {
-	return `<note kind="servers">` + serversText + "\n" + lines + "</note>"
+	return `<note kind="servers">` + lines + "</note>"
 }
 
 func TestServersNote(t *testing.T) {

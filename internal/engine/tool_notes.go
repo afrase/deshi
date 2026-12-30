@@ -15,10 +15,6 @@ import (
 	"github.com/afrase/deshi/internal/view"
 )
 
-// Server notes identify available servers. The model can ask mcp for a
-// short list, then for the full description and schema of one tool.
-const serversText = "Use `mcp` with `server` alone to list tools. Add `tool` to see its description and input schema."
-
 const (
 	maxNote  = 16 << 10
 	maxHint  = 512  // bytes of chat-specific context from the host, never from an MCP server
@@ -142,7 +138,8 @@ func (s *Session) news(anew bool, share int) notes.News {
 }
 
 // serversNote announces new, changed and removed servers. Never include the
-// catalogue, even if another chat or a check already fetched it.
+// catalogue, even if another chat or a check already fetched it. The fixed
+// mcp tool definition already explains how to list and inspect tools.
 func serversNote(known map[string]log.Server, offers []offer, limit int) (note string, told map[string]*log.Server) {
 	if offers == nil { // nobody has looked yet
 		return "", nil
@@ -172,11 +169,6 @@ func serversNote(known map[string]log.Server, offers []offer, limit int) (note s
 			hints[o.name] = notes.OneLine(o.about)
 		}
 	}
-	var all []string
-	if len(lines) > 0 {
-		all = append(all, serversText)
-		limit -= len(serversText)
-	}
 	for name := range known {
 		if !slices.ContainsFunc(offers, func(o offer) bool { return o.name == name }) {
 			told[name] = nil
@@ -189,6 +181,7 @@ func serversNote(known map[string]log.Server, offers []offer, limit int) (note s
 	for _, line := range lines {
 		limit -= len(line) + 1
 	}
+	var all []string
 	for _, name := range slices.Sorted(maps.Keys(lines)) {
 		line := lines[name]
 		if hint := notes.Start(hints[name], min(maxHint, limit-len(": "))); hint != "" {
