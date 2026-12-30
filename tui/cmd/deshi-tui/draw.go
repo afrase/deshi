@@ -108,7 +108,7 @@ func (t *tool) draw(width int, open, picked bool) []string {
 		}
 		return lines
 	}
-	if command := strings.TrimSpace(plain(t.command)); title != whole || strings.Contains(command, "\n") {
+	if command := strings.TrimSpace(exact(t.command)); title != whole || strings.Contains(command, "\n") {
 		lines = append(lines, within("  ", stylePlain, command, styleTool, width)...)
 	}
 	text := plain(t.result)
@@ -126,12 +126,12 @@ func (t *tool) draw(width int, open, picked bool) []string {
 
 // title is a call in one line.
 func (t *tool) title() string {
-	command, _, more := strings.Cut(strings.TrimSpace(plain(t.command)), "\n")
+	command, _, more := strings.Cut(strings.TrimSpace(exact(t.command)), "\n")
 	if more {
 		command += " ..."
 	}
 	if t.name != "" {
-		return strings.TrimSpace(plain(t.name) + " " + command)
+		return strings.TrimSpace(exact(t.name) + " " + command)
 	}
 	return "$ " + command
 }
@@ -184,6 +184,27 @@ func plain(text string) string {
 		}
 		return r
 	}, text)
+}
+
+// exact is a command as it runs. What a terminal would obey, or what would change the
+// order of the letters, is there as a sign: left out, it could hide the rest.
+func exact(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		switch {
+		case r == '\n':
+			b.WriteRune(r)
+		case r == '\t':
+			b.WriteString("    ")
+		case r < ' ':
+			b.WriteRune('\u2400' + r) // the picture of that character
+		case unicode.IsControl(r), unicode.Is(unicode.Bidi_Control, r):
+			fmt.Fprintf(&b, "<%U>", r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // oneLine is plain text on one line.

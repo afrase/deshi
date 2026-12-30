@@ -97,6 +97,15 @@ func TestPlainTextGivesTheTerminalNoOrders(t *testing.T) {
 	}
 }
 
+func TestACommandHidesNothing(t *testing.T) {
+	for _, open := range []bool{false, true} {
+		got := drawn(open, deshi.Reply{Request: 1, Calls: []deshi.Call{{Call: "c1", Command: "rm -r rye\r\x1b[2Kecho\u202e oats"}}})
+		if !strings.Contains(got, "$ rm -r rye␍␛[2Kecho<U+202E> oats [waiting]") {
+			t.Errorf("got\n%s", got)
+		}
+	}
+}
+
 func TestCostsAreKeptApart(t *testing.T) {
 	usage := deshi.Usage{Cost: 0.5, Estimate: 0.001}
 	for want, got := range map[string]string{
