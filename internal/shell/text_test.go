@@ -234,6 +234,72 @@ func TestCutAnything(t *testing.T) {
 	}
 }
 
+// Of a text that goes on in other words, only the parts of its own start count,
+// however it was cut and whatever bytes it has.
+func TestPartsOfTheStart(t *testing.T) {
+	seed := rand.Uint64() //nolint:gosec // sample data
+	t.Logf("seed %d", seed)
+	random := rand.New(rand.NewPCG(seed, 0)) //nolint:gosec // sample data
+	some := func(size int) string {
+		var b strings.Builder
+		for b.Len() < size {
+			b.WriteString([]string{"rye ", "\xff", "\x00", "é", "\n", strings.Repeat("y", 300)}[random.IntN(6)])
+		}
+		return b.String()
+	}
+	for range 300 {
+		own, limit := some(random.IntN(5000)), 200+random.IntN(8000)
+		text := own + "\n" + some(random.IntN(5000))
+		cut, all := Parts(text, shown, len(text), limit)
+		same, kept := Parts(text, shown, len(own), limit)
+		if same != cut {
+			t.Fatal("whose words they are changes the text")
+		}
+		// Walk through both: a part, then as many bytes as its mark says.
+		left, _ := front([]byte(own), 3*len(own))
+		whole, _ := front([]byte(text), 3*len(text))
+		at := 0
+		for i, part := range partsOf(cut, kept) {
+			full := cut[all[i][0]:all[i][1]]
+			from := strings.Index(whole[at:], full)
+			if kept[i][0] != all[i][0] || !strings.HasPrefix(full, part) || from < 0 {
+				t.Fatalf("part %d is %q of %q", i, part, full)
+			}
+			if part != full && i != len(kept)-1 {
+				t.Fatalf("part %d of %d ends too soon", i, len(kept))
+			}
+		}
+		_, marks := leftOut(t, cut)
+		if marks == 0 && (len(kept) > 1 || strings.Join(partsOf(cut, kept), "") != left) {
+			t.Fatalf("all of it is there, but of %q it gives %q", left, partsOf(cut, kept))
+		}
+	}
+
+	const help = "\nshop: slice\nIt slices."
+	long := strings.Repeat("rye\n", 300)
+	for name, c := range map[string]struct {
+		own, rest string
+		want      []string
+	}{
+		"nothing":               {"", help, nil},
+		"before the cut":        {"no", "\n" + long, []string{"no"}},
+		"up to the cut":         {long[:len(long)-1], help, nil},
+		"cut, and all the rest": {long, long, nil},
+	} {
+		cut, kept := Parts(c.own+c.rest, shown, len(c.own), 400)
+		got := partsOf(cut, kept)
+		if c.want != nil && !slices.Equal(got, c.want) || kept == nil || c.own == "" && len(got) != 0 {
+			t.Errorf("%s: got %q", name, got)
+		}
+		if len(c.own) == len(long) && (len(got) != 2 || got[1] != "" || !strings.HasPrefix(long, got[0])) {
+			t.Errorf("%s: got %q", name, got)
+		}
+		if strings.Contains(strings.Join(got, ""), "slice") {
+			t.Errorf("%s: it has the help: %q", name, got)
+		}
+	}
+}
+
 func TestCut(t *testing.T) {
 	long := strings.Repeat("x", 3000)
 	if got := Cut(long+"\ny", shown, 3002); got != long+"\ny" {

@@ -53,7 +53,7 @@ func NotRunArguments(received, wrong string) string {
 // Text is what the model gets: the output in the file at path, cut in the
 // middle if it is long, and a footer that says how the command stands. It
 // has at most limit bytes, and never more than MaxText. shown is the file as
-// the model is told of it. kept is as Parts gives it, and never nil.
+// the model is told of it. kept is as Parts gives it for all of it, and never nil.
 func Text(path, shown, last string, limit int) (text string, kept [][2]int) {
 	limit = min(limit, MaxText) - len(last) - 1 // and a newline
 	output, err := cutFile(path, shown, limit)
@@ -130,6 +130,7 @@ func (r Result) StopLine() string {
 type cutting struct {
 	text []byte
 	kept [][2]int // the start and the end in text of what is as it was
+	left []int64  // how many bytes were left out before each of kept
 }
 
 // add adds words of our own.
@@ -137,21 +138,46 @@ func (c *cutting) add(text string) { c.text = append(c.text, text...) }
 
 // keep adds a part of the text.
 func (c *cutting) keep(text string) {
-	c.join(cutting{text: []byte(text), kept: [][2]int{{0, len(text)}}})
+	c.join(cutting{text: []byte(text), kept: [][2]int{{0, len(text)}}, left: []int64{0}})
+}
+
+// omit adds a mark for so many bytes. It stands between two parts, whatever is
+// left of them.
+func (c *cutting) omit(mark string, left int64) {
+	if len(c.kept) == 0 {
+		c.keep("")
+	}
+	c.add(mark)
+	c.kept, c.left = append(c.kept, [2]int{len(c.text), len(c.text)}), append(c.left, left)
 }
 
 // join adds another cutting. Two parts with nothing between them become one.
 func (c *cutting) join(other cutting) {
 	at := len(c.text)
 	c.text = append(c.text, other.text...)
-	for _, part := range other.kept {
+	for i, part := range other.kept {
 		start, end := at+part[0], at+part[1]
 		if n := len(c.kept); n > 0 && c.kept[n-1][1] == start {
 			c.kept[n-1][1] = end
 		} else {
-			c.kept = append(c.kept, [2]int{start, end})
+			c.kept, c.left = append(c.kept, [2]int{start, end}), append(c.left, other.left[i])
 		}
 	}
+}
+
+// startOf gives what is left of the start of the data, of which the cutting has
+// all. If the start ends where something was left out, its last part is empty.
+func (c *cutting) startOf(start []byte) [][2]int {
+	kept := [][2]int{}
+	for i, part := range c.kept {
+		if len(start) == 0 {
+			break
+		}
+		start = start[min(c.left[i], int64(len(start))):]
+		text, used := front(start, part[1]-part[0]) // a bad byte is longer in the cutting
+		kept, start = append(kept, [2]int{part[0], part[0] + len(text)}), start[used:]
+	}
+	return kept
 }
 
 // cutter cuts output to a size and says where the whole of it is.
@@ -163,15 +189,18 @@ type cutter struct {
 // Cut gives a text as it is or, if it has more than limit bytes, its start and
 // its end with a line between them that says that all of it is in shown.
 func Cut(text, shown string, limit int) string {
-	cut, _ := Parts(text, shown, limit)
+	cut, _ := Parts(text, shown, 0, limit)
 	return cut
 }
 
-// Parts is Cut, and gives the start and the end in cut of each part that is
-// left of the text. Between two of them something was left out. One at an end
-// may be empty.
-func Parts(text, shown string, limit int) (cut string, kept [][2]int) {
+// Parts is Cut, and gives the start and the end in cut of each part that is left
+// of the first own bytes of the text. Between two of them something was left out.
+// One at an end may be empty. If own is 0 there are none.
+func Parts(text, shown string, own, limit int) (cut string, kept [][2]int) {
 	c := cutter{shown: shown, line: limit}.middle([]byte(text), nil, int64(len(text)), limit)
+	if own < len(text) {
+		c.kept = c.startOf([]byte(text[:own]))
+	}
 	return string(c.text), c.kept
 }
 
@@ -209,11 +238,8 @@ func (c cutter) middle(head, tail []byte, size int64, limit int) cutting {
 	}
 	rest, usedRest := cut.fromEnd(tail, half, whole)
 
-	if len(first.kept) == 0 { // the mark stands between two parts, whatever is left of them
-		first.keep("")
-	}
-	first.add(cut.mark(size-int64(usedFirst)-int64(usedRest)) + "\n")
-	first.keep("")
+	left := size - int64(usedFirst) - int64(usedRest)
+	first.omit(cut.mark(left)+"\n", left)
 	first.join(rest)
 	return first
 }
@@ -313,8 +339,9 @@ func (c cutter) shorten(line []byte) (out cutting) {
 		half := max(0, c.line-len(c.mark(int64(len(line))))) / 2
 		first, n := front(line, half)
 		last, m := back(line, half)
+		left := int64(len(line) - n - m)
 		out.keep(first)
-		out.add(c.mark(int64(len(line) - n - m)))
+		out.omit(c.mark(left), left)
 		text = last
 	}
 	if newline {

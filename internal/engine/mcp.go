@@ -69,7 +69,7 @@ func (s *Session) runTool(call log.Call) {
 		}
 		if e == nil {
 			r := log.Result{Call: call.Call, How: found.how, Bytes: int64(len(found.text))}
-			r.Out = s.keepText(&r, found.text, "", found.last, share(t.plan.Options.Window))
+			r.Out = s.keepText(&r, found.text, len(found.text), "", found.last, share(t.plan.Options.Window))
 			s.report(t, func() {
 				obs.record(&r, ms)
 				t.asks = found.asks
@@ -271,10 +271,7 @@ func (s *Session) carryOut(ctx context.Context, t *turn, call string, e *errand)
 		r.How = log.HowStopped
 		s.report(t, func() { last = stoppedCall(took, t.end) })
 	}
-	s.keepText(&r, text, pictures, last, share(t.plan.Options.Window))
-	if came.help != "" && strings.HasPrefix(r.Text, above(came.Text, "")) {
-		r.Written = [][2]int{{0, len(came.Text)}} // the help is ours
-	}
+	s.keepText(&r, text, len(came.Text), pictures, last, share(t.plan.Options.Window))
 	return r
 }
 
@@ -303,8 +300,8 @@ func outputFile(call string) string { return filepath.Join("out", call+".txt") }
 // keepText writes all of a text, and under it the lines on its pictures, to the
 // call's output file. The result gets what the model does: at most so many bytes,
 // with the line that says how it went as the last one. If there is nothing to
-// write there is no file.
-func (s *Session) keepText(r *log.Result, text, pictures, last string, limit int) (file string) {
+// write there is no file. Only the first own bytes of the text are the tool's.
+func (s *Session) keepText(r *log.Result, text string, own int, pictures, last string, limit int) (file string) {
 	r.Text = last
 	whole := text
 	switch {
@@ -328,7 +325,10 @@ func (s *Session) keepText(r *log.Result, text, pictures, last string, limit int
 		r.Text = above(part, r.Text)
 	}
 	if text != "" {
-		part, written := shell.Parts(text, view.Shown(file), limit-len(r.Text)-1)
+		if strings.TrimSpace(text[:own]) == "" {
+			own = 0
+		}
+		part, written := shell.Parts(text, view.Shown(file), own, limit-len(r.Text)-1)
 		r.Clipped = r.Clipped || part != text
 		r.Text, r.Written = above(part, r.Text), written // and a newline
 	}

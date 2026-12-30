@@ -271,3 +271,41 @@ func TestWhatAServerThatRefusesWrote(t *testing.T) {
 		t.Errorf("it is %+v", r)
 	}
 }
+
+// The help stays apart also if there was room for only a part of the text, and
+// the model and the file get what they always did.
+func TestHelpBelowALongAnswer(t *testing.T) {
+	const help = "shop: refuse\nIt does refuse.\nIt takes no arguments."
+	const limit, last = 600, "[the tool reported an error, 0.1 s]"
+	long := strings.Repeat("no rye\n", 200)
+	for name, c := range map[string]struct {
+		said  string
+		parts int
+	}{
+		"short":        {"no rye", 1},
+		"a line break": {"no rye\n", 1},
+		"a bad byte":   {"no \xff rye", 1},
+		"many lines":   {long, 2},
+		"one line":     {strings.Repeat("rye ", 300), 2},
+		"nothing":      {"", 0},
+		"a space":      {" ", 0},
+	} {
+		s := newBakery(t, nil).create()
+		text := above(c.said, help)
+		r := log.Result{Call: "c1", How: log.HowEnded, Failed: true, Bytes: int64(len(text))}
+		s.keepText(&r, text, len(c.said), "", last, limit)
+		if want := above(shell.Cut(text, "$DESHI_CHAT/out/c1.txt", limit-len(last)-1), last); r.Text != want {
+			t.Errorf("%s: the model gets %q, not %q", name, r.Text, want)
+		}
+		if all, err := os.ReadFile(filepath.Join(s.dir, "out", "c1.txt")); err != nil || string(all) != text {
+			t.Errorf("%s: the file has %q, %v", name, all, err)
+		}
+		got := written(r)
+		if len(got) != c.parts || strings.Contains(strings.Join(got, ""), "refuse") || r.Written == nil {
+			t.Errorf("%s: it wrote %q", name, got)
+		}
+		if said := strings.ToValidUTF8(strings.TrimSuffix(c.said, "\n"), "\uFFFD"); c.parts == 1 && got[0] != said || c.parts == 2 && !strings.HasPrefix(said, got[0]) {
+			t.Errorf("%s: it wrote %q", name, got)
+		}
+	}
+}
