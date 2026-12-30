@@ -147,7 +147,8 @@ type CommandStarted struct {
 	Output  string    `json:"output"`  // its output file, relative to the chat's folder; a tool that says nothing leaves none
 }
 
-// CommandResult is what the model is told of a call. Each Call gets one.
+// CommandResult is what the model is told of a call. Each Call gets one. Text is
+// for the model only, and its form may change: a host shows the other fields.
 type CommandResult struct {
 	Call string        `json:"call"`
 	How  string        `json:"how"`            // ended, running, stopped, not run or unknown
@@ -159,6 +160,20 @@ type CommandResult struct {
 	Failed bool         `json:"failed,omitempty"` // the tool reported an error
 	Images []InputImage `json:"images,omitempty"`
 	Output string       `json:"output,omitempty"` // its output file, if there is no CommandStarted to name it
+
+	// Written is what the command or tool wrote itself, with nothing of deshi's
+	// in it and without the last line break. For a lookup it is what was found.
+	// It is nil if there was nothing. If it was too long there is more than one
+	// part, and something was left out between each two: between two lines if
+	// the first of them ends in a line break, else inside a line. A part may be "".
+	// The output file has all of it.
+	Written []string `json:"written,omitempty"`
+	// Reason says for people why the call didn't run, broke off or was stopped,
+	// or why not all of its output is there. It is "" for a stop by the user.
+	Reason string `json:"reason,omitempty"`
+	// Files are the images and other files a tool gave that the model got only
+	// the names of, relative to the chat's folder.
+	Files []string `json:"files,omitempty"`
 }
 
 // CommandEnded is the end of a command that went on in the background, or
@@ -186,7 +201,8 @@ type Shrunk struct {
 }
 
 // Compacted says that the model now has Text instead of all before it, with
-// the instruction files and the images of a turn that goes on.
+// the instruction files and the images of a turn that goes on. Text is for the
+// model only, and its form may change. A host shows Summary.
 type Compacted struct {
 	Request int64  `json:"request,omitempty"` // the N of the RequestStarted that got the summary; 0 if plain
 	By      string `json:"by"`                // user or harness
@@ -195,6 +211,9 @@ type Compacted struct {
 	Before  int64  `json:"before"` // tokens
 	After   int64  `json:"after"`
 	Usage   *Usage `json:"usage,omitempty"` // nil if the server didn't say, or wasn't asked
+	// Summary is what the model wrote, also if Text has only a part of it. It is
+	// "" if How is plain. An older log may have a closing tag in it as "< /summary>".
+	Summary string `json:"summary,omitempty"`
 }
 
 // Rewound says that the chat is again as it was after event To. A turn

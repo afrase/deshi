@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -83,17 +84,26 @@ func TestShortOutput(t *testing.T) {
 		"rye":   "rye\n[exit 0, 1.0 s]",
 		"\n":    "\n[exit 0, 1.0 s]",
 	} {
-		if got := Text(written(t, out), shown, last, MaxText); got != want {
+		if got, _ := Text(written(t, out), shown, last, MaxText); got != want {
 			t.Errorf("%q gave %q", out, got)
 		}
 	}
 
-	if got, want := Text(filepath.Join(t.TempDir(), "c6.txt"), shown, last, MaxText), "[its output can't be read: no such file or directory]\n[exit 0, 1.0 s]"; got != want {
-		t.Errorf("without its file: %q", got)
+	got, kept := Text(filepath.Join(t.TempDir(), "c6.txt"), shown, last, MaxText)
+	if want := "[its output can't be read: no such file or directory]\n[exit 0, 1.0 s]"; got != want || kept == nil || len(kept) != 0 {
+		t.Errorf("without its file: %q, %v", got, kept)
 	}
 }
 
 var markRE = regexp.MustCompile(`\[\.\.\. ([0-9,]+) bytes left out\. All of it is in "\$DESHI_CHAT/out/c6\.txt" \.\.\.\]`)
+
+// partsOf gives the parts of a text that stand there.
+func partsOf(text string, kept [][2]int) (parts []string) {
+	for _, p := range kept {
+		parts = append(parts, text[p[0]:p[1]])
+	}
+	return parts
+}
 
 // leftOut adds up what the marks in text say.
 func leftOut(t *testing.T, text string) (total, marks int) {
@@ -115,10 +125,11 @@ func TestCutLines(t *testing.T) {
 		all.WriteString("loaf " + strconv.Itoa(i) + "\n")
 	}
 	for _, output := range []string{all.String(), all.String()[:100_000]} {
-		got, err := cutFile(written(t, output), shown, MaxText)
+		cut, err := cutFile(written(t, output), shown, MaxText)
 		if err != nil {
 			t.Fatal(err)
 		}
+		got := string(cut.text)
 		at := markRE.FindStringIndex(got)
 		if at == nil {
 			t.Fatal("no mark")
@@ -135,6 +146,9 @@ func TestCutLines(t *testing.T) {
 		if n, _ := leftOut(t, got); n != len(output)-len(head)-len(tail) {
 			t.Errorf("says %d left out of %d", n, len(output))
 		}
+		if parts := partsOf(got, cut.kept); !slices.Equal(parts, []string{head, tail}) {
+			t.Errorf("%d parts at %v", len(parts), cut.kept)
+		}
 	}
 }
 
@@ -143,20 +157,21 @@ func TestLongLine(t *testing.T) {
 	line := "START" + strings.Repeat("x", 5000) + "END"
 	fits := line + "\n" + strings.Repeat("y", MaxText-len(line)-1)
 	for _, output := range []string{line, line + "\n", "one\n" + line + "\nthree\n", fits} {
-		if got, err := cutFile(written(t, output), shown, MaxText); got != output || err != nil {
-			t.Errorf("of %d bytes there are %d, %v", len(output), len(got), err)
+		if got, err := cutFile(written(t, output), shown, MaxText); string(got.text) != output || len(got.kept) != 1 || err != nil {
+			t.Errorf("of %d bytes there are %d in %d parts, %v", len(output), len(got.text), len(got.kept), err)
 		}
 	}
-	if got, err := cutFile(written(t, fits+"y"), shown, MaxText); err != nil || len(got) > 2*maxLine+200 {
-		t.Errorf("one byte more gives %d, %v", len(got), err)
+	if got, err := cutFile(written(t, fits+"y"), shown, MaxText); err != nil || len(got.text) > 2*maxLine+200 {
+		t.Errorf("one byte more gives %d, %v", len(got.text), err)
 	}
 	for _, size := range []int{MaxText + 1, 50_000, 10 << 20} {
 		line := "START" + strings.Repeat("x", size-8) + "END"
 		for _, output := range []string{line, line + "\n", "one\n" + line + "\nthree\n"} {
-			got, err := cutFile(written(t, output), shown, MaxText)
+			cut, err := cutFile(written(t, output), shown, MaxText)
 			if err != nil {
 				t.Fatal(err)
 			}
+			got := string(cut.text)
 			if !strings.Contains(got, "START") || !strings.Contains(got, "END") || len(got) > 2*maxLine+200 {
 				t.Errorf("%d: %d bytes: %.100s", size, len(got), got)
 			}
@@ -185,7 +200,7 @@ func TestCutAnything(t *testing.T) {
 			b.WriteString(parts[random.IntN(weight)])
 		}
 		limit := 700 + random.IntN(MaxText)
-		got := Text(written(t, b.String()), shown, CutOff, limit)
+		got, kept := Text(written(t, b.String()), shown, CutOff, limit)
 		if len(got) > min(limit, MaxText) {
 			t.Fatalf("%d bytes with a limit of %d", len(got), limit)
 		}
@@ -195,6 +210,15 @@ func TestCutAnything(t *testing.T) {
 		n, marks := leftOut(t, got)
 		if n > b.Len() {
 			t.Fatalf("says %d left out of %d", n, b.Len())
+		}
+		// All but the parts is ours: the marks, line breaks and the last line.
+		parts := partsOf(got, kept)
+		rest := got
+		for _, p := range slices.Backward(kept) {
+			rest = rest[:p[0]] + rest[p[1]:]
+		}
+		if len(parts) != marks+1 || strings.Trim(markRE.ReplaceAllString(rest, ""), "\n") != CutOff {
+			t.Fatalf("%d marks, %d parts, and beside them %q", marks, len(parts), rest)
 		}
 		if marks == 0 {
 			if whole, _ := front([]byte(b.String()), 3*b.Len()); !strings.HasPrefix(got, whole) {

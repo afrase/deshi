@@ -60,7 +60,8 @@ type Call = engine.Call
 // has a PID. A local view_image call has a Tool but no Server.
 type CommandStarted = engine.CommandStarted
 
-// CommandResult is what the model is told of a call. Each Call gets one.
+// CommandResult is what the model is told of a call. Each Call gets one. Text is
+// for the model only, and its form may change: a host shows the other fields.
 type CommandResult = engine.CommandResult
 
 // CommandEnded is the end of a command that went on in the background, or
@@ -74,7 +75,8 @@ type CommandEnded = engine.CommandEnded
 type Shrunk = engine.Shrunk
 
 // Compacted says that the model now has Text instead of all before it, with
-// the instruction files and the images of a turn that goes on.
+// the instruction files and the images of a turn that goes on. Text is for the
+// model only, and its form may change. A host shows Summary.
 type Compacted = engine.Compacted
 
 // Rewound says that the chat is again as it was after event To. A turn

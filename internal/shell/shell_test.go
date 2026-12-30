@@ -114,7 +114,8 @@ func (c *Command) wait(t *testing.T) (Result, string) {
 }
 
 func (c *Command) text(r Result) string {
-	return Text(c.spec.Output, "$DESHI_CHAT/out/c1.txt", r.LastLine(), MaxText)
+	text, _ := Text(c.spec.Output, "$DESHI_CHAT/out/c1.txt", r.LastLine(), MaxText)
+	return text
 }
 
 // setVar changes a package variable for one test.

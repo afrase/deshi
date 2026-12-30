@@ -312,6 +312,10 @@ type Result struct {
 	Left      bool   `json:"left,omitempty"`  // it ended and left processes behind
 	Text      string `json:"text"`
 	JobBytes  int    `json:"job_bytes,omitempty"` // length of the running job block at the end of Text
+	// Written are the parts of Text that the command or tool wrote itself, by
+	// start and end. Between two of them something was left out. It is empty if
+	// there are none, and nil if nobody said, as in older logs.
+	Written [][2]int `json:"written,omitzero"`
 	// Failed says that the tool itself reported an error.
 	Failed bool    `json:"failed,omitempty"`
 	Images []Image `json:"images,omitempty"` // the model gets them after the results
@@ -384,7 +388,7 @@ type Compact struct {
 	How          string   `json:"how"`
 	Told         *Told    `json:"told,omitempty"`
 	Text         string   `json:"text"`
-	Whole        string   `json:"whole,omitempty"` // the summary, if it was too long for Text
+	Whole        string   `json:"whole,omitempty"` // the summary, if Text has only a part of it or had to change a tag in it
 	More         []string `json:"more,omitempty"`  // notes that did not fit in Text, which points here
 	Files        []File   `json:"files,omitempty"`
 	Images       []Image  `json:"images,omitempty"`

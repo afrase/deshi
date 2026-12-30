@@ -192,7 +192,7 @@ func (s *Session) results(b *books, stuck [][]int) []log.Body {
 				r.Text += "\n[" + err.Error() + "]"
 			}
 			if file := b.started[i].Out; file != "" {
-				r.Text = shell.Text(filepath.Join(s.dir, file), view.Shown(file), r.Text, share(picked.Window))
+				r.Text, r.Written = shell.Text(filepath.Join(s.dir, file), view.Shown(file), r.Text, share(picked.Window))
 			}
 		}
 		results = append(results, r)

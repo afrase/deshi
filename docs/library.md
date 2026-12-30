@@ -91,21 +91,42 @@ and their [fields and JSON names](../internal/engine/event.go).
 ### Separate model text from your UI
 
 The harness owns what the model sees. Your program, as the host, owns
-what the user sees. By design, you shouldn't have to parse text formatted
-for the model to find what to show. Not every event keeps the two apart yet:
+what the user sees. You shouldn't have to parse text formatted for the
+model to find what to show.
 
-- `CommandResult.Text` is what the model gets. It can end with a status
-  line or a `<job>` block, and long output is shortened. Take the status
-  from `How`, `Exit`, `Took` and `Failed`. For a shell command,
-  `CommandStarted.Output` names the file with the raw output.
-- `Input.Notes` holds generated blocks with their tags. The message
-  itself is in `Input.Text`.
+`CommandResult.Text`, `Compacted.Text` and the blocks in `Input.Notes` are
+what the model gets. Their form can change in any release, so don't show
+or parse them. Use these fields instead:
+
+| Field | Contents |
+| --- | --- |
+| `Input.Text` | The message itself, without the generated blocks. |
+| `CommandResult.Written` | What the command or tool wrote, without its last line break. `nil` if it wrote nothing. |
+| `CommandResult.Reason` | Why a call didn't run, broke off or was stopped, or why some of its output is missing. Empty if the user stopped it. |
+| `CommandResult.Files` | Images and other files from a tool that the model got only by name. `Images` has the ones it can see. |
+| `Compacted.Summary` | The model's whole summary. Empty for a plain compaction, which asks no model. |
+
+`Written` usually has one part. If the output was too long, it has more,
+with something left out between each two. Mark those gaps in your own way:
+
+```go
+shown := strings.Join(result.Written, "…")
+```
+
+The whole output is in the file that `CommandStarted.Output` names, or
+`CommandResult.Output` if there was no `CommandStarted`. Take the status
+from `How`, `Exit`, `Took`, `Left` and `Failed`.
+
+These fields come from the log, so they are the same live and in the
+history. They also work for chats from older versions, with two limits. A
+closing tag in an old summary can read `< /summary>`. In output that was
+shortened, text identical to deshi's own mark for that call counts as a gap.
 
 ### Background commands
 
 Use `deshi.CommandResult` and `deshi.CommandEnded` for your UI. When a
-command exceeds `wait`, `CommandResult.How` is `"running"`. The tool
-result ends with one `<job>` block giving the ID, PID, stop command and
+command exceeds `wait`, `CommandResult.How` is `"running"`. For the model,
+the result ends with one `<job>` block giving the ID, PID, stop command and
 output path. There is no second running notification. Use `chat.Running()`
 and `chat.StopCommand(ctx, id)` to manage commands from the host.
 
