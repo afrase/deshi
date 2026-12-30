@@ -18,8 +18,8 @@ type (
 	// /name doesn't load one that is OnlyModel. ForUser and ForModel say what comes of
 	// all that.
 	//
-	// Told is "name" if a chat with a large window lists the skill, or "" if not.
-	// The list has no descriptions. The model can read the file when needed.
+	// Told is how the list of a chat with a large window has it: "whole", "short" with
+	// a part of its description, "name" without one, or "" for not at all.
 	Skill = skills.Skill
 	// SkillPlace is a folder with skills: a Project's, or else the user's own. A Shared
 	// one is .agents/skills, which many agents read. Err says why it can't be read, and

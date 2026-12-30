@@ -13,7 +13,8 @@ import (
 	"github.com/afrase/deshi/internal/view"
 )
 
-// changeSkills has skills come, change and go, and be out of reach for a while.
+// changeSkills has skills come, change and go, and be out of reach for a while. The
+// first word of a description is the state of its skill, so that a note says it too.
 func (p *player) changeSkills() {
 	if p.chance(60) {
 		return
@@ -67,13 +68,13 @@ func (p *player) tellSkills(in *log.Input) {
 	}
 }
 
-var skillLines = regexp.MustCompile(`(?m)^(?:- (\w+)|No longer available: (.*))$`)
+var skillLines = regexp.MustCompile(`(?m)^(?:- (\w+)(?:: (\S+).*)?|No longer available: (.*))$`)
 
 // checkSkills reads the notes that count as the model does. What the log says of them
 // is the same.
 func (p *player) checkSkills() {
 	p.t.Helper()
-	knows := map[string]bool{}
+	knows := map[string]string{}
 	rules, cut := false, false
 	var named []string
 	for _, r := range p.path {
@@ -94,14 +95,14 @@ func (p *player) checkSkills() {
 				}
 				for _, line := range skillLines.FindAllStringSubmatch(note, -1) {
 					if line[1] != "" {
-						knows[line[1]] = true
+						knows[line[1]] = line[2] // "" if the note has only its name
 						if strings.Contains(note, skillsText) == rules {
 							p.t.Fatalf("the model had the first text: %v. Then it gets\n%s", rules, note)
 						}
 						continue
 					}
-					for name := range strings.SplitSeq(line[2], ", ") {
-						if !knows[name] {
+					for name := range strings.SplitSeq(line[3], ", ") {
+						if _, ok := knows[name]; !ok {
 							p.t.Fatalf("%s is gone, and the model never knew it:\n%s", name, note)
 						}
 						delete(knows, name)
@@ -117,7 +118,7 @@ func (p *player) checkSkills() {
 		}
 	}
 	k := notes.KnownOn(p.records)
-	same := maps.EqualFunc(k.Skills, knows, func(state string, listed bool) bool { return listed && state != "" })
+	same := maps.EqualFunc(k.Skills, knows, func(state, said string) bool { return said == "" || said == state })
 	if !slices.Equal(k.Named, named) {
 		p.t.Fatalf("by the log the user has named %q, by the notes %q", k.Named, named)
 	}

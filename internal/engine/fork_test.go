@@ -134,7 +134,7 @@ func TestAForkOfAnOldChat(t *testing.T) {
 	c = b.watch(s)
 	c.Serve(newOven(nil)) // it has no tool for that, so the model isn't told
 	c.asks("Bake")
-	if got := c.skillNotes(); !strings.Contains(got[0], "- tidy") { // which needs no tool of its own
+	if got := c.skillNotes(); !strings.Contains(got[0], "- tidy: Tidies.") { // which needs no tool of its own
 		t.Errorf("it was told %q", got)
 	}
 	fork := c.fork(0, "")

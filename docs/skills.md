@@ -67,16 +67,18 @@ instructions. It tells the model how to interpret `${CLAUDE_SKILL_DIR}`,
 
 ## What the model sees
 
-The `<skills>` block lists names under each directory's path to
-`NAME/SKILL.md`. It gives the actual folder name if it differs. It does
-not include descriptions or instructions. The model can read a file as
-needed. Use `deshi skills` to see descriptions yourself.
+The `<skills>` block groups names by directory and shows up to 80
+characters of each description, including `...` if cut short.
+It takes at most 16 KB and can be shorter for a small context window.
+To fit the list, deshi shortens descriptions first, then shows only
+names, then omits some skills. It shortens entries from the nearest
+directory last.
 
-The list takes at most 16 KB, less for a small context window. Skills
-in the nearest directory come first. `deshi skills` warns if any names
-would not fit even with a large window. You can still request an omitted
-skill with `/name`. For a long skill, deshi includes the first part and
-tells the model where to read the rest.
+`deshi skills` shows which entries a model with a large window would see
+by name only or miss entirely. Models with smaller windows may see fewer
+entries. If a skill does not fit in the list, you can still request it
+with `/name`. For a long skill, deshi includes the first part and tells
+the model where to read the rest.
 
 When a skill changes, appears, or disappears, deshi tells the model
 with the next message. After compaction, deshi sends the list again

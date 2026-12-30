@@ -54,7 +54,7 @@ func TestSkillsNote(t *testing.T) {
 		}
 		return k
 	}
-	const checks, tidies = "- proof", "- tidy"
+	const checks, tidies = "- proof: Checks.", "- tidy: Tidies."
 	for name, c := range map[string]struct {
 		k    Known
 		seen *SkillsSeen
@@ -67,7 +67,7 @@ func TestSkillsNote(t *testing.T) {
 		"the first ones":                {Known{}, sees(proof, tidy), listedSkills(inPlace(near, checks) + "\n" + inPlace(far, tidies)), "proof tidy"},
 		"nothing is new":                {knows(proof, tidy), sees(proof, tidy), "", ""},
 		"a new one":                     {knows(proof), sees(proof, tidy), changedSkills(inPlace(far, tidies)), "tidy"},
-		"its text is another":           {knows(proof, tidy), sees(edited, tidy), changedSkills(inPlace(near, checks)), "proof"},
+		"its text is another":           {knows(proof, tidy), sees(edited, tidy), changedSkills(inPlace(near, "- proof: Checks it all.")), "proof"},
 		"its place is another":          {knows(proof), sees(mine), changedSkills(inPlace(far, checks)), "proof"},
 		"another one of that name":      {knows(proof), sees(broken, mine), changedSkills(inPlace(far, checks)), "proof"},
 		"one is gone":                   {knows(proof, tidy), sees(tidy), goneSkills + "proof\n</skills>", "-proof"},
