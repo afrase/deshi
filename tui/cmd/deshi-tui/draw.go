@@ -111,17 +111,55 @@ func (t *tool) draw(width int, open, picked bool) []string {
 	if command := strings.TrimSpace(exact(t.command)); title != whole || strings.Contains(command, "\n") {
 		lines = append(lines, within("  ", stylePlain, command, styleTool, width)...)
 	}
-	text := plain(t.result)
-	if t.job && output != "" { // what the model was told is only its beginning
-		text = output
-	}
-	if text == "" {
-		text = output
+	text := output
+	if t.result != nil && (!t.job || output == "") { // of a job the result has only the beginning
+		text = strings.Trim(joined(t.result.Written), "\n")
 	}
 	if text != "" {
 		lines = append(lines, within("  ", stylePlain, text, stylePlain, width)...)
 	}
+	for _, remark := range t.remarks() {
+		lines = append(lines, within("  - ", styleDim, plain(remark), styleDim, width)...)
+	}
 	return lines
+}
+
+// remarks are what there is to say of a result beside its output.
+func (t *tool) remarks() []string {
+	r := t.result
+	if r == nil {
+		return nil
+	}
+	var remarks []string
+	if n := len(r.Images); n > 0 {
+		remarks = append(remarks, fmt.Sprintf("Images: %d", n))
+	}
+	if len(r.Files) > 0 {
+		remarks = append(remarks, "Files: "+strings.Join(r.Files, ", "))
+	}
+	if r.Reason != "" {
+		remarks = append(remarks, r.Reason)
+	}
+	if len(remarks) == 0 && len(r.Written) == 0 && !t.job { // a job may have written something since
+		remarks = append(remarks, "No output")
+	}
+	return remarks
+}
+
+// joined is an output of which parts were left out, with a sign for each gap. The
+// parts are made plain one by one: what is cut off at a gap could swallow the sign.
+func joined(parts []string) string {
+	var b strings.Builder
+	for i, part := range parts {
+		if i > 0 {
+			b.WriteString("[...]")
+			if strings.HasSuffix(parts[i-1], "\n") {
+				b.WriteString("\n")
+			}
+		}
+		b.WriteString(plain(part))
+	}
+	return b.String()
 }
 
 // title is a call in one line.

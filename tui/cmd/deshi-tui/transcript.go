@@ -47,10 +47,10 @@ type tool struct {
 	took    time.Duration
 	started time.Time
 	failed  bool
-	left    bool   // it ended, but processes that it started live on
-	job     bool   // it went on in the background
-	result  string // what the model was told
-	output  tail   // what came in while it was looked at
+	left    bool // it ended, but processes that it started live on
+	job     bool // it went on in the background
+	result  *deshi.CommandResult
+	output  tail // what came in while it was looked at
 }
 
 // The states before there is a result, beside the words of deshi's events.
@@ -122,7 +122,11 @@ func (t *transcript) take(e deshi.Event) {
 		t.input(b)
 	case deshi.Compacted:
 		t.summing = false
-		t.remark("The chat was made shorter: %s tokens became %s", count(b.Before), count(b.After)).detail = b.Text
+		how := ""
+		if b.Summary == "" {
+			how = " without a summary"
+		}
+		t.remark("The chat was made shorter%s: %s tokens became %s", how, count(b.Before), count(b.After)).detail = b.Summary
 	case deshi.Shrunk:
 		t.remark("Left out of what the model gets: %d images and %d outputs", b.Images, b.Outputs)
 	case deshi.TurnEnded:
@@ -311,7 +315,7 @@ func (t *transcript) work(body deshi.Body) {
 		of(b.Call).output.add(b.Offset, b.Data)
 	case deshi.CommandResult:
 		c = of(b.Call)
-		c.how, c.exit, c.took, c.result, c.left, c.failed = b.How, b.Exit, b.Took, b.Text, b.Left, b.Failed
+		c.how, c.exit, c.took, c.result, c.left, c.failed = b.How, b.Exit, b.Took, &b, b.Left, b.Failed
 		c.job = c.busy()
 	case deshi.CommandEnded:
 		c = of(b.Call)
