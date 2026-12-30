@@ -24,12 +24,12 @@ func TestTheDefaultPrompt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{where, "first tool call", "ends your turn", "<note>"} {
+		for _, want := range []string{where, "first tool call", "ends your turn", "\n<note>"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s: missing %q", name, want)
 			}
 		}
-		if len(got) > 450 || strings.ContainsAny(got, "{}\n") || strings.Contains(got, "transcript.json") || strings.Contains(got, "prune_context") {
+		if len(got) > 450 || strings.ContainsAny(got, "{}") || strings.Contains(got, "\n\n") || strings.Contains(got, "transcript.json") || strings.Contains(got, "prune_context") {
 			t.Errorf("%s: unexpected default prompt: %s", name, got)
 		}
 	}

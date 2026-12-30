@@ -146,7 +146,7 @@ func TestTheHostAddsToTheSystemPrompt(t *testing.T) {
 	c.fork(0, "").asks("Bake again")
 	b.create().asks("Bake")
 	posts := b.posts()
-	for i, want := range []string{`not user input. This chat runs in a bakery.\nFrom the user: use rye."`, `use rye."`, `not user input."`} {
+	for i, want := range []string{`not user input.\nThis chat runs in a bakery.\nFrom the user: use rye."`, `use rye."`, `not user input."`} {
 		if !strings.Contains(string(posts[i].Body), want) {
 			t.Errorf("request %d has no %s:\n%s", i+1, want, posts[i].Body)
 		}

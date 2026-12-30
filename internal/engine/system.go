@@ -13,11 +13,11 @@ import (
 
 // Keep the environment in the template so it survives compaction. A fork
 // can report a change of folder without changing the original prompt.
-const defaultPrompt = "You are a coding agent in {{.Folder}} on {{.System}}. Chat started {{.Date}}. " +
-	"Use the user's language. Say what you'll do before your first tool call. " +
-	"Give brief updates on key findings, changes of plan or blockers, and before slow steps. " +
-	"Pair updates with tool calls. A reply without one ends your turn. " +
-	"Finish with results and what you couldn't verify. <note> tags mark program context, not user input."
+const defaultPrompt = `You are a coding agent in {{.Folder}} on {{.System}}. Chat started {{.Date}}.
+Use the user's language. Say what you'll do before your first tool call.
+Give brief updates on key findings, changes of plan or blockers, and before slow steps. Pair updates with tool calls.
+A reply without a tool call ends your turn. Finish with results and what you couldn't verify.
+<note> tags mark program context, not user input.`
 
 // DefaultPrompt is used when Config.Prompt is nil.
 func DefaultPrompt() string { return defaultPrompt }
@@ -44,11 +44,11 @@ func (c Config) systemText(folder string, now time.Time) (string, error) {
 			return "", fmt.Errorf("instructions: %w", err)
 		}
 	}
-	// Keep the default on one line. A custom template can end in Markdown
-	// that needs a paragraph break before the host's text.
+	// A custom template can end in Markdown that needs a paragraph break
+	// before the host's text. The default only needs a line break.
 	separator := "\n\n"
 	if text == defaultPrompt {
-		separator = " "
+		separator = "\n"
 	}
 	return notes.Joined("\n\n", notes.Joined(separator, first, system), instructions), nil
 }
