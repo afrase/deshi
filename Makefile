@@ -2,7 +2,7 @@
 # module's go.mod lists only what the code needs.
 TOOL := go tool -modfile=tools/lint/go.mod
 
-.PHONY: build vet cross test lint vuln check
+.PHONY: build vet cross test lint vuln check tui tui-test tui-lint tui-vuln
 
 build:
 	go build ./...
@@ -31,4 +31,21 @@ lint:
 vuln:
 	$(TOOL) govulncheck ./...
 
-check: build vet cross lint vuln test
+# The terminal UI is a module of its own, so that what it needs stays out of
+# this one. ./... above doesn't reach it.
+tui:
+	go build -C tui -o ../bin/deshi-tui ./cmd/deshi-tui
+
+tui-test:
+	go vet -C tui ./...
+	go test -C tui -race -shuffle=on ./...
+
+tui-lint:
+	go build -modfile=tools/lint/go.mod -o bin/golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint
+	cd tui && GOOS=darwin ../bin/golangci-lint run ./...
+	cd tui && GOOS=linux ../bin/golangci-lint run ./...
+
+tui-vuln:
+	cd tui && go tool -modfile=../tools/lint/go.mod govulncheck ./...
+
+check: build vet cross lint vuln test tui tui-lint tui-vuln tui-test
