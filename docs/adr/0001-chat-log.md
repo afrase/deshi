@@ -25,7 +25,14 @@ prompt. Deshi builds the environment block from that record and the
 folder changes on the current path. Older writers would omit this block
 and render instruction files differently, so they may only read new
 logs. Chats without the separate environment, including their forks,
-keep the old file wrappers. Deshi replays stored notes verbatim.
+keep the old file wrappers.
+
+Format 5 groups the environment, notes and instruction files in one
+`<context>` part before the user's message. The log still stores each
+note separately. A fork records the original chat's format in `first.v`
+so that it reproduces the same message boundaries. A missing `first.v`
+means the fork predates grouping. Earlier programs can read format 5
+but cannot continue the chat.
 
 Only these operations change which earlier content the model sees.
 Each adds a record to the log.

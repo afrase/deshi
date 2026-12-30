@@ -106,7 +106,7 @@ func TestAFolderThatBashWouldRunIsQuoted(t *testing.T) {
 func TestTheListOfSkillsIsMadeToFit(t *testing.T) {
 	const near, far = "/bakery/.agents/skills", "/ida/.agents/skills"
 	for _, c := range []struct {
-		near, far int // skills with 250 characters each
+		near, far int // skills with 80 characters each
 		told      [2]string
 		more      string
 		least     int // bytes of the list: no room is wasted
@@ -115,12 +115,12 @@ func TestTheListOfSkillsIsMadeToFit(t *testing.T) {
 		{10, 200, [2]string{"whole 10", "short 200"}, "", MaxSkillList - 201},
 		{100, 200, [2]string{"short 100", "short 200"}, "", MaxSkillList - 101},
 		{30, 500, [2]string{"whole 30", "name 500"}, "", 0}, // the first are whole again when the others are names
-		{50, 500, [2]string{"short 50", "name 500"}, "", MaxSkillList - 51},
+		{140, 500, [2]string{"short 140", "name 500"}, "", MaxSkillList - 141},
 		{400, 500, [2]string{"name 400", "name 500"}, "", 0},
 		{500, 999, [2]string{"name 500", "name 976, none 23"}, `23 more skills have no room here. Look in: "/ida/.agents/skills"`, MaxSkillList - 11},
 		{1600, 9, [2]string{"name 1437, none 163", "none 9"}, `172 more skills have no room here. Look in: "/bakery/.agents/skills", "/ida/.agents/skills"`, MaxSkillList - 11},
 	} {
-		list := FitSkills(slices.Concat(someSkills(near, c.near, 250), someSkills(far, c.far, 250)), MaxSkillList)
+		list := FitSkills(slices.Concat(someSkills(near, c.near, 80), someSkills(far, c.far, 80)), MaxSkillList)
 		if got := [2]string{list.counted(near), list.counted(far)}; got != c.told {
 			t.Errorf("%d and %d are told as %q, want %q", c.near, c.far, got, c.told)
 		}
@@ -171,8 +171,13 @@ func TestAnyListOfSkills(t *testing.T) {
 }
 
 func TestSkillListKeepsDescriptionsShort(t *testing.T) {
-	line := FitSkills(someSkills("/src", 1, 1024), MaxSkillList).Lines[0]
-	if line.Told != toldShort || line.Label != "- loaf-000: "+strings.Repeat("r", 253)+"..." {
+	found := someSkills("/src", 2, 80)
+	found[1].Description = strings.Repeat("🍞", 81)
+	lines := FitSkills(found, MaxSkillList).Lines
+	if line := lines[0]; line.Told != toldWhole || line.Label != "- loaf-000: "+strings.Repeat("r", 80) {
+		t.Fatalf("%s: %q", line.Told, line.Label)
+	}
+	if line := lines[1]; line.Told != toldShort || line.Label != "- loaf-001: "+strings.Repeat("🍞", 77)+"..." {
 		t.Fatalf("%s: %q", line.Told, line.Label)
 	}
 }

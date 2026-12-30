@@ -3,6 +3,7 @@ package log
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -183,7 +184,8 @@ func TestBrokenLineOpensForReadingUpToIt(t *testing.T) {
 
 func TestNewerVersionIsOnlyRead(t *testing.T) {
 	dir, _ := newChat(t, t.TempDir())
-	data := bytes.Replace(readFile(t, dir), []byte(`"v":4`), []byte(`"v":5`), 1)
+	version := func(v int) []byte { return fmt.Appendf(nil, `"v":%d`, v) }
+	data := bytes.Replace(readFile(t, dir), version(Version), version(Version+1), 1)
 	writeFile(t, dir, data)
 	l, read := open(t, dir)
 	if len(read) != 10 {
@@ -203,7 +205,7 @@ func TestNewerVersionWithAnotherFirstLine(t *testing.T) {
 	root := t.TempDir()
 	dir, records := newChat(t, root)
 	_, rest, _ := bytes.Cut(readFile(t, dir), []byte("\n"))
-	first := `{"n":1,"t":"2026-12-24T12:00:00Z","k":"session","tool":[],"system":[{"text":"You garden."}],"v":5,"id":"a","folder":"/src/garden"}`
+	first := fmt.Sprintf(`{"n":1,"t":"2026-12-24T12:00:00Z","k":"session","tool":[],"system":[{"text":"You garden."}],"v":%d,"id":"a","folder":"/src/garden"}`, Version+1)
 	writeFile(t, dir, append([]byte(first+"\n"), rest...))
 	l, read := open(t, dir)
 	if err := l.ReadOnly(); err == nil || !strings.Contains(err.Error(), "newer version") {

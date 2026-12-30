@@ -37,6 +37,14 @@ var samples = []struct {
 		`"k":"session","v":4,"id":"d","folder":"/src","system":"You bake.","environment":"system: Linux (arm64)\nstarted: 2026-12-24"}`,
 	},
 	{
+		Session{
+			V: 5, ID: "e", Folder: "/shop", From: &From{ID: "d", At: 6}, First: &First{ID: "d", Folder: "/src", V: 4},
+			System: "You bake.", Environment: "system: Linux (arm64)\nstarted: 2026-12-24",
+		},
+		`"k":"session","v":5,"id":"e","folder":"/shop","from":{"id":"d","at":6},` +
+			`"first":{"id":"d","folder":"/src","v":4},"system":"You bake.","environment":"system: Linux (arm64)\nstarted: 2026-12-24"}`,
+	},
+	{
 		Options{
 			Connection: "work", API: "messages", URL: "https://api.example", Model: "baker-1", Effort: "high",
 			Window: 200000, Output: 64000, Adaptive: true, Unsure: true, Efforts: []string{"low", "high"}, Refused: "max",

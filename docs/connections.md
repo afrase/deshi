@@ -174,27 +174,29 @@ half of those entries.
 
 ## Prompt caching
 
-Some models cache a chat only if the request asks for it, with the field
-`cache_control`. deshi always sends the field over the Messages API. Over
-the other two APIs, it omits the field if a known price for the model
-covers cache reads and no known price covers cache writes. It checks your
-prices, the server's, and the catalog's.
+`cache_control` is a Messages API field. On Responses and Chat
+Completions, deshi sends `prompt_cache_key` but omits `cache_control`
+by default. A model's cache prices do not tell you whether the gateway
+accepts that field.
 
-Where a price for cache writes is known, deshi asks the server to keep
-the chat for an hour instead of five minutes. Writing costs more, but if
-you return to a chat after more than five minutes, the server doesn't
-have to read all of it again at the higher price. `deshi -p` asks for
-five minutes, since most of its chats have one message.
+On Messages, deshi asks for an hour of caching if it finds a positive
+price for cache writes in your settings, the server's list or the public
+catalog. Otherwise it asks for the server's default, usually five minutes.
+An hour costs more to write but can save money if you return to a chat
+later. `deshi -p` uses the shorter duration by default.
 
-To choose for all models of a connection, use `--cache`:
+If your gateway accepts `cache_control` on Responses or Chat Completions,
+you can opt in for that connection. The same option sets the duration
+on Messages:
 
 ```sh
-deshi connect add work --url ADDRESS --cache 1h    # or 5m, and auto to leave it to deshi
+deshi connect add work --url ADDRESS --cache 1h    # or 5m; auto restores the defaults
 ```
 
-With `1h`, deshi asks for an hour wherever it sends `cache_control`, also
-where no price is known. If the server doesn't accept an hour, deshi
-falls back to the server's default for that model.
+On Responses and Chat Completions, a known read price without a positive
+write price indicates automatic caching. In that case deshi omits the field
+even with `5m` or `1h`. If the server rejects an hour, deshi falls back to
+the server's default for that model.
 
 ## Fields a server rejects
 
@@ -212,13 +214,18 @@ what deshi remembers.
 
 ## Request headers
 
-Chat requests include the chat ID in `X-Session-Id`. A header in the
-connection entry replaces a default header of the same name. An empty
-value removes it. These settings send the ID as `X-Conversation`.
+Requests to a model server identify the app with `X-Title: Deshi` and
+`User-Agent: deshi`. Chat requests also include the chat ID in
+`X-Session-Id`. The app title is constant: it contains no chat text or
+folder name.
+
+A header in the connection entry replaces a default header of the same
+name. An empty value removes it. These settings omit the app title and
+send the ID as `X-Conversation`.
 
 ```json
 {
-  "headers": {"X-Session-Id": "", "X-Conversation": "${DESHI_SESSION}"}
+  "headers": {"X-Title": "", "X-Session-Id": "", "X-Conversation": "${DESHI_SESSION}"}
 }
 ```
 

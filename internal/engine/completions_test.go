@@ -146,7 +146,7 @@ func TestAServerLacksFieldsOfChatCompletions(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBakery(t, nil, yes, yes, yes)
-			b.over(APIChat)
+			b.edit(func(c *Connection) { c.API, c.Cache = APIChat, CacheMinutes })
 			b.silent(fake.Model{Efforts: []string{"high"}, Lacks: lacks, Refuses: c.refuses})
 			chat := b.createSilent("high")
 			chat.asks("Bake")

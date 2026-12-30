@@ -39,7 +39,7 @@ func TestReasoningThatTheServerCannotUse(t *testing.T) {
 // A field that a server names is left out from then on.
 func TestAServerLacksFields(t *testing.T) {
 	b := newBakery(t, nil, slices.Repeat([]fake.Step{fake.Reply{fake.Thinking("Hm"), fake.Text("Yes.")}}, 3)...)
-	b.over(APIResponses)
+	b.edit(func(c *Connection) { c.API, c.Cache = APIResponses, CacheMinutes })
 	b.silent(fake.Model{Efforts: []string{"high"}, Lacks: []string{"cache_control", "reasoning.summary"}})
 	c := b.createSilent("high")
 	c.asks("Bake")

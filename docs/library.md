@@ -209,13 +209,17 @@ check a template before saving it, and `prompt.Render` to expand it here.
 Use only trusted templates. Pass the error back to stop `Create` without
 writing a chat. A chat and its forks keep the rendered text.
 
-The first visible message starts with `<environment>`, independently of the
-system prompt. A fork keeps the original start date and system. Moving to
-a different directory adds a `<cwd>` update without editing the copied
-messages. Compaction begins with one full block for the current directory.
-`Prompt.Notes` adds host context in order before the user's text. Each
-`Note.Kind` names its block (`open file` becomes `<open_file>`). Deshi
-escapes attribute values and breaks up closing tags inside the block.
+In new chats, deshi groups generated blocks in one `<context>` part,
+with one newline between blocks. The user's images and text follow
+outside it. `Prompt.Notes` adds host context in order. Each `Note.Kind`
+names its block (`open file` becomes `<open_file>`). Deshi escapes
+attribute values and breaks up closing tags inside the block.
+
+The first visible message starts the context with `<environment>`,
+independently of the system prompt. A fork keeps the original start date,
+system and message layout. A directory change adds a `<cwd>` update
+without editing the copied messages. Compaction starts with a full
+`<environment>` block for the current directory.
 
 To skip automatic [project instructions](cli.md#project-instructions),
 return false from `Config.ProjectInstructions` for the chat directory.
@@ -344,10 +348,11 @@ The library uses no public catalog by default. Set `Config.Catalog` to
 
 ### Cache length
 
-Where a model charges for cache writes, the library asks the server to
-keep the chat for an hour. Set `Config.Cache` to `deshi.CacheMinutes` if
-your program sends one message and exits. `Connection.Cache` takes
-precedence. See [prompt caching](connections.md#prompt-caching).
+On Messages, the library asks for an hour when the model charges for
+cache writes. Set `Config.Cache` to `deshi.CacheMinutes` if your program
+sends one message and exits. `Connection.Cache` takes precedence. Only
+set it on Responses or Chat Completions if the gateway also accepts
+`cache_control`. See [prompt caching](connections.md#prompt-caching).
 
 ### Estimate API costs for other clients
 

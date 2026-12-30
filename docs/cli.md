@@ -82,11 +82,12 @@ Calling a tool returns its result and lets you continue.
 A reply without a tool call ends your turn.
 ```
 
-The first message has a separate `<environment>` block with the working
-directory, OS, architecture and local start date. Deshi also includes
-project files as `<instructions file="…">`, lists skills in `<skills>`
-and names available servers in `<mcp_servers>`. It sends tool details
-only when the model asks. These blocks aren't part of the prompt file.
+In a new chat, deshi puts `<context>` before your first message. It
+starts with `<environment>` (working directory, OS, architecture and
+local start date). When available, `<mcp_servers>` lists server names,
+`<skills>` lists skills with short descriptions and `<instructions file="…">`
+contains project instructions. Deshi sends tool details only when the
+model asks. None of these blocks are part of the system prompt.
 
 To customize the prompt, save a copy:
 

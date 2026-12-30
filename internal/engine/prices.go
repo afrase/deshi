@@ -63,12 +63,8 @@ func (h *Harness) CatalogEstimator() func(model string, input, output, cacheRead
 	}
 }
 
-// cachePrices says whether anybody has a price for reading from a model's cache, and
-// for writing to it. One for reading alone shows that the model caches a chat unasked.
-// A list may have forgotten the other, and then each request would cost the whole chat
-// again. So all of the lists are looked at, and where none has a price for reading the
-// server is asked to cache: if it doesn't take that, it costs one more request, and only
-// once.
+// cachePrices looks at all sources. One list may give only the read price
+// while another knows what the model charges for cache writes.
 func (h *Harness) cachePrices(c Connection, l connect.Listing, m Model) (reads, writes bool) {
 	all := []*Prices{c.Models[m.ID].Prices, m.Prices}
 	if l.Public != nil {

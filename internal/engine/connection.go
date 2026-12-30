@@ -277,12 +277,16 @@ func (h *Harness) OptionsFor(c Connection, l connect.Listing, o Options, over AP
 		Connection: o.Connection, API: string(m.API), URL: c.Address(), Model: o.Model, Effort: o.Effort,
 		Window: m.Limits.Window, Output: m.Limits.Output, Without: l.Found[o.Model][m.API].Without,
 	}
-	reads, writes := h.cachePrices(c, l, m)
-	picked.AutoCache = m.API != APIMessages && reads && !writes
-	// An hour is asked for by itself only where writing has a price: there the server
-	// is likely to know it. What the user says goes wherever the mark does.
-	if c.Cache == CacheHour && !picked.AutoCache || c.Cache == "" && h.config.Cache != CacheMinutes && writes {
-		picked.Cache = string(CacheHour)
+	// A price for cache writes doesn't mean an OpenAI endpoint accepts
+	// cache_control. Only send the Messages field there by request.
+	if m.API != APIMessages && c.Cache == "" {
+		picked.AutoCache = true
+	} else {
+		reads, writes := h.cachePrices(c, l, m)
+		picked.AutoCache = m.API != APIMessages && reads && !writes
+		if c.Cache == CacheHour && !picked.AutoCache || c.Cache == "" && h.config.Cache != CacheMinutes && writes {
+			picked.Cache = string(CacheHour)
+		}
 	}
 	if c.Limits[o.Model].Output == 0 {
 		picked.Asked = l.Found[o.Model][m.API].Asked

@@ -528,7 +528,7 @@ func (p *player) fork() {
 	p.t.Helper()
 	to := p.path[p.point()].N
 	first, _ := p.records[0].Body.(log.Session)
-	first.From, first.First = &log.From{ID: first.ID, At: to}, &log.First{ID: first.ID, Folder: first.Folder}
+	first.From, first.First = &log.From{ID: first.ID, At: to}, new(first.Original())
 	dir, err := log.Fork(p.t.Context(), p.log.Dir(), to, first, p.options)
 	if err != nil {
 		p.t.Fatal(err)

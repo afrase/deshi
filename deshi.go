@@ -67,9 +67,9 @@ type Config struct {
 	// UseCatalog says whether the list may be used now. It is asked each time the
 	// harness reads the list, not by a snapshot from CatalogEstimator. nil: always.
 	UseCatalog func() bool
-	// Cache is how long a chat is cached with a model that charges for writing to its
-	// cache, where the connection says nothing. "" is CacheHour: a user goes away and
-	// comes back. CacheMinutes is cheaper for a program that sends one message and ends.
+	// Cache sets the default duration on Messages where cache writes have a price.
+	// "" means CacheHour. CacheMinutes is cheaper for a one-shot program. On other
+	// APIs, only Connection.Cache can request the Messages cache_control field.
 	Cache Cache
 }
 

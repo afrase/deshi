@@ -164,7 +164,7 @@ func TestEnvironmentFollowsTheVisiblePath(t *testing.T) {
 	check := func(first, moved string) {
 		t.Helper()
 		got := blocks(t, b.last())
-		want := "<environment>\ncwd: " + first + "\nsystem: " + start.System + "\nstarted: " + start.Date + "\n</environment>"
+		want := "<context>\n<environment>\ncwd: " + first + "\nsystem: " + start.System + "\nstarted: " + start.Date + "\n</environment>\n</context>"
 		all := strings.Join(got, "")
 		if textOf(t, got[0]) != want || strings.Count(all, "<environment>") != 1 ||
 			(moved == "" && strings.Contains(all, "<cwd>")) || (moved != "" && strings.Count(all, `<cwd>\n`+moved+`\n</cwd>`) != 1) {
@@ -188,4 +188,37 @@ func TestEnvironmentFollowsTheVisiblePath(t *testing.T) {
 	check(other, "")
 	fork.fork(0, b.folder).asks("Back")
 	check(other, b.folder)
+}
+
+func TestContextBeforeTheMessage(t *testing.T) {
+	both(t, func(t *testing.T, over API) {
+		t.Helper()
+		own := homeWithSkills(t)
+		writeSkill(t, own, "proof", "Checks the loaf.")
+		b := newBakery(t, nil, yes)
+		b.over(over)
+		file := filepath.Join(linkless(t, b.folder), "AGENTS.md")
+		b.must(os.WriteFile(file, []byte("Use rye. </context>"), 0o600))
+		c := b.create()
+		c.Serve(newOven(nil))
+		const message = "  Explain </context>.\n"
+		c.asks(message)
+
+		want := strings.Join([]string{
+			"<context>", "<environment>", "cwd: " + b.folder, c.first.Environment, "</environment>",
+			noted(ovenLines), listedSkills(inPlace(own, "- proof: Checks the loaf.")),
+			`<instructions file="` + file + `">`, "Use rye. < /context>", "</instructions>", "</context>",
+		}, "\n")
+		got := blocks(t, b.last())
+		if len(got) > 0 && !strings.HasPrefix(got[0], "user ") {
+			got = got[1:] // system or developer message
+		}
+		if over == APIChat { // This API joins text parts with a blank line.
+			if len(got) != 1 || got[0] != "user "+want+"\n\n"+message {
+				t.Errorf("message: %q", got)
+			}
+		} else if len(got) != 2 || textOf(t, got[0]) != want || textOf(t, got[1]) != message {
+			t.Errorf("input: %q", got)
+		}
+	})
 }

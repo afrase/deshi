@@ -42,8 +42,8 @@ type Request struct {
 	NoCalls  bool   // the model has to answer in words
 	// Without has the Optional fields that the server doesn't take, by name.
 	Without []string
-	// AutoCache says that the model caches a chat without CacheMark. The Messages API
-	// has that field for all models, and sends it still.
+	// AutoCache leaves caching to the server without sending CacheMark.
+	// It does not say whether the server actually caches the chat.
 	AutoCache bool
 	Cache     connect.Cache // for how long to cache it; "" is the server's default
 	// Image reads an image of the chat.

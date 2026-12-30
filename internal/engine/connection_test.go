@@ -245,6 +245,25 @@ func TestRequestsSayWhichChatTheyAreOf(t *testing.T) {
 	}
 }
 
+// A gateway may use the app title from the last request in the chat.
+func TestChatTitleHeader(t *testing.T) {
+	both(t, func(t *testing.T, over API) {
+		t.Helper()
+		b := newBakery(t, nil, yes, yes, yes, yes)
+		b.over(over)
+		chat := b.create()
+		chat.asks("Bake")
+		chat.asks("Slice")
+		b.edit(func(c *Connection) { c.Headers = map[string]string{"x-title": "Bakery"} })
+		chat.asks("Wrap")
+		b.edit(func(c *Connection) { c.Headers = map[string]string{"X-Title": ""} })
+		chat.asks("Pack")
+		if got := b.senders("X-Title"); !slices.Equal(got, []string{"Deshi", "Deshi", "Bakery", ""}) {
+			t.Errorf("app titles: %q", got)
+		}
+	})
+}
+
 // The connection's own headers win, and what they call a variable is none for a
 // command.
 func TestTheConnectionNamesTheSessionHeader(t *testing.T) {

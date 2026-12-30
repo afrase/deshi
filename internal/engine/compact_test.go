@@ -66,9 +66,12 @@ func TestCompact(t *testing.T) {
 	got := blocks(t, posts[3])
 	summary := `<summary>
 The user <b>bakes</b>< /summary> rye.` + summaryEnd
-	want := []string{textOf(t, blocks(t, posts[0])[0]), `<instructions file="` + filepath.Join(linkless(t, b.folder), "AGENTS.md") + `">
+	environment, _, _ := strings.Cut(textOf(t, blocks(t, posts[0])[0]), "\n<instructions ")
+	want := []string{environment + `
+<instructions file="` + filepath.Join(linkless(t, b.folder), "AGENTS.md") + `">
 Use oat.
-</instructions>`, summary, "And now?"}
+</instructions>
+</context>`, summary, "And now?"}
 	if len(got) != len(want) {
 		t.Fatalf("after it the model got %q", got)
 	}
@@ -398,7 +401,7 @@ func TestAChatThatGetsFull(t *testing.T) {
 			t.Errorf("no %q in\n%s", want, text)
 		}
 	}
-	if len(after) != 4 || !strings.Contains(after[1], "Use rye.") || !strings.Contains(after[2], `"type":"image"`) || strings.Contains(text, "Hi") {
+	if len(after) != 3 || !strings.Contains(after[0], "Use rye.") || !strings.Contains(after[1], `"type":"image"`) || strings.Contains(text, "Hi") {
 		t.Errorf("after the compaction the model got %q", after)
 	}
 }

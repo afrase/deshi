@@ -22,7 +22,7 @@ func TestHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{
-		"Authorization": "Bearer warm1", "X-Team": "rye-$TEAM", "X-Version": "2", "User-Agent": "deshi",
+		"Authorization": "Bearer warm1", "X-Team": "rye-$TEAM", "X-Version": "2", "User-Agent": "deshi", "X-Title": "Deshi",
 	} {
 		if got.Get(name) != want {
 			t.Errorf("%s: got %q", name, got.Get(name))

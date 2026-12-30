@@ -103,6 +103,7 @@ var variable = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 func (c *Connection) header(base http.Header) (http.Header, error) {
 	h := base.Clone()
 	h.Set("User-Agent", "deshi")
+	h.Set("X-Title", "Deshi")
 	// Compressed, a reply could sit in a buffer and look like silence.
 	h.Set("Accept-Encoding", "identity")
 	switch {
