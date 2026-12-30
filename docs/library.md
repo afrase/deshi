@@ -198,9 +198,9 @@ the change to restore the original context.
 
 The harness runs the tool loop. The host decides how to present results,
 when to request progress updates and what UI instructions the model needs.
-By default the library and CLI use the same [four lines](cli.md#system-prompt).
-`Config.Prompt` replaces them with a trusted Go template. Returning `""`
-omits them. `Config.System` appends your program's instructions as literal
+By default the library and CLI use the same [short prompt](cli.md#system-prompt).
+`Config.Prompt` replaces it with a trusted Go template. Returning `""`
+omits it. `Config.System` appends your program's instructions as literal
 text. Nonempty parts are separated by a blank line.
 
 `Config.Instructions` can append a user's own instructions after that. It

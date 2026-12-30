@@ -78,7 +78,7 @@ end done`
 	first := string(b.posts()[0].Body)
 	for _, want := range []string{
 		`"effort":"high"`, `"max_tokens":8000`, `"type":"adaptive"`, "Use rye.", "Which flour?", `"media_type":"image/png"`,
-		`"system":"You are a coding agent.\n`, `ends your turn."`, `<environment>\ncwd: ` + b.folder + `\nsystem: `,
+		`"system":"You are a coding agent. `, `couldn’t verify."`, `<environment>\ncwd: ` + b.folder + `\nsystem: `,
 	} {
 		if !strings.Contains(first, want) {
 			t.Errorf("the first request has no %s:\n%s", want, first)
@@ -148,7 +148,7 @@ func TestTheHostAddsToTheSystemPrompt(t *testing.T) {
 	c.fork(0, "").asks("Bake again")
 	b.create().asks("Bake")
 	posts := b.posts()
-	for i, want := range []string{`ends your turn.\n\nThis chat runs in a bakery.\nFrom the user: use rye."`, `use rye."`, `ends your turn."`} {
+	for i, want := range []string{`couldn’t verify.\n\nThis chat runs in a bakery.\nFrom the user: use rye."`, `use rye."`, `couldn’t verify."`} {
 		if !strings.Contains(string(posts[i].Body), want) {
 			t.Errorf("request %d has no %s:\n%s", i+1, want, posts[i].Body)
 		}
