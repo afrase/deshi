@@ -1,23 +1,17 @@
-# Terminal UI
+# Interactive chat
 
-`deshi-tui` shows a chat on one screen: replies as they arrive, commands
-and their output, background jobs, context and cost. It uses the same
-connections, chats and settings as the [CLI](cli.md).
+Run `deshi` in a terminal to see replies as they arrive, inspect commands
+and their output, and steer a running turn. The same binary runs
+[single prompts](cli.md#run-one-prompt) with `-p`.
 
-## Build and run
-
-You need Go 1.26 or later, Bash and a checkout of this repository. The
-UI is a [separate Go module](../tui/go.mod) built against the library in
-the same checkout, so `go install ...@latest` doesn't work for it.
+Follow the [quick start](../README.md#quick-start) to install deshi and add
+a connection. Without `--model`, deshi opens a searchable model list.
 
 ```sh
-make tui                                   # writes bin/deshi-tui
-go run ./cmd/deshi connect add work --url ADDRESS
-bin/deshi-tui --folder /path/to/project
+deshi
+deshi --folder /path/to/project --model work/MODEL
+deshi --resume ID
 ```
-
-Skip `connect add` if `deshi models` already lists your models. Without
-`--model`, the UI starts with a list to pick from.
 
 > [!WARNING]
 > deshi runs commands and calls tools with your permissions, without asking.
@@ -30,10 +24,11 @@ Skip `connect add` if `deshi models` already lists your models. Without
 | `--model CONNECTION/MODEL` | Start with this model. |
 | `--effort EFFORT` | Request a [reasoning effort](connections.md#reasoning-effort). |
 | `--folder DIR` | Start the chat in a different directory. |
+| `--prompt FILE` | Replace the [system prompt](cli.md#system-prompt) for new chats. |
 | `--resume ID` | Continue a chat in its own directory. |
 
 To try it without touching your saved chats, set `DESHI_HOME` to an empty
-directory for both `connect add` and `deshi-tui`. As in the CLI,
+directory for both `deshi connect add` and `deshi`.
 `DESHI_CATALOG=off` skips the [public catalog](connections.md#public-catalog).
 Otherwise the UI refreshes a copy over a day old when it starts.
 
@@ -66,18 +61,29 @@ Other slash commands load a [skill](skills.md). The model and effort can
 change only between turns. Quitting stops every command the chat started,
 so `/new` and `/resume` wait until you stop background jobs.
 
-## Status line
+## Reading the screen
 
-The last line shows the state, model, effort, context and cost. The context
-size is an estimate. An amount after `about` comes from
+The header shows the chat directory and whether deshi is working. The input
+box shows the model and effort above your message, and context and cost
+below it. The bottom line shows keys for the current view. In `/help`, use
+Up and Down to scroll and Esc to return.
+
+Context size is an estimate. An amount after `about` comes from
 [token prices](connections.md#token-prices), and any other amount from the
 server. `cost unknown` means neither had a price.
 
 ## Development
 
+From the repository root:
+
 ```sh
-make tui-test    # vet and tests with the race detector, against the fake server
-make tui-lint
+make build       # bin/deshi
+make cmd-test    # CLI and screen tests with the race detector
 ```
 
-The tests use temporary homes and need no key or network.
+The tests use temporary homes and need no key or network. The command is a
+[separate module](../cmd/go.mod). Its [workspace](../cmd/go.work) selects
+the library in the same checkout. `go install` with a version uses the
+released library instead. For a release, tag the library first (for example,
+`v0.4.0`), then the command (`cmd/v0.4.0`) with that library version in
+`cmd/go.mod`.

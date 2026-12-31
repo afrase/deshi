@@ -1,7 +1,7 @@
-package main
+package tui
 
 import (
-	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -99,41 +99,63 @@ func (p *picker) press(k tea.KeyPressMsg) (cmd tea.Cmd, done bool) {
 	return nil, false
 }
 
-// lines gives the picker in that much room.
+// lines keeps the selected row in view, even when only one row fits.
 func (p *picker) lines(width, height int) []string {
-	keys := "enter " + cmp.Or(p.enter, "picks") + ", esc goes back"
-	if p.keys != "" {
-		keys += ", " + p.keys
-	}
-	lines := []string{
-		styleHeading.Render(ansi.Truncate(plain(p.title), width, "...")),
-		styleDim.Render(ansi.Truncate(keys, width, "...")),
-		ansi.Truncate(styleUser.Render("/ ")+plain(p.typed), width, "..."),
-	}
 	shown := p.shown()
+	at := min(p.at, max(len(shown)-1, 0))
+	var lines []string
+	if height >= 3 {
+		title := styleHeading.Render(oneLine(p.title))
+		if len(shown) > 0 {
+			title = apart(title, styleDim.Render(fmt.Sprintf("%d / %d", at+1, len(shown))), width)
+		}
+		lines = append(lines, title)
+	}
+	if height >= 2 {
+		search := styleUser.Render("/ ") + tailText(p.typed, width-3) + styleUser.Render("▏")
+		if p.typed == "" {
+			search += styleDim.Render("Type to filter")
+		}
+		if ansi.StringWidth(search)+len(p.keys)+2 <= width {
+			search = apart(search, styleDim.Render(p.keys), width)
+		}
+		lines = append(lines, search)
+	}
+	if height >= 6 {
+		lines = append(lines, styleDim.Render(strings.Repeat("─", width)))
+	}
 	if len(shown) == 0 {
-		text := "Nothing has these words"
+		text := "No matches"
 		if len(p.all) == 0 {
 			text = p.empty
 		}
-		return append(lines, within("  ", stylePlain, plain(text), styleDim, width)...)
+		return append(lines, within("  ", stylePlain, plain(text), stylePlain, width)...)
 	}
-	at := min(p.at, len(shown)-1)
-	room := max(height-len(lines), 1)
+	return append(lines, choiceRows(shown, at, width, max(height-len(lines), 1))...)
+}
+
+// choiceRows keeps the selection near the middle when the list has to scroll.
+func choiceRows(shown []choice, at, width, room int) []string {
+	var lines []string
 	from := max(0, min(at-room/2, len(shown)-room))
 	column := 0
 	for _, c := range shown {
 		column = max(column, min(ansi.StringWidth(oneLine(c.name)), width/2))
 	}
 	for i, c := range shown[from:min(from+room, len(shown))] {
-		name := ansi.Truncate(oneLine(c.name), max(column, 1), "...")
-		name += strings.Repeat(" ", max(column-ansi.StringWidth(name), 0))
-		style := stylePlain
+		mark, style := "  ", stylePlain
 		if from+i == at {
-			style = stylePicked
+			mark, style = "› ", styleUser
 		}
-		row := "  " + style.Render(name) + "  " + styleDim.Render(oneLine(c.about))
-		lines = append(lines, ansi.Truncate(row, width, "..."))
+		name := oneLine(c.name)
+		if width < 40 || c.about == "" {
+			lines = append(lines, style.Render(ansi.Truncate(mark+name, width, "…")))
+			continue
+		}
+		name = ansi.Truncate(name, column, "…")
+		space := strings.Repeat(" ", column-ansi.StringWidth(name)+3)
+		row := style.Render(mark+name) + space + styleDim.Render(oneLine(c.about))
+		lines = append(lines, ansi.Truncate(row, width, "…"))
 	}
 	return lines
 }

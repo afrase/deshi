@@ -522,7 +522,11 @@ func TestWrongCalls(t *testing.T) {
 		code int
 		want string
 	}{
-		{"", exitUsage, "deshi: it needs a prompt: -p PROMPT: see deshi --help\n"},
+		{"", exitUsage, "deshi: interactive chat needs a terminal; use -p PROMPT for scripts: see deshi --help\n"},
+		{"--model baker-1", exitUsage, "deshi: the model is given as CONNECTION/MODEL, not as \"baker-1\": see deshi --help\n"},
+		{"--resume x --folder y", exitUsage, "deshi: a chat stays in its folder, so --resume and --folder don't go together: see deshi --help\n"},
+		{"-p=", exitUsage, "deshi: it needs a prompt: -p PROMPT: see deshi --help\n"},
+		{"--json", exitUsage, "deshi: it needs a prompt: -p PROMPT: see deshi --help\n"},
 		{"-p Bake", exitUsage, "deshi: it needs a model: --model CONNECTION/MODEL. There are:\n  work/baker-1\n  work/bakers/2\n: see deshi --help\n"},
 		{"-p Bake --model baker-1", exitUsage, "deshi: the model is given as CONNECTION/MODEL, not as \"baker-1\": see deshi --help\n"},
 		{"-p Bake --resume x --folder y", exitUsage, "deshi: a chat stays in its folder, so --resume and --folder don't go together: see deshi --help\n"},

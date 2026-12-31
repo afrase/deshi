@@ -1,4 +1,4 @@
-package main
+package tui
 
 import (
 	"cmp"
@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/afrase/deshi"
+	"github.com/afrase/deshi/cmd/internal/chat"
 )
 
 // command does what a line that begins with / says. Without ok it is a message for
@@ -104,12 +105,16 @@ func (u *ui) modelCommand(name string) tea.Cmd {
 		u.pickModel()
 		return nil
 	}
-	connection, model, ok := splitModel(name)
+	connection, model, ok := chat.SplitModel(name)
 	if !ok {
 		u.tell("The model is given as CONNECTION/MODEL", nil)
 		return nil
 	}
-	return u.choose(deshi.Options{Connection: connection, Model: model})
+	o := deshi.Options{Connection: connection, Model: model}
+	if now := u.options(); now.Model == "" {
+		o.Effort = now.Effort // --effort without --model
+	}
+	return u.choose(o)
 }
 
 func (u *ui) effortCommand(level string) tea.Cmd {
@@ -132,8 +137,8 @@ func (u *ui) effortCommand(level string) tea.Cmd {
 // asks no server.
 func (u *ui) pickModel() {
 	p := &picker{
-		title: "Model", keys: "ctrl+r asks the servers for their lists",
-		empty:   "No model is known. Ctrl+R asks the servers for their lists. Without a connection, add one with deshi connect add NAME --url URL",
+		title: "Choose a model", keys: "ctrl+r refresh",
+		empty:   "No models yet. Press Ctrl+R to refresh. To add a connection, run:\n\ndeshi connect add NAME --url URL",
 		refresh: u.refresh,
 		other:   u.modelCommand,
 	}
@@ -154,7 +159,9 @@ func (u *ui) pickModel() {
 				p.at = len(p.all)
 			}
 			p.all = append(p.all, choice{name: c.Name + "/" + m.ID, about: aboutModel(m), pick: func() tea.Cmd {
-				if u.pickEffort(o, func() tea.Cmd { return u.choose(o) }) {
+				if now.Model == "" && now.Effort != "" {
+					o.Effort = now.Effort
+				} else if u.pickEffort(o, func() tea.Cmd { return u.choose(o) }) {
 					return nil
 				}
 				return u.choose(o)
@@ -193,7 +200,7 @@ func (u *ui) pickEffort(o deshi.Options, cancel func() tea.Cmd) bool {
 		deshi.FromOthers: "most models take it, nobody has confirmed it for this one",
 		deshi.FromUser:   "only you say so",
 	}[known.EffortsFrom]
-	p := &picker{title: "Effort for " + o.Connection + "/" + o.Model, keys: "another level can be typed", other: pick, cancel: cancel}
+	p := &picker{title: "Effort for " + o.Connection + "/" + o.Model, keys: "or type a level", other: pick, cancel: cancel}
 	p.all = []choice{{name: "default", about: "what the server does by itself", pick: func() tea.Cmd { return pick("") }}}
 	for _, level := range known.Efforts {
 		if level == o.Effort {
@@ -251,7 +258,7 @@ func (u *ui) listed(msg chats) {
 		return 1
 	}
 	slices.SortStableFunc(msg.list, func(a, b deshi.Info) int { return cmp.Compare(here(a), here(b)) })
-	p := &picker{title: "Go on in a chat", keys: "those of this folder come first", empty: "There is no other chat yet"}
+	p := &picker{title: "Go on in a chat", keys: "current folder first", empty: "There is no other chat yet"}
 	for _, i := range msg.list {
 		if u.chat != nil && i.ID == u.chat.Info().ID {
 			continue

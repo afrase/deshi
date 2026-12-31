@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/afrase/deshi"
+	"github.com/afrase/deshi/cmd/internal/chat"
 )
 
 // addConnection adds a connection, or changes the address or the key of one.
@@ -123,9 +124,9 @@ func setModel(args []string, std streams) error {
 	if err := parse(flags, args[1:]); err != nil {
 		return err
 	}
-	name, model, both := strings.Cut(args[0], "/")
+	name, model, both := chat.SplitModel(args[0])
 	switch {
-	case !both || name == "" || model == "":
+	case !both:
 		return wrong(fmt.Sprintf("the model is given as CONNECTION/MODEL, not as %q", args[0]))
 	case *api == "":
 		return wrong("--api says which API the model is asked over")

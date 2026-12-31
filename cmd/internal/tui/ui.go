@@ -1,4 +1,4 @@
-package main
+package tui
 
 import (
 	"context"
@@ -8,10 +8,12 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/afrase/deshi"
+	"github.com/afrase/deshi/cmd/internal/chat"
 )
 
 // ui is the screen. Only Bubble Tea's own goroutine touches it: all that may take
@@ -39,17 +41,21 @@ type ui struct {
 	input    textarea.Model
 	picker   *picker // nil for none
 	help     bool
+	helpTop  int
 	browsing bool   // the keys go to the transcript
 	cursor   *block // the one that is picked there
 	top      int    // the first line of the transcript that is shown
 	loose    bool   // it stays there, and doesn't go down with what comes in
 	room     int    // how many lines of it are shown
-	width    int
+	pad      int    // space at either edge
+	framed   bool   // room for the border of the editor
+	width    int    // between the margins
 	height   int
 
 	notice  string // what the user should know now
 	bad     bool   // it is an error
 	leaving bool   // the next Ctrl+C ends the program
+	spin    spinner.Model
 	ticking bool
 	now     time.Time
 }
@@ -58,9 +64,9 @@ func newUI(ctx context.Context, harness *deshi.Harness, folder string, picked de
 	u := &ui{ctx: ctx, harness: harness, folder: folder, picked: picked, chat: chat, script: newTranscript(), now: time.Now()}
 	u.servers = projectServers(harness, folder)
 	u.waiting, u.recall = context.WithCancel(ctx)
+	u.spin = spinner.New(spinner.WithSpinner(spinner.MiniDot))
 	u.input = textarea.New()
 	u.input.Prompt = "> "
-	u.input.Placeholder = "Say what to do. /help lists the keys"
 	u.input.ShowLineNumbers = false
 	u.input.CharLimit = 0
 	u.input.DynamicHeight, u.input.MinHeight, u.input.MaxHeight = true, 1, 8
@@ -109,7 +115,6 @@ type (
 		text string
 		err  error
 	}
-	tick time.Time
 )
 
 // Update takes a message.
@@ -122,12 +127,13 @@ func (u *ui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (u *ui) take(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		u.width, u.height = msg.Width, msg.Height
-		u.input.SetWidth(max(msg.Width, 4))
+		u.resize(msg.Width, msg.Height)
+		return u.write(msg) // refresh wrapping before the editor scrolls to the cursor
 	case tea.KeyPressMsg:
 		return u.press(msg)
 	case tea.PasteMsg:
 		if u.picker == nil {
+			u.help, u.helpTop = false, 0
 			return u.write(msg)
 		}
 		u.picker.write(msg.Content)
@@ -152,9 +158,14 @@ func (u *ui) take(msg tea.Msg) tea.Cmd {
 		if msg != (told{}) {
 			u.tell(msg.text, msg.err)
 		}
-	case tick:
-		u.ticking = false
-		return u.clock()
+	case spinner.TickMsg:
+		if !u.script.running {
+			u.ticking = false
+			return nil
+		}
+		var cmd tea.Cmd
+		u.spin, cmd = u.spin.Update(msg)
+		return cmd
 	default:
 		return u.write(msg)
 	}
@@ -165,6 +176,7 @@ func (u *ui) take(msg tea.Msg) tea.Cmd {
 func (u *ui) write(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	u.input, cmd = u.input.Update(msg)
+
 	return cmd
 }
 
@@ -257,7 +269,7 @@ func (u *ui) sent(msg sent) {
 	}
 	u.restore(msg.prompt.Text)
 	if !errors.Is(msg.err, context.Canceled) { // else the user stopped the turn that it waited for
-		u.tell("", withWayOut(msg.err))
+		u.tell("", chat.PromptError(msg.err))
 	}
 }
 
@@ -274,13 +286,14 @@ func (u *ui) restore(text string) {
 		text += "\n" + now
 	}
 	u.input.SetValue(text)
+	u.write(nil) // scroll to the end of a restored multiline message
 }
 
-// clock has the screen drawn once a second while something on it counts the time.
+// clock starts one chain of spinner ticks. It stops with the turn.
 func (u *ui) clock() tea.Cmd {
 	if u.ticking || !u.script.running {
 		return nil
 	}
 	u.ticking = true
-	return tea.Tick(time.Second, func(t time.Time) tea.Msg { return tick(t) })
+	return u.spin.Tick
 }

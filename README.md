@@ -15,7 +15,7 @@ format may change.
 
 ## Quick start
 
-Install the CLI with Go 1.26 or later. You also need Bash.
+Install `deshi` with Go 1.26 or later. You also need Bash.
 
 ```sh
 go install github.com/afrase/deshi/cmd/deshi@latest
@@ -41,29 +41,38 @@ deshi models work
 > The CLI can start programs from the project's `.mcp.json` automatically.
 > Use a trusted project you can restore. Chat logs can contain secrets.
 
-Run your first prompt in the project directory. Replace `work/MODEL` with
-a name from the list.
+Run `deshi` in your project to open the [interactive chat](docs/tui.md).
+Pick a model, type a message and press Enter. Type `/help` for commands.
+
+```sh
+deshi
+```
+
+For a script or a single turn, use `-p`. Replace `work/MODEL` with a name
+from the list.
 
 ```sh
 deshi -p "The login test fails, fix it" --model work/MODEL
 ```
 
-The CLI runs one prompt at a time. It prints the last reply to stdout and
-the chat ID to stderr. Use that ID to continue the chat.
+With `-p`, deshi prints the last reply to stdout and the chat ID to stderr.
+Use that ID to continue in either mode.
 
 ```sh
+deshi --resume ID
 deshi --resume ID -p "Which tests did you run?"
 ```
 
-For streaming replies, steering and model selection in one screen, build
-the [terminal UI](docs/tui.md) from a checkout with `make tui`.
+To build from a checkout, run `make build` and use `bin/deshi`. The
+[command](cmd/go.mod) has its own Go module, so embedding the library
+doesn't pull in Bubble Tea or other terminal dependencies.
 
 ## Documentation
 
 | Guide | What it covers |
 | --- | --- |
 | [Command line](docs/cli.md) | Prompts, project instructions, JSON output, and exit codes |
-| [Terminal UI](docs/tui.md) | Build and use `deshi-tui` |
+| [Terminal UI](docs/tui.md) | Interactive chat, model selection, key bindings, and steering |
 | [Connections and models](docs/connections.md) | API keys, ChatGPT plans, model selection, limits, and the public catalog |
 | [MCP servers](docs/mcp.md) | Local and remote tools, project settings, and sign-in |
 | [Skills](docs/skills.md) | Task instructions and slash commands |

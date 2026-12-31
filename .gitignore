@@ -3,4 +3,5 @@
 *.test
 *.out
 .DS_Store
-/tui/deshi-tui
+/cmd/deshi/deshi
+/cmd/go.work.sum

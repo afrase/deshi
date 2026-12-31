@@ -2,9 +2,15 @@
 
 Follow the [quick start](../README.md#quick-start) to install deshi and
 add a connection. To build a local binary from the repository root, run
-`go build ./cmd/deshi`. Use `./deshi` to run that binary.
+`make build`. Use `bin/deshi` to run that binary.
 
 ## Start a chat
+
+Run `deshi` in a terminal for [interactive chat](tui.md). Without `--model`,
+you can pick a model on screen. Use `-p` for a single turn. It also works
+when stdin or stdout isn't a terminal.
+
+## Run one prompt
 
 ```sh
 deshi models work
@@ -16,7 +22,7 @@ the slash. The CLI starts a new chat in the current directory. Each shell
 command starts a fresh Bash process there, without a terminal or stdin.
 A command that outlasts its wait continues in the background. The model
 gets a [job status and output path](library.md#background-commands).
-The CLI ends after one turn and stops any commands that still run.
+With `-p`, deshi ends after one turn and stops any commands that still run.
 
 | Option | Effect |
 | --- | --- |
@@ -42,11 +48,11 @@ sends the original bytes. Crop or resize large images first if needed.
 
 ## Resume a chat
 
-The CLI has no interactive mode. The [terminal UI](tui.md) has one and
-shares its chats. To continue a conversation here, replace `ID` with the
-value after `Chat` on stderr.
+You can switch between interactive chat and single prompts. Use the ID
+printed on exit from the screen or after `Chat` on stderr with `-p`.
 
 ```sh
+deshi --resume ID
 deshi --resume ID -p "Which tests did you run?"
 ```
 
@@ -134,9 +140,8 @@ a log (`log.jsonl`), command output (`out/`), and images (`img/`).
 Prompts, replies, and command output can contain secrets. Review these
 files before you share them.
 
-By default, stdout contains the last reply. With `--json`, stdout contains
-the event stream instead. The chat ID and diagnostics go to stderr in
-both modes.
+With `-p`, stdout contains the last reply. Add `--json` to print
+the event stream instead. The chat ID and diagnostics go to stderr.
 
 | Exit code | Meaning |
 | --- | --- |

@@ -1,4 +1,4 @@
-package main
+package tui
 
 import (
 	"fmt"
@@ -47,11 +47,21 @@ func (u *ui) press(k tea.KeyPressMsg) tea.Cmd {
 		return cmd
 	}
 	if u.help {
-		u.help = false
-		if name == "esc" {
-			return nil
+		switch name {
+		case "up":
+			u.helpTop--
+		case "down":
+			u.helpTop++
+		case "pgup":
+			u.helpTop -= max(1, u.room-1)
+		case "pgdown":
+			u.helpTop += max(1, u.room-1)
+		default:
+			u.help, u.helpTop = false, 0
 		}
+		return nil
 	}
+
 	switch name {
 	case "pgup":
 		u.scroll(-max(u.room-1, 1))

@@ -1,4 +1,4 @@
-package main
+package tui
 
 import (
 	"context"
@@ -21,7 +21,7 @@ import (
 // runs them.
 func TestMain(m *testing.M) {
 	fake.KeysInMemory(m)
-	home, err := os.MkdirTemp("", "deshi-tui-test-home-")
+	home, err := os.MkdirTemp("", "deshi-screen-test-home-")
 	if err != nil {
 		panic(err) // no test may go on in the real one
 	}
@@ -187,7 +187,7 @@ func TestAReplyStreamsAndIsCounted(t *testing.T) {
 	more := make(chan struct{})
 	h, server := bakery(t, fake.Reply{fake.Thinking("Rye or oats."), fake.Text("The rye "), fake.Silence(more), fake.Text("is done.")})
 	s := show(t, h, server, baker, nil)
-	s.see("A new chat in", "work/baker-1", "ready")
+	s.see("New chat", "work/baker-1", "ready")
 	if all, err := h.List(t.Context(), ""); err != nil || len(all) != 0 {
 		t.Errorf("a look at the screen left %d chats, %v", len(all), err)
 	}
@@ -213,12 +213,12 @@ func TestAToolResultOpensAndCloses(t *testing.T) {
 		t.Errorf("a closed result shows its output:\n%s", shown)
 	}
 	s.keys("tab", "enter")
-	s.see("- $ printf", "  one", "  twored", "enter opens and closes")
+	s.see("- $ printf", "  one", "  twored", "enter open/close")
 	s.keys("enter")
 	s.see("+ $ printf")
 	s.gone("twored")
 	s.keys("esc")
-	s.gone("enter opens and closes")
+	s.gone("enter open/close")
 }
 
 func TestACommandInTheBackground(t *testing.T) {
@@ -295,13 +295,13 @@ func TestAFailureIsShownAndGoneOnFrom(t *testing.T) {
 func TestPickAModelAndAnEffort(t *testing.T) {
 	h, server := bakery(t, fake.Reply{fake.Text("Yes.")}, fake.Reply{fake.Text("Still yes.")})
 	s := show(t, h, server, deshi.Options{}, nil)
-	s.see("Model", "work/baker-1", "work/baker-2", "200.0k tokens")
+	s.see("Choose a model", "work/baker-1", "work/baker-2", "200.0k tokens")
 	s.program.Send(tea.PasteMsg{Content: "baker-1"})
 	s.gone("work/baker-2")
 	s.keys("enter")
 	s.see("Effort for work/baker-1", "default", "low", "high")
 	s.keys("down", "down", "enter")
-	s.see("work/baker-1 | effort high")
+	s.see("work/baker-1 · effort high")
 	s.enter("Ready?")
 	s.see("Yes.", "ready")
 	s.enter("/effort low")
@@ -322,7 +322,7 @@ func TestResume(t *testing.T) {
 	s.enter("Bake rye")
 	s.see("Rye it is.", "ready")
 	s.enter("/new")
-	s.see("A new chat in")
+	s.see("New chat")
 	s.enter("Bake oats")
 	s.see("Oats too.", "ready")
 	s.enter("/resume")
@@ -432,7 +432,7 @@ func TestAChangeThatIsNotShownCounts(t *testing.T) {
 func TestAProjectThatChangedHoldsTheFirstMessage(t *testing.T) {
 	h, server := bakery(t, fake.Reply{fake.Text("Rye it is.")})
 	s := show(t, h, server, baker, nil)
-	s.see("A new chat in")
+	s.see("New chat")
 	file := filepath.Join(s.folder, ".mcp.json")
 	if err := os.WriteFile(file, []byte(`{"mcpServers":{"shop":{"type":"http","url":"https://shop.example/"}}}`), 0o600); err != nil {
 		t.Fatal(err)
