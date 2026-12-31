@@ -15,7 +15,16 @@ format may change.
 
 ## Quick start
 
-Install `deshi` with Go 1.26 or later. You also need Bash.
+Install `deshi` with Homebrew on macOS or Linux. You also need Bash.
+
+```sh
+brew install afrase/tap/deshi
+```
+
+If Homebrew asks you to trust the formula, run
+`brew trust --formula afrase/tap/deshi` and repeat the install.
+
+Or install with Go 1.26 or later:
 
 ```sh
 go install github.com/afrase/deshi/cmd/deshi@latest

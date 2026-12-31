@@ -1,0 +1,45 @@
+version: 2
+project_name: deshi
+
+# Go also needs a tag for the nested command module, but it's not a release.
+git:
+  ignore_tags:
+    - 'cmd/*'
+
+builds:
+  - dir: cmd
+    main: ./deshi
+    binary: deshi
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+
+archives:
+  - formats: [tar.gz]
+    name_template: 'deshi_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    files: [LICENSE, README.md]
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github-native
+
+release:
+  name_template: 'Deshi {{ .Tag }}'
+  header: |
+    Install with Homebrew on macOS or Linux:
+
+    ```sh
+    brew install afrase/tap/deshi
+    ```
+
+    Or install this version with Go:
+
+    ```sh
+    go install github.com/afrase/deshi/cmd/deshi@{{ .Tag }}
+    ```
+  mode: keep-existing
