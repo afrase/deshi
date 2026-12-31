@@ -13,6 +13,9 @@ import (
 // Data is all a template can see. Keep it to plain values: a template can
 // print the whole struct and call any exported method.
 type Data struct {
+	ModelID, ModelName            string // initial model and its display name (ID if unnamed); empty without a pick
+	ContextWindow                 int64  // initial limit in tokens, including overrides; 0 if unknown
+	PruneContext                  bool   // host's pruning setting at creation
 	Folder, FolderName            string // where commands run, and its last component
 	ProjectRoot, ProjectName      string // nearest folder with a .git, else Folder, and its last component
 	InGit                         bool   // a .git was found

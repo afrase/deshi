@@ -41,6 +41,9 @@ type Config struct {
 	// gets. A host can use prompt.Render for a user's own template. An error
 	// stops Create before the chat is written.
 	Instructions func(prompt.Data) (string, error)
+	// PruneContext reports the host's setting for new chat templates. nil
+	// means false. Only ToolServer.Tools controls availability of the tool.
+	PruneContext func() bool
 	// ProjectInstructions decides whether to read AGENTS.md or CLAUDE.md
 	// for the first message, a change of folder or a compaction. nil: always.
 	// It runs on the session goroutine and must not call back into the session.

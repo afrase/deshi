@@ -114,6 +114,9 @@ Work in {{.Folder}} on {{.System}}. The chat began on {{.Date}}.
 | Fields | Values when the chat starts |
 | --- | --- |
 | `.Folder`, `.FolderName` | Command directory and its last path component |
+| `.ModelID`, `.ModelName` | Initial model ID and display name (ID if unnamed). Both are empty if no model was picked at creation. |
+| `.ContextWindow` | Initial token limit including overrides, or `0` if unknown. |
+| `.PruneContext` | Host's pruning setting at creation. False in the CLI. |
 | `.ProjectRoot`, `.ProjectName` | Nearest directory with a `.git` file or directory and its last path component. Outside Git, these match the folder fields. |
 | `.InGit` | True if deshi found a `.git` |
 | `.System`, `.OS`, `.Arch` | For example, `macOS (arm64)`, `darwin`, `arm64` |
