@@ -29,6 +29,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             cmd/go.sum
+      - run: bash tools/release/tag-command-test.sh
       - run: make build vet test
 
   lint:

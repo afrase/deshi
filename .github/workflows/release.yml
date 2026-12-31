@@ -30,28 +30,14 @@ jobs:
           cache-dependency-path: |
             go.sum
             cmd/go.sum
-      - name: Check the library version and tag the command module
+      - name: Tag the command module
         id: tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
-          version=$(go list -C cmd -m -f '{{.Version}}' github.com/afrase/deshi)
-          if [ "$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::cmd/go.mod requires $version, expected $GITHUB_REF_NAME"
-            exit 1
-          fi
-
-          # go install looks up the nested module under cmd/vX.Y.Z. A rerun
-          # can reuse that tag but must never move an existing one.
-          ref="refs/tags/cmd/$version"
-          commit=$(git rev-parse HEAD)
-          if git show-ref --verify --quiet "$ref"; then
-            test "$(git rev-parse "$ref^{commit}")" = "$commit"
-          else
-            git tag "cmd/$version" "$commit"
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="$ref" -f sha="$commit"
-          fi
+          version=$GITHUB_REF_NAME
+          bash tools/release/tag-command.sh "$version"
 
           # Never replace published binaries on a second event or rerun.
           if gh release view "$version" --json assets --jq '.assets[].name' | grep -Fxq checksums.txt; then
