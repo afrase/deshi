@@ -17,14 +17,16 @@ import (
 // Before and After are then zero: no request was refused or retried.
 const ShrinkByModel = "model"
 
+const pruneBatchSize = 100
+
 // PruneContextTool gives a host a tool to offer from ToolServer.Tools when
 // the user allows it. Deshi handles the call on the calling session, without
 // calling ToolServer.Call. A server that merely uses its name can't prune.
 func PruneContextTool() Tool {
 	return Tool{
 		Name: "prune_context", prune: true,
-		Description: prompts.PruneContext(),
-		Schema:      json.RawMessage(`{"type":"object","properties":{"calls":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":20,"uniqueItems":true}},"additionalProperties":false}`),
+		Description: prompts.PruneContext(pruneBatchSize),
+		Schema:      json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"calls":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":%d,"uniqueItems":true}},"additionalProperties":false}`, pruneBatchSize)),
 	}
 }
 
@@ -38,7 +40,7 @@ func pruneCalls(input json.RawMessage) (pruneIDs, bool) {
 		return nil, err == nil
 	}
 	var calls []string
-	if len(args) != 1 || json.Unmarshal(args.Get("calls"), &calls) != nil || len(calls) == 0 || len(calls) > 20 {
+	if len(args) != 1 || json.Unmarshal(args.Get("calls"), &calls) != nil || len(calls) == 0 || len(calls) > pruneBatchSize {
 		return nil, false
 	}
 	ids := make(pruneIDs, len(calls))
@@ -52,7 +54,7 @@ func pruneCalls(input json.RawMessage) (pruneIDs, bool) {
 func (s *Session) prune(input json.RawMessage) (ToolResult, error) {
 	calls, valid := pruneCalls(input)
 	if !valid {
-		return ToolResult{Failed: true, Text: `Use {} to list or {"calls":["c1","c4"]} with up to 20 distinct call IDs.`}, nil
+		return ToolResult{Failed: true, Text: fmt.Sprintf(`Use {} to list or {"calls":["c1","c4"]} with up to %d distinct call IDs.`, pruneBatchSize)}, nil
 	}
 	t := s.turn
 	all := view.Prunable(s.records)
@@ -117,7 +119,7 @@ func (s *Session) candidates(all []view.Candidate) string {
 	if w := s.turn.plan.Options.Window; w > 0 {
 		fmt.Fprintf(&b, "About %d tokens in context. Automatic compaction starts above %d.\n", view.Tokens(s.records), view.CompactAt(w))
 	}
-	n := min(len(all), 20)
+	n := min(len(all), pruneBatchSize)
 	fmt.Fprintf(&b, "Oldest eligible outputs, %d of %d (ID, text bytes saved, images, call):", n, len(all))
 	for _, c := range all[:n] {
 		fmt.Fprintf(&b, "\n%s %d %d %s", c.Call, c.Bytes, c.Images, c.Title)
