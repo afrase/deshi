@@ -10,6 +10,7 @@ import (
 	"github.com/afrase/deshi/internal/attempt"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/notes"
+	"github.com/afrase/deshi/internal/prompts"
 	"github.com/afrase/deshi/internal/shell"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -177,7 +178,7 @@ func (s *Session) goOn(reply log.Reply) {
 		// Now and then a model says nothing after a command's result. Asked
 		// the same again it says nothing again. Twice means it has no more
 		// to add.
-		s.prod(view.Tag("continue", nil, continueText))
+		s.prod(view.Tag("continue", nil, prompts.Continue()))
 	case over:
 		s.halt(end.How, end.Error)
 	case tooLong:
@@ -187,11 +188,7 @@ func (s *Session) goOn(reply log.Reply) {
 	}
 }
 
-const (
-	continueText = "Go on from where you stopped."
-	cutText      = "Your reply was cut at its length limit, inside a tool call. That call was not run."
-	maxCuts      = 2 // in a row, after which the turn ends
-)
+const maxCuts = 2 // in a row, after which the turn ends
 
 // wasCut tells the model that its reply was cut inside a call. half
 // says that this one can only be told in a note.
@@ -206,7 +203,7 @@ func (s *Session) wasCut(half bool) {
 		s.answer(log.Result{Call: t.calls[0].Call, How: log.HowNotRun, Text: shell.NotRunCut})
 	}
 	if half && t.end == nil {
-		s.prod(view.Tag("cut", nil, cutText))
+		s.prod(view.Tag("cut", nil, prompts.Cut()))
 		return
 	}
 	s.next()

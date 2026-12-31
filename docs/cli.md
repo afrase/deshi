@@ -73,7 +73,7 @@ directory. In each directory it uses `AGENTS.md` if present, otherwise
 
 ## System prompt
 
-`deshi prompt` prints the entire default system prompt:
+`deshi prompt` prints the [default system prompt](../internal/prompts/system.md):
 
 ```text
 You are a coding agent. Respond in the user’s language.

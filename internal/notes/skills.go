@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/afrase/deshi/internal/prompts"
 	"github.com/afrase/deshi/internal/skills"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -12,8 +13,9 @@ import (
 // a compaction.
 const mostNamed = 3
 
+var skillsText = prompts.Skills()
+
 const (
-	skillsText    = "Read SKILL.md when useful. Paths are relative to its folder."
 	newSkillsText = "New or changed skills."
 	forgotText    = "Earlier skill text was compacted."
 )

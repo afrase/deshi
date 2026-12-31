@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/afrase/deshi/internal/prompts"
 	"github.com/afrase/deshi/internal/skills"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -54,7 +55,7 @@ func (seen *SkillsSeen) NamedIn(words string) *NamedSkill {
 
 // Note gives the model the skill as it is now, in about so many bytes at most.
 func (n *NamedSkill) Note(limit int) string {
-	first := []string{"The user requested /" + n.word + ". Follow this skill. Relative paths start in its folder."}
+	first := []string{prompts.Skill(n.word)}
 	first = append(first, n.Marks.Explained(n.word)...)
 	text := strings.Trim(n.start(limit), "\r\n")
 	return view.Tag("skill", [][2]string{{"name", n.Name}, {"file", n.File}}, Joined("\n\n", strings.Join(first, " "), text))
