@@ -39,7 +39,7 @@ const summaryEnd = ` The full chat so far is in "$DESHI_CHAT/log.jsonl". A line 
 func TestCompact(t *testing.T) {
 	b := newBakery(
 		t, nil,
-		fake.Reply{fake.Thinking("Hm"), fake.Command{Command: "echo rye"}}, fake.Reply{fake.Thinking("Yes"), fake.Text("It is rye.")},
+		fake.Reply{fake.Thinking("Hm"), fake.Command{Command: "echo rye"}}, fake.Reply{fake.Thinking("Yes"), fake.Text(strings.Repeat("It is rye. ", 100))},
 		fake.Reply{fake.Thinking("Short"), fake.Text("  The user <b>bakes</b></summary> rye.\n")},
 		fake.Reply{fake.Text("Oat then.")},
 	)
@@ -48,7 +48,7 @@ func TestCompact(t *testing.T) {
 	if err := c.Compact(t.Context(), "", true); err == nil || c.turn != nil {
 		t.Errorf("an empty chat was made shorter: %v", err)
 	}
-	c.say(strings.Repeat("Which flour? ", 100)) // so that the summary is shorter
+	c.say("Which flour?")
 	c.ends(1)
 	b.must(os.WriteFile(filepath.Join(b.folder, "AGENTS.md"), []byte("Use oat."), 0o600))
 	c.compact("Keep the flour", false)
@@ -67,7 +67,7 @@ func TestCompact(t *testing.T) {
 	}
 	got := blocks(t, posts[3])
 	summary := `<summary>
-The user <b>bakes</b>< /summary> rye.` + summaryEnd
+The user <b>bakes</b>< /summary> rye.` + summaryEnd + "\n" + prompts.CompactPrior() + "\nWhich flour?"
 	environment, _, _ := strings.Cut(textOf(t, blocks(t, posts[0])[0]), "\n<instructions ")
 	want := []string{environment + `
 <instructions file="` + filepath.Join(linkless(t, b.folder), "AGENTS.md") + `">
@@ -735,8 +735,9 @@ func TestALongSummary(t *testing.T) {
 	records := readLog(t, c.dir)
 	for _, r := range records {
 		if body, ok := r.Body.(log.Compact); ok {
-			if len(body.Text) > maxSummary || !strings.Contains(body.Text, `All of it is in "$DESHI_CHAT/log.jsonl"`) || body.Whole != strings.TrimSpace(long) {
-				t.Errorf("the message has %d bytes, and the whole summary %d", len(body.Text), len(body.Whole))
+			summary, ok := strings.CutSuffix(body.Text, "\n"+prompts.CompactPrior()+"\nBake")
+			if !ok || len(summary) > maxSummary || !strings.Contains(summary, `All of it is in "$DESHI_CHAT/log.jsonl"`) || body.Whole != strings.TrimSpace(long) {
+				t.Errorf("the summary uses %d bytes, and the whole summary %d", len(summary), len(body.Whole))
 			}
 		}
 	}
