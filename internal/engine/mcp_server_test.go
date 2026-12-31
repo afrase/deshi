@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,7 +45,13 @@ func address(t *testing.T, name string, script mcptest.Script) (MCPServer, *mcpt
 
 func serve(t *testing.T, handler http.Handler) string {
 	t.Helper()
-	web := httptest.NewServer(handler)
+	// The client can reopen its notification stream between closing the
+	// connections and stopping the listener. End even late streams when
+	// the test returns, before cleanup waits for their handlers.
+	ctx := t.Context()
+	web := httptest.NewUnstartedServer(handler)
+	web.Config.BaseContext = func(net.Listener) context.Context { return ctx }
+	web.Start()
 	t.Cleanup(func() {
 		web.CloseClientConnections()
 		web.Close()

@@ -93,16 +93,18 @@ released library instead.
 
 ## Publishing a release
 
-1. Set the `github.com/afrase/deshi` requirement in `cmd/go.mod` to the new
-   version, for example `go mod edit -C cmd -require=github.com/afrase/deshi@vX.Y.Z`.
-   Merge the change before creating the tag.
-2. In GitHub, choose **Draft a new release**, create `vX.Y.Z` on `main`, then
+1. In GitHub, choose **Draft a new release**, create `vX.Y.Z` on `main`, then
    publish. Alternatively, push just the `vX.Y.Z` tag and let GoReleaser
    create the release and generate the notes.
-3. Check the [Release workflow](../.github/workflows/release.yml). It creates
+2. Check the [Release workflow](../.github/workflows/release.yml). It creates
    the matching `cmd/vX.Y.Z` tag for `go install`, packages the command for
    macOS and Linux on arm64 and amd64, and uploads SHA-256 checksums. Only
    the latest stable release updates `afrase/tap/deshi`.
+
+No version bump on `main` is needed. The workflow pins `cmd/go.mod` to
+`vX.Y.Z` in a commit reachable only through `cmd/vX.Y.Z`. The binaries
+use the library from the original checkout through `cmd/go.work`. A rerun
+checks the existing command tag and never moves it.
 
 The `tap` job uses the `homebrew` environment secret `HOMEBREW_TAP_SSH_KEY`.
 It holds the write-enabled deploy key for `afrase/homebrew-tap`, shared
