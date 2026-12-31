@@ -27,7 +27,7 @@ const (
 type summary struct {
 	by      string // log.CompactByUser or log.CompactByHarness
 	hint    string
-	noCalls bool // it wrote none when it was asked before, so now it may not run a command
+	noCalls bool // it gave no usable summary before, so now it may not run a command
 }
 
 // Only the last compaction on the active path is visible. A plain one
@@ -171,11 +171,15 @@ func (s *Session) remedy(failure *log.Error) func() {
 	return func() { s.compacted(log.CompactPlain, log.Reply{}) }
 }
 
-// summed takes in the reply to the request for a summary. Any text in it is
-// one, but for the words of a model that refused.
+// summed takes in the reply to the request for a summary. A partial summary
+// cannot replace the conversation, even if it has some text.
 func (s *Session) summed(reply log.Reply) {
 	t := s.turn
-	if strings.TrimSpace(reply.Text) != "" && reply.Stop != log.StopRefusal {
+	message := "the model was asked for a summary and wrote none"
+	switch {
+	case reply.Stop == log.StopLength || reply.Stop == log.StopWindow:
+		message = "the model stopped before finishing the summary: " + reply.Stop
+	case strings.TrimSpace(reply.Text) != "" && reply.Stop != log.StopRefusal:
 		if err := s.keepTrial(); err != nil {
 			s.halt(log.EndFailed, notWritten(err))
 			return
@@ -186,7 +190,7 @@ func (s *Session) summed(reply log.Reply) {
 	again := !t.summary.noCalls && t.end == nil
 	void := log.Void{
 		Request: reply.Request, Usage: reply.Usage,
-		Error: log.Error{Kind: string(KindNoSummary), Message: "the model was asked for a summary and wrote none"},
+		Error: log.Error{Kind: string(KindNoSummary), Message: message},
 	}
 	if again {
 		void.Again = time.Now().UTC().Truncate(time.Millisecond)
