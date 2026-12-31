@@ -43,7 +43,7 @@ type body struct {
 	Thinking     *option           `json:"thinking,omitempty"`
 	OutputConfig *outputConfig     `json:"output_config,omitempty"`
 	System       string            `json:"system,omitempty"`
-	Tools        []log.Tool        `json:"tools"`
+	Tools        []log.Tool        `json:"tools,omitempty"` // not every server takes an empty list
 	ToolChoice   *option           `json:"tool_choice,omitempty"`
 	Messages     []message         `json:"messages"`
 }
