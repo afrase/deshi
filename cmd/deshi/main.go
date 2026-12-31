@@ -20,6 +20,12 @@ import (
 const usage = `deshi is a small coding agent. It works with a shell, and with the tools
 of the MCP servers that you give it.
 
+  deshi [--model CONNECTION/MODEL] [--effort EFFORT] [--folder DIR]
+        [--prompt FILE] [--resume ID]
+      Opens an interactive chat. Without --model, pick one on screen. Use
+      /help for keys and commands. With --resume, continue a saved chat.
+      Quitting stops running commands. Use -p instead for scripts.
+
   deshi connect add NAME --url URL [--key-env VARIABLE]
         [--api responses|messages|chat|auto] [--cache 5m|1h|auto]
       Adds a connection to a server, or changes the one of that name. It asks

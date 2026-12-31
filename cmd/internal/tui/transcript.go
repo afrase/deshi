@@ -1,4 +1,4 @@
-package main
+package tui
 
 import (
 	"fmt"
@@ -73,6 +73,7 @@ type transcript struct {
 	seen   int64 // the highest event number so far
 	copied int64 // up to here a fork was copied, 0 for no fork
 
+	folder  string
 	options deshi.OptionsChanged
 	running bool // a turn runs
 	since   time.Time
@@ -111,6 +112,7 @@ func (t *transcript) take(e deshi.Event) {
 	t.seen = max(t.seen, e.N)
 	switch b := e.Body.(type) {
 	case deshi.Started:
+		t.folder = b.Folder
 		if t.copied = b.At; b.From != "" {
 			t.remark("Forked from chat %s", b.From)
 		}

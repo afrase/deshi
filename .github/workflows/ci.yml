@@ -28,9 +28,8 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
-            tui/go.sum
+            cmd/go.sum
       - run: make build vet test
-      - run: make tui tui-test
 
   lint:
     name: Lint
@@ -46,8 +45,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             tools/lint/go.sum
-            tui/go.sum
+            cmd/go.sum
       - run: make lint
       - run: make vuln
       - run: make cross
-      - run: make tui-lint tui-vuln

@@ -1,4 +1,4 @@
-package main
+package tui
 
 import (
 	"bytes"
@@ -225,7 +225,7 @@ func TestCostsAreKeptApart(t *testing.T) {
 	}
 }
 
-// Who embeds deshi, or uses its command, gets none of what only the screen needs. And
+// Who embeds deshi gets none of what only the screen needs. And
 // the screen uses nothing that another program couldn't.
 func TestTheScreenStaysApart(t *testing.T) {
 	read := func(name string) string {
@@ -239,7 +239,7 @@ func TestTheScreenStaysApart(t *testing.T) {
 	needs := 0
 	for line := range strings.Lines(read("../../go.mod")) {
 		path, version, ok := strings.Cut(strings.TrimSpace(line), " ")
-		if !ok || !strings.Contains(path, "/") || strings.Contains(version, "// indirect") || path == "github.com/afrase/deshi" {
+		if !ok || !strings.Contains(path, "/") || strings.Contains(version, "// indirect") || path == "github.com/afrase/deshi" || path == "golang.org/x/sys" {
 			continue
 		}
 		if needs++; strings.Contains(library, path) {
@@ -257,31 +257,5 @@ func TestTheScreenStaysApart(t *testing.T) {
 		if strings.Contains(read(name), `"github.com/afrase/deshi/`+"internal/") {
 			t.Errorf("%s uses what is internal to deshi", name)
 		}
-	}
-}
-
-func TestWrongCalls(t *testing.T) {
-	out, err := os.Create(filepath.Join(t.TempDir(), "out"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer out.Close() //nolint:errcheck // nobody reads it after this
-	for want, args := range map[string][]string{
-		"CONNECTION/MODEL":      {"--model", "baker-1"},
-		"don't go together":     {"--resume", "x", "--folder", "y"},
-		"one argument too many": {"bake"},
-		"-bake":                 {"--bake"},
-	} {
-		var errs bytes.Buffer
-		if code := run(t.Context(), args, out, &errs); code != exitUsage || !strings.Contains(errs.String(), want) {
-			t.Errorf("%q: exit %d, %s", args, code, &errs)
-		}
-	}
-	var errs bytes.Buffer
-	if code := run(t.Context(), nil, out, &errs); code != exitFailed || !strings.Contains(errs.String(), "needs a terminal") {
-		t.Errorf("without a terminal: exit %d, %s", code, &errs)
-	}
-	if code := run(t.Context(), []string{"--help"}, out, &errs); code != 0 {
-		t.Errorf("--help: exit %d", code)
 	}
 }

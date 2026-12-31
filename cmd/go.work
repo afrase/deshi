@@ -1,0 +1,7 @@
+go 1.26.0
+
+use .
+
+// In a checkout, build against the library next to the command. Go install
+// with a version uses the released library named in go.mod instead.
+replace github.com/afrase/deshi => ..

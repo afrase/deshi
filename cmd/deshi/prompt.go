@@ -15,21 +15,27 @@ import (
 	"time"
 
 	"github.com/afrase/deshi"
+	"github.com/afrase/deshi/cmd/internal/chat"
+	"github.com/afrase/deshi/cmd/internal/tui"
 )
 
 // request is what the flags of a prompt say.
 type request struct {
-	prompt, model, effort, folder, resume, text string
-
-	json bool
+	prompt, folder, resume, text string
+	options                      deshi.Options
+	json                         bool
 }
 
-func prompt(ctx context.Context, args []string, std streams) (err error) {
-	var r request
+func (r *request) parse(args []string, std streams) error {
+	var model string
+	interactive := true
 	flags := flag.NewFlagSet("deshi", flag.ContinueOnError)
-	flags.StringVar(&r.prompt, "p", "", "")
-	flags.StringVar(&r.model, "model", "", "")
-	flags.StringVar(&r.effort, "effort", "", "")
+	flags.Func("p", "", func(text string) error {
+		interactive, r.prompt = false, text
+		return nil
+	})
+	flags.StringVar(&model, "model", "", "")
+	flags.StringVar(&r.options.Effort, "effort", "", "")
 	flags.StringVar(&r.folder, "folder", "", "")
 	flags.StringVar(&r.resume, "resume", "", "")
 	flags.StringVar(&r.text, "prompt", "", "")
@@ -38,12 +44,37 @@ func prompt(ctx context.Context, args []string, std streams) (err error) {
 		return err
 	}
 	switch {
-	case strings.TrimSpace(r.prompt) == "":
+	case (!interactive || r.json) && strings.TrimSpace(r.prompt) == "":
 		return wrong("it needs a prompt: -p PROMPT")
 	case r.resume != "" && r.folder != "":
 		return wrong("a chat stays in its folder, so --resume and --folder don't go together")
 	case r.resume != "" && r.text != "":
 		return wrong("a chat keeps the text it began with, so --resume and --prompt don't go together")
+	}
+	if model != "" {
+		var ok bool
+		r.options.Connection, r.options.Model, ok = chat.SplitModel(model)
+		if !ok {
+			return wrong(fmt.Sprintf("the model is given as CONNECTION/MODEL, not as %q", model))
+		}
+	}
+	if interactive && (!isTerminal(std.in) || !isTerminal(std.out)) {
+		return wrong("interactive chat needs a terminal; use -p PROMPT for scripts")
+	}
+	if interactive || r.resume == "" {
+		folder, err := filepath.Abs(r.folder) // "" is the current folder
+		if err != nil {
+			return err
+		}
+		r.folder = folder
+	}
+	return nil
+}
+
+func prompt(ctx context.Context, args []string, std streams) (err error) {
+	var r request
+	if err := r.parse(args, std); err != nil {
+		return err
 	}
 	text, err := firstText(r.text)
 	if err != nil {
@@ -61,6 +92,13 @@ func prompt(ctx context.Context, args []string, std streams) (err error) {
 	}()
 	session, err := r.session(ctx, harness)
 	if err != nil {
+		return err
+	}
+	if r.prompt == "" {
+		id, err := tui.Run(ctx, std.in, std.out, harness, r.folder, r.options, session)
+		if id != "" {
+			say(std.err, "To go on in this chat: deshi --resume "+id)
+		}
 		return err
 	}
 	say(std.err, "Chat "+session.Info().ID)
@@ -84,31 +122,26 @@ func firstText(file string) (string, error) {
 }
 
 // session gives the chat, with the picked model.
-func (r request) session(ctx context.Context, h *deshi.Harness) (*deshi.Session, error) {
-	connection, model, both := strings.Cut(r.model, "/")
-	if r.model != "" && (!both || connection == "" || model == "") {
-		return nil, wrong(fmt.Sprintf("the model is given as CONNECTION/MODEL, not as %q", r.model))
-	}
+func (r *request) session(ctx context.Context, h *deshi.Harness) (*deshi.Session, error) {
 	if r.resume == "" {
-		if r.model == "" {
+		if r.prompt == "" {
+			// Browsing the screen doesn't create a chat. Its first message does.
+			return nil, nil //nolint:nilnil // no chat is no error
+		}
+		if r.options.Model == "" {
 			return nil, wrong("it needs a model: --model CONNECTION/MODEL" + known(h))
 		}
-		folder, err := filepath.Abs(r.folder) // "" is the current one
-		if err != nil {
-			return nil, err
-		}
-		return h.Create(ctx, folder, deshi.Options{Connection: connection, Model: model, Effort: r.effort})
+		return h.Create(ctx, r.folder, r.options)
 	}
 	s, err := h.Open(ctx, r.resume)
 	if err != nil {
 		return nil, err
 	}
 	o := s.Options()
-	if r.model != "" {
-		o = deshi.Options{Connection: connection, Model: model}
-	}
-	if r.effort != "" {
-		o.Effort = r.effort
+	if r.options.Model != "" {
+		o = r.options
+	} else if r.options.Effort != "" {
+		o.Effort = r.options.Effort
 	}
 	if o != s.Options() {
 		err = s.SetOptions(ctx, o)
@@ -136,7 +169,7 @@ func known(h *deshi.Harness) string {
 }
 
 // play sends the prompt and shows the turn.
-func (r request) play(ctx context.Context, s *deshi.Session, std streams) error {
+func (r *request) play(ctx context.Context, s *deshi.Session, std streams) error {
 	var seen int64
 	if r.resume != "" {
 		for e, err := range s.History(ctx) {
@@ -148,7 +181,7 @@ func (r request) play(ctx context.Context, s *deshi.Session, std streams) error 
 	}
 	id := rand.Text()
 	if err := s.Send(ctx, deshi.Prompt{ID: id, Text: r.prompt, Slash: r.prompt}); err != nil {
-		return withWayOut(err)
+		return chat.PromptError(err)
 	}
 	events := s.Events(ctx, seen+1)
 	if r.resume != "" { // nobody else knows of a new one
@@ -186,19 +219,6 @@ func (r request) play(ctx context.Context, s *deshi.Session, std streams) error 
 		}
 	}
 	return errors.New("the chat was closed")
-}
-
-// withWayOut says what helps if the prompt names a skill that can't be used.
-func withWayOut(err error) error {
-	refused, ok := errors.AsType[*deshi.SkillError](err)
-	switch {
-	case !ok:
-		return err
-	case refused.Off:
-		return fmt.Errorf("%w. This turns it on: deshi skills on %s", err, refused.Name)
-	default:
-		return fmt.Errorf("%w. The skill is in %s", err, refused.File)
-	}
 }
 
 // turnWith leaves out what comes before the turn that began with the message id.

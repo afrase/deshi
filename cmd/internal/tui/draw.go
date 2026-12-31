@@ -1,4 +1,4 @@
-package main
+package tui
 
 import (
 	"fmt"
@@ -13,6 +13,7 @@ import (
 
 // The terminal's own colors, so that its theme decides how they look.
 var (
+	styleBrand   = lipgloss.NewStyle().Foreground(lipgloss.Magenta).Bold(true)
 	styleUser    = lipgloss.NewStyle().Foreground(lipgloss.Cyan).Bold(true)
 	styleTool    = lipgloss.NewStyle().Foreground(lipgloss.Blue)
 	styleGood    = lipgloss.NewStyle().Foreground(lipgloss.Green)
@@ -45,7 +46,7 @@ func (b *block) draw(width int, picked bool) []string {
 	case kindUser:
 		return within("> ", styleUser, plain(b.text), stylePlain.Bold(true), width)
 	case kindReply:
-		return within("", stylePlain, plain(b.text), stylePlain, width)
+		return within("◆ ", styleBrand, plain(b.text), stylePlain, width)
 	case kindFailure:
 		return within("! ", styleBad, plain(b.text), styleBad, width)
 	case kindTool:
