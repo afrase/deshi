@@ -225,6 +225,21 @@ func (h *Harness) key(ctx context.Context, c Connection, env []string) (string, 
 	return string(key), nil
 }
 
+func (h *Harness) selection(o Options) (Connection, connect.Listing, error) {
+	if o.Model == "" {
+		return Connection{}, connect.Listing{}, errors.New("no model is picked")
+	}
+	c, err := h.connections.Get(o.Connection)
+	if err != nil {
+		return Connection{}, connect.Listing{}, err
+	}
+	l, err := h.Listing(c)
+	if err != nil {
+		return Connection{}, connect.Listing{}, err
+	}
+	return c, l, nil
+}
+
 // resolve gives the picked connection, and the pick with what is known of the
 // model, as a chat with these records keeps it. A chat that the same model has
 // answered stays with its API unless the user has picked another or the server has
@@ -232,14 +247,7 @@ func (h *Harness) key(ctx context.Context, c Connection, env []string) (string, 
 // told also if it was another chat that found it out. One without a reply goes where
 // the server or the public list says by now.
 func (h *Harness) resolve(o Options, records []log.Record) (Connection, log.Options, error) {
-	if o.Model == "" {
-		return Connection{}, log.Options{}, errors.New("no model is picked")
-	}
-	c, err := h.connections.Get(o.Connection)
-	if err != nil {
-		return Connection{}, log.Options{}, err
-	}
-	l, err := h.Listing(c)
+	c, l, err := h.selection(o)
 	if err != nil {
 		return Connection{}, log.Options{}, err
 	}
@@ -272,7 +280,10 @@ func answered(records []log.Record, by log.By) bool {
 // OptionsFor gives a pick with what is known of the model over that API, or for
 // "" over the likeliest.
 func (h *Harness) OptionsFor(c Connection, l connect.Listing, o Options, over API) log.Options {
-	m := h.known(c, l, o.Model, over)
+	return h.pick(c, l, o, h.known(c, l, o.Model, over))
+}
+
+func (h *Harness) pick(c Connection, l connect.Listing, o Options, m Model) log.Options {
 	picked := log.Options{
 		Connection: o.Connection, API: string(m.API), URL: c.Address(), Model: o.Model, Effort: o.Effort,
 		Window: m.Limits.Window, Output: m.Limits.Output, Without: l.Found[o.Model][m.API].Without,

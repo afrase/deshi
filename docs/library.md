@@ -211,6 +211,9 @@ request.
 
 ### Let the model choose tool outputs to omit
 
+`Config.PruneContext` supplies the initial setting to prompt templates only.
+It does not enable the tool or change an existing chat's prompt.
+
 To opt in, return `deshi.PruneContextTool()` from a host's
 [`ToolServer.Tools`](#provide-tools). Deshi handles this tool itself.
 Omit it to disable further calls, including in an open chat. This does

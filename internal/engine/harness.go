@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -37,6 +38,7 @@ type Config struct {
 	Prompt              func() string
 	System              func() string
 	Instructions        func(prompt.Data) (string, error)
+	PruneContext        func() bool
 	ProjectInstructions func(folder string) bool
 	Fit                 func(Image) (Image, error)
 	ServerNames         []string
@@ -133,14 +135,21 @@ func (h *Harness) Create(ctx context.Context, folder string, o Options) (*Sessio
 	if err != nil {
 		return nil, err
 	}
+	data := facts(folder, h.config.Program, time.Now())
 	var picked log.Options
 	if o != (Options{}) {
-		if _, picked, err = h.resolve(o, nil); err != nil {
+		c, l, err := h.selection(o)
+		if err != nil {
 			return nil, err
 		}
+		m := h.known(c, l, o.Model, "")
+		picked = h.pick(c, l, o, m)
+		data.ModelID, data.ContextWindow = picked.Model, picked.Window
+		data.ModelName = cmp.Or(m.Name, o.Model)
 	}
-
-	data := facts(folder, h.config.Program, time.Now())
+	if h.config.PruneContext != nil {
+		data.PruneContext = h.config.PruneContext()
+	}
 	system, err := h.config.systemText(data)
 	if err != nil {
 		return nil, err

@@ -225,3 +225,27 @@ func TestContextBeforeTheMessage(t *testing.T) {
 		}
 	})
 }
+
+func TestInitialModelTemplate(t *testing.T) {
+	b := newBakery(t, func(c *Config) {
+		c.PruneContext = func() bool { return true }
+		c.Prompt = func() string { return `{{.ModelID}}/{{.ModelName}}` }
+		c.Instructions = func(d prompt.Data) (string, error) {
+			return prompt.Render(`{{if .PruneContext}}{{.ContextWindow}}{{end}}`, d)
+		}
+	})
+	for _, tc := range []struct {
+		pick Options
+		want string
+	}{
+		{Options{}, "/\n\n0"},
+		{Options{Connection: "work", Model: "gardener-1"}, "gardener-1/gardener-1\n\n0"},
+		{Options{Connection: "work", Model: "baker-1"}, "baker-1/baker-1\n\n200000"},
+	} {
+		s, err := b.Create(t.Context(), b.folder, tc.pick)
+		b.must(err)
+		if got := readLog(t, s.dir)[0].Body.(log.Session).System; got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
