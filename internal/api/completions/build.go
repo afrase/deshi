@@ -119,11 +119,6 @@ type called struct {
 	Arguments string `json:"arguments"`
 }
 
-type arguments struct {
-	Command string `json:"command"`
-	Wait    int    `json:"wait,omitempty"`
-}
-
 // Build makes the body of a request.
 func (a *Adapter) Build(r api.Request) ([]byte, error) {
 	takes := func(field string) bool { return !slices.Contains(r.Without, field) }
@@ -248,7 +243,7 @@ func (a *Adapter) reply(r view.Reply, thoughts bool) (any, error) {
 			input = c.Input
 		default:
 			var err error
-			if input, err = orderedjson.Encode(arguments{c.Command, c.Wait}); err != nil {
+			if input, err = orderedjson.Encode(c.BashArgs()); err != nil {
 				return nil, err
 			}
 		}

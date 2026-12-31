@@ -17,22 +17,24 @@ import (
 
 func TestWhatACallMeans(t *testing.T) {
 	for input, want := range map[string]log.Call{
-		`{"command":"ls"}`:                    {Command: "ls"},
-		`{"command":"ls","wait":null}`:        {Command: "ls"},
-		`{"command":"ls","wait":"30"}`:        {Command: "ls", Wait: 30},
-		`{"command":"ls","wait":0.2}`:         {Command: "ls", Wait: 1},
-		`{"command":"ls","wait":0}`:           {Command: "ls", Wait: 1},
-		`{"command":"ls","wait":-4}`:          {Command: "ls", Wait: 1},
-		`{"command":"ls","wait":1e99}`:        {Command: "ls", Wait: 1<<31 - 1},
-		`{"command":"ls","wait":"a while"}`:   {Command: "ls"},
-		`{"command":"ls","wait":[1],"x":"y"}`: {Command: "ls"},
-		`{"command":" "}`:                     {Bad: `{"command":" "}`},
-		`{"cmd":"ls"}`:                        {Bad: `{"cmd":"ls"}`},
-		`{"command":["ls"]}`:                  {Bad: `{"command":["ls"]}`},
-		`{"command":"ls`:                      {Bad: `{"command":"ls`},
-		`["ls"]`:                              {Bad: `["ls"]`},
-		`null`:                                {Bad: `null`},
-		`ls`:                                  {Bad: `ls`},
+		`{"command":"ls"}`: {Command: "ls"},
+		`{"command":"ls","description":"List loaves"}`: {Command: "ls", Description: "List loaves"},
+		`{"command":"ls","description":42}`:            {Command: "ls"},
+		`{"command":"ls","wait":null}`:                 {Command: "ls"},
+		`{"command":"ls","wait":"30"}`:                 {Command: "ls", Wait: 30},
+		`{"command":"ls","wait":0.2}`:                  {Command: "ls", Wait: 1},
+		`{"command":"ls","wait":0}`:                    {Command: "ls", Wait: 1},
+		`{"command":"ls","wait":-4}`:                   {Command: "ls", Wait: 1},
+		`{"command":"ls","wait":1e99}`:                 {Command: "ls", Wait: 1<<31 - 1},
+		`{"command":"ls","wait":"a while"}`:            {Command: "ls"},
+		`{"command":"ls","wait":[1],"x":"y"}`:          {Command: "ls"},
+		`{"command":" "}`:                              {Bad: `{"command":" "}`},
+		`{"cmd":"ls"}`:                                 {Bad: `{"cmd":"ls"}`},
+		`{"command":["ls"]}`:                           {Bad: `{"command":["ls"]}`},
+		`{"command":"ls`:                               {Bad: `{"command":"ls`},
+		`["ls"]`:                                       {Bad: `["ls"]`},
+		`null`:                                         {Bad: `null`},
+		`ls`:                                           {Bad: `ls`},
 	} {
 		for _, name := range []string{"", "bash"} {
 			if got := meant(log.Call{Tool: name, Input: json.RawMessage(input)}); !reflect.DeepEqual(got, want) {
@@ -50,6 +52,33 @@ func TestWhatACallMeans(t *testing.T) {
 		if got := meant(log.Call{ID: "x", Tool: "mcp", Input: json.RawMessage(input)}); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s\ngot  %+v\nwant %+v", input, got, want)
 		}
+	}
+}
+
+func TestShellDescription(t *testing.T) {
+	const args = `{"command":"echo rye","description":"Check the flour"}`
+	b := newBakery(t, nil, fake.Reply{fake.Arguments(args)}, fake.Reply{fake.Text("Rye.")}, fake.Reply{fake.Text("Yes.")})
+	c := b.create()
+	c.say("Bake")
+	c.ends(1)
+	b.must(c.SetOptions(t.Context(), Options{Connection: "work", Model: "gardener-1"}))
+	c.say("Again?")
+	c.ends(2)
+	events := c.closeAndCompare()
+	if count(events, func(r Reply) bool {
+		return len(r.Calls) == 1 && r.Calls[0].Command == "echo rye" && r.Calls[0].Description == "Check the flour"
+	}) != 1 {
+		t.Error("missing shell description on the recorded call")
+	}
+	if count(events, func(r CommandStarted) bool { return r.Command == "echo rye" }) != 1 {
+		t.Error("description changed what ran")
+	}
+	posts := b.posts()
+	if !strings.Contains(string(posts[0].Body), `"description":{"type":"string"`) {
+		t.Error("missing optional description in bash schema")
+	}
+	if !strings.Contains(string(posts[2].Body), args) {
+		t.Error("missing shell description after a model change")
 	}
 }
 

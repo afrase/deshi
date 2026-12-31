@@ -51,14 +51,27 @@ type Reply struct {
 }
 
 // Call is a use of a tool that the model asked for. Input has the arguments, as
-// a JSON object, or for a command Command and Wait have them.
+// a JSON object, or for a command BashArgs returns them.
 type Call struct {
-	ID      string // the server's beside Raw, else the harness's own
-	Tool    string
-	Input   json.RawMessage
-	Command string
-	Wait    int  // seconds; 0: not said
-	Bad     bool // the arguments were no use: they go back as {}
+	ID          string // the server's beside Raw, else the harness's own
+	Tool        string
+	Input       json.RawMessage
+	Command     string
+	Description string
+	Wait        int  // seconds; 0: not said
+	Bad         bool // the arguments were no use: they go back as {}
+}
+
+// BashArguments keeps the same command fields across all three APIs when
+// changing models. Older calls still encode without a description.
+type BashArguments struct {
+	Command     string `json:"command"`
+	Wait        int    `json:"wait,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+func (c Call) BashArgs() BashArguments {
+	return BashArguments{Command: c.Command, Wait: c.Wait, Description: c.Description}
 }
 
 // Result answers the call with the same ID.
@@ -341,7 +354,7 @@ func (b *builder) reply(n int64, r log.Reply) error {
 		}
 		b.open[c.Call] = id
 		out.Calls = append(out.Calls, Call{
-			ID: id, Tool: cmp.Or(c.Tool, log.Bash), Input: c.Input, Command: c.Command, Wait: c.Wait, Bad: c.Bad != "",
+			ID: id, Tool: cmp.Or(c.Tool, log.Bash), Input: c.Input, Command: c.Command, Description: c.Description, Wait: c.Wait, Bad: c.Bad != "",
 		})
 	}
 	b.messages = append(b.messages, Message{Reply: out})

@@ -129,10 +129,11 @@ type Reply struct {
 // tool of a server, or only looks up what there is: then no CommandStarted comes,
 // just the CommandResult.
 type Call struct {
-	Call    string          `json:"call"` // its id in this chat: c1, c2 and so on
-	Command string          `json:"command"`
-	Tool    string          `json:"tool,omitempty"`  // "" for a command; the chat need not have it
-	Input   json.RawMessage `json:"input,omitempty"` // the arguments of Tool, a JSON object; nil if it isn't one
+	Call        string          `json:"call"` // its id in this chat: c1, c2 and so on
+	Command     string          `json:"command"`
+	Description string          `json:"description,omitempty"` // optional model text for the host, not a command
+	Tool        string          `json:"tool,omitempty"`        // "" for a command; the chat need not have it
+	Input       json.RawMessage `json:"input,omitempty"`       // the arguments of Tool, a JSON object; nil if it isn't one
 }
 
 // CommandStarted says that a command or tool runs. Only a shell command

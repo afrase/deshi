@@ -238,11 +238,12 @@ type Reply struct {
 // Call is a use of a tool that the model asked for: a command, or for any
 // other tool than Bash its name and its arguments.
 type Call struct {
-	Call    string `json:"call"` // ours: c1, c2, ...
-	ID      string `json:"id"`   // the server's
-	Command string `json:"command"`
-	Wait    int    `json:"wait,omitempty"` // seconds; 0: not said
-	Tool    string `json:"tool,omitempty"` // "" is Bash
+	Call        string `json:"call"` // ours: c1, c2, ...
+	ID          string `json:"id"`   // the server's
+	Command     string `json:"command"`
+	Description string `json:"description,omitempty"` // optional model text for the host, not a command
+	Wait        int    `json:"wait,omitempty"`        // seconds; 0: not said
+	Tool        string `json:"tool,omitempty"`        // "" is Bash
 	// Input is a JSON object, as it came.
 	Input json.RawMessage `json:"input,omitempty"`
 	// Bad is what came instead of usable arguments. If it isn't a JSON

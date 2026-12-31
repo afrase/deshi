@@ -85,11 +85,6 @@ type callBlock struct {
 	Input any    `json:"input"`
 }
 
-type arguments struct {
-	Command string `json:"command"`
-	Wait    int    `json:"wait,omitempty"`
-}
-
 type resultBlock struct {
 	Type    string `json:"type"`
 	CallID  string `json:"tool_use_id"`
@@ -167,7 +162,7 @@ func replyBlocks(r view.Reply) ([]any, error) {
 		blocks = append(blocks, textBlock{"text", r.Text})
 	}
 	for _, c := range r.Calls {
-		b := callBlock{Type: "tool_use", ID: c.ID, Name: c.Tool, Input: arguments{c.Command, c.Wait}}
+		b := callBlock{Type: "tool_use", ID: c.ID, Name: c.Tool, Input: c.BashArgs()}
 		switch {
 		case c.Bad:
 			b.Input = struct{}{}

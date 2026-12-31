@@ -46,7 +46,8 @@ func tools() []log.Tool {
 		Name:        log.Bash,
 		Description: prompts.Bash(),
 		Schema: json.RawMessage(`{"type":"object",` +
-			`"properties":{"command":{"type":"string"},"wait":{"type":"integer","description":"Seconds. Default 120."}},` +
+			`"properties":{"command":{"type":"string"},"wait":{"type":"integer","description":"Seconds. Default 120."},` +
+			`"description":{"type":"string","description":"For a complex script, tell the user its purpose in a few words. Omit for simple commands. Do not include secrets."}},` +
 			`"required":["command"],"additionalProperties":false}`),
 	}, {
 		Name:        mcp,

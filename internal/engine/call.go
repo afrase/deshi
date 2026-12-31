@@ -14,9 +14,8 @@ import (
 	"github.com/afrase/deshi/internal/shell"
 )
 
-// meant says what a call means of which an adapter has only given the name and
-// the arguments. Of a command that is the command and its wait. The arguments
-// of any other tool stay as they came, if they are a JSON object.
+// meant extracts the command, wait and optional description from a shell call.
+// Other tools keep their arguments as they came, if they are a JSON object.
 //
 // A server that gives no name can only mean the shell, or the arguments say
 // that it doesn't.
@@ -30,14 +29,19 @@ func meant(c log.Call) log.Call {
 	}
 	c.Tool, c.Input = "", nil
 	var args struct {
-		Command string
-		Wait    json.RawMessage
+		Command     string
+		Wait        json.RawMessage
+		Description json.RawMessage
 	}
 	if err := json.Unmarshal([]byte(received), &args); err != nil || strings.TrimSpace(args.Command) == "" {
 		c.Bad = received
 		return c
 	}
 	c.Command, c.Wait = args.Command, seconds(string(args.Wait))
+	// A malformed display hint must not prevent an otherwise valid command.
+	if len(args.Description) != 0 {
+		_ = json.Unmarshal(args.Description, &c.Description)
+	}
 	return c
 }
 
