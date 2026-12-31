@@ -89,6 +89,22 @@ make cmd-test    # CLI and screen tests with the race detector
 The tests use temporary homes and need no key or network. The command is a
 [separate module](../cmd/go.mod). Its [workspace](../cmd/go.work) selects
 the library in the same checkout. `go install` with a version uses the
-released library instead. For a release, tag the library first (for example,
-`v0.4.0`), then the command (`cmd/v0.4.0`) with that library version in
-`cmd/go.mod`.
+released library instead.
+
+## Publishing a release
+
+1. Set the `github.com/afrase/deshi` requirement in `cmd/go.mod` to the new
+   version, for example `go mod edit -C cmd -require=github.com/afrase/deshi@vX.Y.Z`.
+   Merge the change before creating the tag.
+2. In GitHub, choose **Draft a new release**, create `vX.Y.Z` on `main`, then
+   publish. Alternatively, push just the `vX.Y.Z` tag and let GoReleaser
+   create the release and generate the notes.
+3. Check the [Release workflow](../.github/workflows/release.yml). It creates
+   the matching `cmd/vX.Y.Z` tag for `go install`, packages the command for
+   macOS and Linux on arm64 and amd64, and uploads SHA-256 checksums. Only
+   the latest stable release updates `afrase/tap/deshi`.
+
+The `tap` job uses the `homebrew` environment secret `HOMEBREW_TAP_SSH_KEY`.
+It holds the write-enabled deploy key for `afrase/homebrew-tap`, shared
+with Nushi. Rotate both projects’ environment secrets together. If only the
+push fails, rerun the failed job to reuse the formula.

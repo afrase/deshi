@@ -5,3 +5,4 @@
 .DS_Store
 /cmd/deshi/deshi
 /cmd/go.work.sum
+/dist/
