@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/prompts"
 )
 
 func TestDue(t *testing.T) {
@@ -47,9 +48,10 @@ $DESHI_CHAT/out/c1.txt
 	}
 }
 
+var leftOutNote = "<left_out>\n" + prompts.LeftOut() + "\n</left_out>"
+
 const (
-	leftOutNote = "<left_out>\n" + leftOutText + "\n</left_out>"
-	runsNote    = `<job id="c1" status="running" pid="42">
+	runsNote = `<job id="c1" status="running" pid="42">
 $DESHI_CHAT/out/c1.txt
 </job>`
 	theirNote = `<job id="c1" status="elsewhere" notify="false">

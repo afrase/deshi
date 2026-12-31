@@ -68,6 +68,7 @@ the [terminal UI](docs/tui.md) from a checkout with `make tui`.
 | [MCP servers](docs/mcp.md) | Local and remote tools, project settings, and sign-in |
 | [Skills](docs/skills.md) | Task instructions and slash commands |
 | [Go library](docs/library.md) | Sessions, events, custom tools, rewinds, and forks |
+| [Built-in prompts](internal/prompts) | System and compaction prompts, tool descriptions, and notes for the model |
 | [Architecture decisions](docs/adr/README.md) | Chat history, crash recovery, tools, models, and concurrency |
 
 ## License

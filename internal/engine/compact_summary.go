@@ -9,6 +9,7 @@ import (
 
 	"github.com/afrase/deshi/internal/log"
 	format "github.com/afrase/deshi/internal/notes"
+	"github.com/afrase/deshi/internal/prompts"
 	"github.com/afrase/deshi/internal/shell"
 	"github.com/afrase/deshi/internal/view"
 )
@@ -18,13 +19,14 @@ const (
 	// leastRoom is what a compaction may always fill, in bytes: the share of a
 	// window of 8,000 tokens.
 	leastRoom = 6_000
-
-	plainText = "This chat was cut down without a summary. Look up what was done in the file named below before you go on."
-	whereText = ` The full chat so far is in "$DESHI_CHAT/log.jsonl". A line with "k":"rewind" there means the user took back ` +
-		`the lines after number "to". Do not act on those.`
 )
 
-var chatFile = view.Shown("log.jsonl")
+var (
+	chatFile  = view.Shown("log.jsonl")
+	plainText = prompts.CompactPlain()
+	// summaryIn also recognizes this exact suffix in older logs.
+	whereText = " " + prompts.CompactLog()
+)
 
 // room is how many bytes a compaction may fill: a share of the window. If the
 // server refuses requests, the window may be smaller than anybody said. Then it

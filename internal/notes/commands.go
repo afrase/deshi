@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/prompts"
 	"github.com/afrase/deshi/internal/view"
 )
 
@@ -169,7 +170,7 @@ func Due(records []log.Record, anew bool) News {
 	}
 	if k.LeftOut {
 		told.LeftOut = true
-		n.Notes = append(n.Notes, view.Tag("left_out", nil, leftOutText))
+		n.Notes = append(n.Notes, view.Tag("left_out", nil, prompts.LeftOut()))
 	}
 	if anew {
 		k.folder = s.Original().Folder
@@ -185,9 +186,6 @@ func Due(records []log.Record, anew bool) News {
 	}
 	return n
 }
-
-const leftOutText = "Part of this chat is left out from here. Commands or tool calls ran in it, and what they changed is still changed. " +
-	"Look again before you rely on a file you read."
 
 // Brief is the start of a command, in one line.
 func Brief(command string) string {

@@ -1,0 +1,1 @@
+Runs a command with bash in the chat's folder and returns stdout, stderr and the exit code. Every call is a new shell with no input and no terminal. After `wait` seconds it continues in the background. A <job> block gives its output path; another reports when it ends. Start servers this way with a short wait, not with &.

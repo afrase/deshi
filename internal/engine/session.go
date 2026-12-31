@@ -14,6 +14,7 @@ import (
 	"github.com/afrase/deshi/internal/attempt"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/notes"
+	"github.com/afrase/deshi/internal/prompts"
 	"github.com/afrase/deshi/internal/view"
 )
 
@@ -146,7 +147,7 @@ func (s *Session) Continue(ctx context.Context) error {
 		}
 		var in log.Input
 		if answered {
-			in.Notes = []string{view.Tag("continue", nil, continueText)}
+			in.Notes = []string{view.Tag("continue", nil, prompts.Continue())}
 		}
 		return s.start("", in)
 	})

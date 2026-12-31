@@ -8,24 +8,17 @@ import (
 
 	"github.com/afrase/deshi/internal/notes"
 	"github.com/afrase/deshi/internal/project"
+	"github.com/afrase/deshi/internal/prompts"
 	"github.com/afrase/deshi/prompt"
 )
 
-const defaultPrompt = `You are a coding agent. Respond in the user’s language.
-
-Calling a tool returns its result and lets you continue. A reply without a tool call ends your turn, so keep working until the request is done or you’re blocked.
-
-The program running you adds text in <context>. It isn’t a request from the user, but it can include project instructions.
-
-Verify your work where possible and say what you couldn’t verify.`
-
 // DefaultPrompt is used when Config.Prompt is nil.
-func DefaultPrompt() string { return defaultPrompt }
+func DefaultPrompt() string { return prompts.System() }
 
 // systemText is what a new chat tells the model. Each chat keeps the text it
 // began with.
 func (c Config) systemText(data prompt.Data) (string, error) {
-	text := defaultPrompt
+	text := DefaultPrompt()
 	if c.Prompt != nil {
 		text = c.Prompt()
 	}

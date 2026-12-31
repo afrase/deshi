@@ -9,6 +9,7 @@ import (
 
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/orderedjson"
+	"github.com/afrase/deshi/internal/prompts"
 	"github.com/afrase/deshi/internal/view"
 )
 
@@ -22,12 +23,8 @@ const ShrinkByModel = "model"
 func PruneContextTool() Tool {
 	return Tool{
 		Name: "prune_context", prune: true,
-		Description: `Omit large tool outputs from future requests. The transcript and files stay intact. ` +
-			`Use only when context is tight. Changing cached input can increase cost and invalidate earlier reasoning. ` +
-			`Call with {} to list candidates. Save useful facts first. ` +
-			`Select up to 20 outputs per call with {"calls":["c1","c4"]}. ` +
-			`You can list and select more in the same turn.`,
-		Schema: json.RawMessage(`{"type":"object","properties":{"calls":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":20,"uniqueItems":true}},"additionalProperties":false}`),
+		Description: prompts.PruneContext(),
+		Schema:      json.RawMessage(`{"type":"object","properties":{"calls":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":20,"uniqueItems":true}},"additionalProperties":false}`),
 	}
 }
 

@@ -14,7 +14,6 @@ import (
 	"github.com/afrase/deshi/internal/connect"
 	"github.com/afrase/deshi/internal/instructions"
 	"github.com/afrase/deshi/internal/log"
-	"github.com/afrase/deshi/internal/notes"
 	"github.com/afrase/deshi/internal/view"
 )
 
@@ -103,7 +102,7 @@ func (s *Session) send() {
 	more := t.plan.LeftOut(t.trial)
 	if t.summary != nil {
 		why, noCalls = log.ForCompact, t.summary.noCalls
-		more = append(more, log.Input{Notes: []string{view.Tag("compact", nil, notes.Joined(" ", compactText, t.summary.hint))}})
+		more = append(more, log.Input{Notes: []string{t.summary.note(s.records)}})
 	}
 	request, tokens, err := s.request(s.records, t.conn, t.plan.Options, noCalls, more...)
 	if err != nil {

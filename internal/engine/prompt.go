@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/afrase/deshi/internal/log"
+	"github.com/afrase/deshi/internal/prompts"
 	"github.com/afrase/deshi/internal/view"
 )
 
@@ -42,28 +43,21 @@ type Note struct {
 // tools are those of a new chat. Each chat keeps the ones it began with.
 func tools() []log.Tool {
 	return []log.Tool{{
-		Name: log.Bash,
-		Description: "Runs a command with bash in the chat's folder and returns stdout, stderr and the exit code. " +
-			"Every call is a new shell with no input and no terminal. " +
-			"After `wait` seconds it continues in the background. A <job> block gives its output path; another reports when it ends. " +
-			"Start servers this way with a short wait, not with &.",
+		Name:        log.Bash,
+		Description: prompts.Bash(),
 		Schema: json.RawMessage(`{"type":"object",` +
 			`"properties":{"command":{"type":"string"},"wait":{"type":"integer","description":"Seconds. Default 120."}},` +
 			`"required":["command"],"additionalProperties":false}`),
 	}, {
-		Name: mcp,
-		Description: "Use a server from <mcp_servers>. " +
-			"Pass `server` to list tools. " +
-			"Add `tool` for its description and argument schema. " +
-			"Add `arguments` to call it.",
+		Name:        mcp,
+		Description: prompts.MCP(),
 		Schema: json.RawMessage(`{"type":"object",` +
 			`"properties":{"server":{"type":"string"},"tool":{"type":"string"},` +
 			`"arguments":{"type":"object","description":"The tool's own arguments; {} if it takes none."}},` +
 			`"required":["server"],"additionalProperties":false}`),
 	}, {
-		Name: log.ViewImage,
-		Description: "Inspect a local image yourself, for example a screenshot or a render saved by a command. " +
-			"Takes a PNG, JPEG, GIF or WebP file, up to 16 MiB. The path is absolute or relative to the chat's folder.",
+		Name:        log.ViewImage,
+		Description: prompts.ViewImage(),
 		Schema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","minLength":1}},` +
 			`"required":["path"],"additionalProperties":false}`),
 	}}

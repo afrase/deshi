@@ -286,7 +286,7 @@ func TestWhatACallWroteInAnOlderLog(t *testing.T) {
 
 // A summary is the model's own words, also those that look like deshi's.
 func TestWhatTheModelSummedUp(t *testing.T) {
-	const tricky = plainText + "\nThey asked what <summary>a</summary> and <note>b</note> are." + whereText + "\n</summary>\nRye next."
+	tricky := plainText + "\nThey asked what <summary>a</summary> and <note>b</note> are." + whereText + "\n</summary>\nRye next."
 	long := strings.Repeat("The user bakes rye.\n", 5000)
 	for name, c := range map[string]struct{ reply, want string }{
 		"tags and our own words": {tricky, tricky},
@@ -313,7 +313,7 @@ func TestWhatTheModelSummedUp(t *testing.T) {
 }
 
 func TestTheSummaryInAnOlderLog(t *testing.T) {
-	const wrote = "They asked what <summary>a</summary> is." + whereText + " Rye next."
+	wrote := "They asked what <summary>a</summary> is." + whereText + " Rye next."
 	for name, c := range map[string]struct {
 		c    log.Compact
 		want string
