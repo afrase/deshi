@@ -19,17 +19,9 @@ const helpText = `Keys
   ctrl+o            open or close all of them
   ctrl+c            empty the input, stop the turn, or twice: end the program
 
-Commands
-  /model [CONNECTION/MODEL]   pick the model
-  /effort [LEVEL]             pick the effort
-  /resume                     go on in another chat
-  /new                        begin a new chat in the first folder
-  /jobs                       show or stop what runs in the background
-  /compact [HINT]             make the chat shorter; HINT says what to keep
-  /continue                   go on after a failure or a stop
-  /help, /quit
+Type / to browse commands and skills.`
 
-Any other /NAME gives the model the skill of that name.
+const helpEnd = `Any other /NAME gives the model the skill of that name.
 Ending the program stops all that still runs.`
 
 func (u *ui) press(k tea.KeyPressMsg) tea.Cmd {
@@ -61,7 +53,11 @@ func (u *ui) press(k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
-
+	if u.showSlash() {
+		if cmd, handled := u.slashKey(name); handled {
+			return cmd
+		}
+	}
 	switch name {
 	case "pgup":
 		u.scroll(-max(u.room-1, 1))
@@ -120,6 +116,7 @@ func (u *ui) leave() tea.Cmd {
 	case u.picker != nil:
 		u.picker = nil
 	case strings.TrimSpace(u.input.Value()) != "":
+		u.slash = nil
 		u.input.Reset()
 	case u.chat != nil && u.script.running:
 		return u.interrupt()
@@ -135,6 +132,7 @@ func (u *ui) leave() tea.Cmd {
 }
 
 func (u *ui) enter() tea.Cmd {
+	u.slash = nil
 	text := strings.TrimSpace(u.input.Value())
 	switch {
 	case text == "":

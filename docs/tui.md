@@ -46,6 +46,11 @@ Otherwise the UI refreshes a copy over a day old when it starts.
 
 ## Commands
 
+Type `/` at the start of a message to see commands and skills for this
+chat. Keep typing to filter by name. Use Up and Down to move, Enter to
+choose, or Tab to complete the name and add arguments. Esc closes the
+menu without clearing your text or stopping a running turn.
+
 | Command | Action |
 | --- | --- |
 | `/model [CONNECTION/MODEL]` | Choose a model. In the list, type to filter and press Ctrl+R to ask the servers again. |

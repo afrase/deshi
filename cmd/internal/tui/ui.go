@@ -39,6 +39,7 @@ type ui struct {
 	meter meter
 
 	input    textarea.Model
+	slash    *slashMenu
 	picker   *picker // nil for none
 	help     bool
 	helpTop  int
@@ -137,6 +138,11 @@ func (u *ui) take(msg tea.Msg) tea.Cmd {
 			return u.write(msg)
 		}
 		u.picker.write(msg.Content)
+	case slashSkills:
+		if msg.menu == u.slash {
+			u.slash.skills = msg.skills
+			u.slash.filter(u.input.Value())
+		}
 	case opened:
 		return u.opened(msg)
 	case happened:
@@ -174,9 +180,12 @@ func (u *ui) take(msg tea.Msg) tea.Cmd {
 
 // write gives a message to the box for the input.
 func (u *ui) write(msg tea.Msg) tea.Cmd {
+	before := u.slashPrefix()
 	var cmd tea.Cmd
 	u.input, cmd = u.input.Update(msg)
-
+	if after := u.slashPrefix(); after != before {
+		return tea.Batch(cmd, u.suggest(after))
+	}
 	return cmd
 }
 
@@ -213,6 +222,9 @@ func (u *ui) opened(msg opened) tea.Cmd {
 	}
 	u.stream = follow(u.ctx, msg.chat, u.script.seen+1)
 	cmds := []tea.Cmd{u.stream.next, u.measure(), u.clock()}
+	if u.slash != nil {
+		cmds = append(cmds, u.suggest(u.slashPrefix()))
+	}
 	if msg.before != nil {
 		cmds = append(cmds, closeChat(u.ctx, msg.before))
 	}
@@ -285,6 +297,7 @@ func (u *ui) restore(text string) {
 	if now := u.input.Value(); strings.TrimSpace(now) != "" {
 		text += "\n" + now
 	}
+	u.slash = nil
 	u.input.SetValue(text)
 	u.write(nil) // scroll to the end of a restored multiline message
 }

@@ -64,6 +64,9 @@ func (u *ui) View() tea.View {
 	available := u.height - len(lines) - len(bottom)
 	foot := u.foot()
 	foot = foot[max(0, len(foot)-max(available-1, 0)):]
+	if u.showSlash() {
+		foot = append(foot, u.slash.lines(u.width, max(1, (available-len(foot))*2/3))...)
+	}
 	u.room = available - len(foot)
 	body := u.content()
 	lines = append(lines, body[:min(len(body), u.room)]...)
@@ -83,7 +86,7 @@ func (u *ui) content() []string {
 	case u.picker != nil:
 		return u.picker.lines(u.width, u.room)
 	case u.help:
-		lines := within("", stylePlain, helpText, stylePlain, u.width)
+		lines := within("", stylePlain, commandHelp(), stylePlain, u.width)
 		u.helpTop = max(0, min(u.helpTop, len(lines)-u.room))
 		return lines[u.helpTop:]
 	case len(u.script.blocks) == 0:
@@ -137,7 +140,7 @@ func (u *ui) welcome() []string {
 		lines = within("! ", styleBusy, plain(u.servers.text), stylePlain, u.width)
 	}
 	lines = append(lines, within("! ", styleBusy, "Commands run with your permissions, without asking. Use a project you can restore.", styleDim, u.width)...)
-	if len(lines)+6 <= u.room {
+	if !u.showSlash() && len(lines)+6 <= u.room {
 		lines = append([]string{
 			styleHeading.Render("New chat"), "",
 			styleUser.Render("/model ") + "   Choose a model",
@@ -201,6 +204,11 @@ func (u *ui) hints() string {
 		add("enter", "open/close")
 		add("esc", "back")
 		add("↑↓", "move")
+	case u.showSlash():
+		add("↑↓", "move")
+		add("enter", "select")
+		add("tab", "complete")
+		add("esc", "dismiss")
 	case u.loose:
 		add("ctrl+end", "latest")
 		add("pgup/pgdn", "scroll")
@@ -209,10 +217,10 @@ func (u *ui) hints() string {
 		add("enter", "steer")
 	default:
 		add("enter", "send")
-		add("/help", "keys")
+		add("/", "commands")
 		add("shift+enter", "newline")
 	}
-	if !u.browsing && !u.help && u.picker == nil && len(u.script.tools) > 0 {
+	if !u.browsing && !u.help && !u.showSlash() && u.picker == nil && len(u.script.tools) > 0 {
 		add("tab", "tools")
 	}
 	return h.ShortHelpView(keys)
