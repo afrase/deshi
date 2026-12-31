@@ -161,6 +161,8 @@ reports inherited jobs as `elsewhere` and doesn't receive their completions.
 | `chat.Continue` | Resume after a failure, stop, or truncated reply without adding a message. |
 | `chat.Ask` | Ask a separate question about the chat. This runs no commands and adds no events or records. |
 
+For a question that belongs to no chat, use [`harness.Complete`](#ask-without-a-chat).
+
 To reopen a chat, pass its ID to `harness.Open`. After a crash, deshi
 tries to stop leftover commands and records the outcome of the
 interrupted turn. It [never repeats a call during recovery](adr/0002-record-before-execution.md).
@@ -168,6 +170,41 @@ interrupted turn. It [never repeats a call during recovery](adr/0002-record-befo
 Several programs can share a home directory. Only one can work in a
 given chat at a time. A competing writer gets a `*deshi.BusyError`.
 Within one harness, use the same session for concurrent callers.
+
+## Ask without a chat
+
+`harness.Complete` asks a model for one short text, such as a title. It
+creates no chat and works with any connection, including a ChatGPT plan.
+
+```go
+ctx, cancel := context.WithTimeout(ctx, time.Minute)
+defer cancel()
+answer, err := harness.Complete(ctx, "work", "MODEL", "Give this text a title of six words or fewer.", text)
+```
+
+- The model gets the instructions, the text and the connection's own
+  settings. It gets no system prompt, project instructions, skills, tools
+  or chat history. Both texts are required.
+- Deshi asks only the model and connection you name. It never falls back
+  to another one. If the API is unknown, it can try the connection's other
+  APIs, as in a chat.
+- Deshi asks for the lowest effort the model is known to take, including
+  `none` if it is listed. If no effort is known or the server refuses it,
+  the server's default applies.
+- A reply has at most 1,024 tokens, including reasoning, or fewer if the
+  model or the user's setting allows less. ChatGPT plans don't take this
+  limit. If another server refuses the field, deshi leaves it out. The
+  limit never applies to chats.
+- Deshi doesn't save or log the texts or the answer. It remembers refused
+  settings, such as an effort, for later requests.
+- `Answer.Usage` covers all attempts, also beside an error. `Accounting`
+  and `Spending` don't include it.
+
+A busy server is asked again as in a turn, which can take minutes, so set
+a deadline. `harness.Close` ends the request with `ErrClosed`. A reply that
+was refused, cut off or empty is a `*deshi.Error` of `KindNoAnswer`. A model
+that always reasons at length can reach the limit, so choose a small one.
+An error can repeat words of the request. Don't log it if they are private.
 
 ## Rewind or fork a chat
 
@@ -468,7 +505,7 @@ each attempt including failed retries, background turns and summaries.
 A turn's `Title` is the start of its first message. In a context report it
 is the start of a message, or the command or tool a result came from.
 Rewinding keeps expenditure. Forking starts a new account after the copied
-prefix. `Ask` returns its own usage outside the chat. `h.Spending(ctx)` groups
+prefix. `Ask` and `Complete` return their own usage outside the chat. `h.Spending(ctx)` groups
 all saved chats by folder and connection. Deleted logs no longer contribute.
 
 Both reports count explicit `/name` loads and the tokens in their skill

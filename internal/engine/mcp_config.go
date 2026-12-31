@@ -202,8 +202,8 @@ func (h *Harness) CheckMCPServers(ctx context.Context, folder string, names ...s
 	return states, err
 }
 
-// checking gives a context for a check that Close ends too, with ErrClosed, and
-// what is to be called when the check is over: Close waits for that.
+// checking gives a context for a check, a sign-in or a completion that Close ends
+// too, with ErrClosed, and what is to be called when it is over: Close waits for that.
 func (h *Harness) checking(ctx context.Context) (context.Context, func(), error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

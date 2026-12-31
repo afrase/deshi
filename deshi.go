@@ -134,8 +134,31 @@ func (h *Harness) Delete(ctx context.Context, id string) error {
 	return h.core.Delete(ctx, id)
 }
 
+// Complete asks a model for one text without a chat, as for the title of something.
+// The model gets the instructions, the text and nothing else: no prompt of
+// Config, no tools, skills or notes, and nothing of any chat or folder. Neither may
+// be blank. The answer comes whole and trimmed.
+//
+// Only that model of that connection is asked, with its key or sign-in, and never
+// another one. It gets the lowest effort that it is known to take, else the server's
+// default. The reply has at most 1,024 tokens with what the model thinks, or fewer
+// if the limit of the model is lower. A ChatGPT plan takes no such limit, and where
+// another server refuses it the request goes out without.
+//
+// Nothing of the texts is written to the disk or to Config.Log. What a server
+// refuses of the model's settings is remembered for later requests, as in a chat.
+//
+// A busy server is asked again as in a turn, which can take minutes: give ctx a
+// deadline. Close ends it with ErrClosed. An error of the server is an *Error, which
+// may repeat words of the request. It is one of KindNoAnswer if the model refused,
+// was cut off, wanted a tool or wrote nothing. Beside an error the Answer has no text
+// but the usage so far.
+func (h *Harness) Complete(ctx context.Context, connection, model, instructions, text string) (Answer, error) {
+	return h.core.Complete(ctx, connection, model, instructions, text)
+}
+
 // Close closes every open chat, as Session.Close does, all at once, and ends the
-// checks of MCP servers and the sign-ins that go on.
+// checks of MCP servers, the sign-ins and the completions that go on.
 func (h *Harness) Close(ctx context.Context) error {
 	return h.core.Close(ctx)
 }

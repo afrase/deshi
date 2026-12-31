@@ -52,7 +52,7 @@ type body struct {
 	Include      []string          `json:"include,omitempty"`
 	CacheKey     string            `json:"prompt_cache_key,omitempty"`
 	CacheControl *api.CacheControl `json:"cache_control,omitempty"`
-	Tools        []tool            `json:"tools"`
+	Tools        []tool            `json:"tools,omitempty"` // not every server takes an empty list
 	ToolChoice   string            `json:"tool_choice,omitempty"`
 	Input        []any             `json:"input"`
 }
@@ -107,7 +107,7 @@ type resultItem struct {
 // Build makes the body of a request.
 func (a *Adapter) Build(r api.Request) ([]byte, error) {
 	takes := func(field string) bool { return !slices.Contains(r.Without, field) }
-	b := body{Model: r.Model, Stream: true, Tools: []tool{}, CacheControl: r.CacheControl()}
+	b := body{Model: r.Model, Stream: true, CacheControl: r.CacheControl()}
 	if r.Typed { // else the server knows best, and what the model thinks would count too
 		b.MaxOutput = r.Output
 	}
