@@ -10,6 +10,7 @@ import (
 	"github.com/afrase/deshi/internal/attempt"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/notes"
+	"github.com/afrase/deshi/internal/prompts"
 	"github.com/afrase/deshi/internal/view"
 )
 
@@ -22,15 +23,26 @@ const (
 	maxHalvings    = 2
 )
 
-const compactText = "This chat is about to be cut down. Write the summary you will go on from. Do not run a command or call a tool. " +
-	"Say: what the user wants, in their own words where it matters; what was decided and why; what is done; what is not; " +
-	"which files and commands matter; if you follow a skill, its file and the step you are at; what you were doing just now."
-
 // summary is what the model is asked for instead of the next step.
 type summary struct {
 	by      string // log.CompactByUser or log.CompactByHarness
 	hint    string
 	noCalls bool // it wrote none when it was asked before, so now it may not run a command
+}
+
+// Only the last compaction on the active path is visible. A plain one
+// lists user messages instead of giving the model a summary to update.
+func (s *summary) note(records []log.Record) string {
+	var update string
+	for _, r := range slices.Backward(view.Path(records)) {
+		if c, ok := r.Body.(log.Compact); ok {
+			if c.How == log.CompactModel {
+				update = prompts.CompactUpdate()
+			}
+			break
+		}
+	}
+	return view.Tag("compact", nil, notes.Joined("\n\n", prompts.Compact(), update, s.hint))
 }
 
 // Compact starts a turn for a summary. A plain summary needs no model.

@@ -15,6 +15,18 @@ var system string
 // System is the default system prompt for new chats.
 func System() string { return text(system) }
 
+//go:embed compact.md
+var compact string
+
+// Compact asks the model to summarize the chat.
+func Compact() string { return text(compact) }
+
+//go:embed compact-update.md
+var compactUpdate string
+
+// CompactUpdate adds instructions when the chat already has a summary.
+func CompactUpdate() string { return text(compactUpdate) }
+
 //go:embed compact-plain.md
 var compactPlain string
 

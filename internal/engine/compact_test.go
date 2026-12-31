@@ -13,6 +13,7 @@ import (
 	"github.com/afrase/deshi/fake"
 	"github.com/afrase/deshi/internal/log"
 	"github.com/afrase/deshi/internal/notes"
+	"github.com/afrase/deshi/internal/prompts"
 	"github.com/afrase/deshi/internal/view"
 )
 
@@ -60,7 +61,8 @@ func TestCompact(t *testing.T) {
 
 	posts := b.posts()
 	asked := blocks(t, posts[2])
-	if last := asked[len(asked)-1]; !strings.Contains(last, "<compact>") || !strings.Contains(last, `just now. Keep the flour\n</compact>`) {
+	wantNote := "<compact>\n" + prompts.Compact() + "\n\nKeep the flour\n</compact>"
+	if last := textOf(t, asked[len(asked)-1]); !strings.Contains(last, wantNote) {
 		t.Errorf("the summary was asked for with %s", last)
 	}
 	got := blocks(t, posts[3])

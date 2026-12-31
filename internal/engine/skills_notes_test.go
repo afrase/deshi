@@ -226,7 +226,7 @@ func TestSkillsAfterACompaction(t *testing.T) {
 	c.asks("Bake")
 	c.compact("", false)
 	c.ends(2)
-	if last := string(b.last().Body); !strings.Contains(last, "if you follow a skill, its file and the step you are at") {
+	if last := string(b.last().Body); !strings.Contains(last, "If following a skill, give its file and the current step") {
 		t.Errorf("the summary was asked for with %s", last)
 	}
 	c.asks("And now?")
