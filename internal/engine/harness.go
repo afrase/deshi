@@ -63,7 +63,7 @@ type Harness struct {
 
 	keys   *keys.Store
 	plans  *chatgpt.Service
-	checks sync.WaitGroup // of the MCP servers, with the sign-ins and what renews them
+	checks sync.WaitGroup // of the MCP servers, with the sign-ins, what renews them and the completions
 	over   chan struct{}  // closed by Close, and ends them
 
 	mu       sync.Mutex
@@ -316,7 +316,7 @@ func (h *Harness) Delete(ctx context.Context, id string) error {
 }
 
 // Close closes every open chat, as Session.Close does, all at once, and ends the
-// checks of MCP servers and the sign-ins that go on.
+// checks of MCP servers, the sign-ins and the completions that go on.
 func (h *Harness) Close(ctx context.Context) error {
 	h.mu.Lock()
 	if !h.closed {

@@ -25,6 +25,17 @@ func LowerEffort(refused string, levels []string) string {
 	return ""
 }
 
+// LowestEffort gives the lowest of the levels that a model is known to take. "none" is
+// one of them if it is listed. "" says that none has a known place in the order.
+func LowestEffort(levels []string) string {
+	for _, level := range rank {
+		if slices.Contains(levels, level) {
+			return level
+		}
+	}
+	return ""
+}
+
 // SortEfforts puts levels in their usual order, and at the end those that have none.
 func SortEfforts(levels []string) {
 	place := func(level string) int {

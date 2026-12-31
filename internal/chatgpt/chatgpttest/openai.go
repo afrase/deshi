@@ -53,6 +53,8 @@ type OpenAI struct {
 	// Renewals answers renewals in this way, as long as it is set.
 	Renewals *Refusal
 	NoRevoke bool
+	// NoTools says that requests have to come without tools. Else they have to have some.
+	NoTools bool
 
 	t       testing.TB
 	mu      sync.Mutex
@@ -370,7 +372,7 @@ func (o *OpenAI) api(w http.ResponseWriter, r *http.Request) {
 }
 
 // usual checks a request, and puts the tools back into their usual field.
-func (*OpenAI) usual(body []byte) ([]byte, error) {
+func (o *OpenAI) usual(body []byte) ([]byte, error) {
 	all, err := orderedjson.ParseObject(body)
 	if err != nil {
 		return nil, err
@@ -388,8 +390,14 @@ func (*OpenAI) usual(body []byte) ([]byte, error) {
 		Type, Role string
 		Tools      json.RawMessage
 	}
-	if len(input) == 0 || json.Unmarshal(input[0], &first) != nil || first.Type != "additional_tools" || first.Role != "developer" {
-		return nil, errors.New("no tools at the front of the input")
+	if len(input) == 0 || json.Unmarshal(input[0], &first) != nil {
+		return nil, errors.New("no input")
+	}
+	switch has := first.Type == "additional_tools" && first.Role == "developer"; {
+	case has == o.NoTools:
+		return nil, fmt.Errorf("tools at the front of the input: %v", has)
+	case !has:
+		return body, nil
 	}
 	rest, err := orderedjson.Encode(input[1:])
 	if err != nil {

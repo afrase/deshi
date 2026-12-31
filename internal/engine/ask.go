@@ -49,16 +49,22 @@ func (s *Session) whileOpen(ctx context.Context) (context.Context, func()) {
 	return open, func() { end(nil) }
 }
 
-// inquiry is what is asked, and of whom.
+// inquiry is what is asked outside the log of any chat, and of whom.
 type inquiry struct {
-	s    *Session
-	conn Connection
-	plan attempt.State
+	h       *Harness
+	models  attempt.Models // which picks the options for another API
+	session string         // the chat that asks; "" for none
+	conn    Connection
+	plan    attempt.State
+	// build makes the request as the plan has it now, and estimates its size in tokens.
+	build func(noCalls bool) (api.Request, int64, error)
 
-	records []log.Record // the chat that it is about
-	text    log.Input    // the question
+	records []log.Record // the chat that it is about; nil for none
 	half    *log.Shrink  // what is left out of the chat to make it smaller; nil: nothing
 	usage   Usage
+
+	limited   bool   // the reply has a limit of ours, as that of a completion
+	unlimited string // the API over which the server doesn't take that
 }
 
 // question asks at most twice. The words before a command are no answer yet, so
@@ -76,7 +82,10 @@ func (s *Session) question(ctx context.Context, text string) (Answer, error) {
 	if moved {
 		records = view.With(records, options)
 	}
-	q := inquiry{s: s, conn: conn, plan: attempt.New(options), records: records, text: log.Input{Text: text}}
+	q := inquiry{h: s.h, models: s.h, session: s.id, conn: conn, plan: attempt.New(options), records: records}
+	q.build = func(noCalls bool) (api.Request, int64, error) {
+		return s.request(q.records, q.conn, q.plan.Options, noCalls, append(q.plan.LeftOut(q.half), log.Input{Text: text})...)
+	}
 	for _, noCalls := range []bool{false, true} {
 		reply, err := q.send(ctx, noCalls)
 		if err != nil {
@@ -98,11 +107,11 @@ func (s *Session) question(ctx context.Context, text string) (Answer, error) {
 func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 	var tries api.Retry
 	for {
-		request, tokens, err := q.s.request(q.records, q.conn, q.plan.Options, noCalls, append(q.plan.LeftOut(q.half), q.text)...)
+		request, tokens, err := q.build(noCalls)
 		if err != nil {
 			return log.Reply{}, err
 		}
-		adapter, err := q.s.h.adapter(ctx, q.conn, q.plan.Options.API, q.s.id)
+		adapter, err := q.h.adapter(ctx, q.conn, q.plan.Options.API, q.session)
 		if err != nil {
 			return log.Reply{}, err
 		}
@@ -112,7 +121,7 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 		}
 		began := time.Now()
 		reply, err := adapter.Stream(ctx, body, func(api.Delta) {})
-		q.s.h.price(reply.Usage, q.conn, q.plan.Options)
+		q.h.price(reply.Usage, q.conn, q.plan.Options)
 		report.AddUsage(&q.usage, reply.Usage)
 		if err == nil {
 			q.plan.Accepted()
@@ -124,14 +133,14 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 			tries = api.Retry{}
 			continue
 		}
-		wait, again := tries.Next(err, q.s.h.clock.slept(began))
+		wait, again := tries.Next(err, q.h.clock.slept(began))
 		if !again {
 			if q.plan.AfterRetries(q.records, q.half, failure, 0) {
 				continue
 			}
 			return log.Reply{}, errorOf(q.plan.Unanswered(q.conn, failure))
 		}
-		if err := q.s.h.clock.wait(ctx, wait); err != nil {
+		if err := q.h.clock.wait(ctx, wait); err != nil {
 			return log.Reply{}, err
 		}
 	}
@@ -141,7 +150,13 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 // it anew.
 func (q *inquiry) remedy(failure *log.Error, tokens int64) bool {
 	r := attempt.Request{Conn: q.conn, Records: q.records, Half: q.half, Tokens: tokens}
-	retry, refusal := q.plan.Retry(q.s.h, r, failure)
+	if q.namesLimit(failure) && q.withoutLimit(failure) {
+		return true
+	}
+	retry, refusal := q.plan.Retry(q.models, r, failure)
+	if !retry && q.withoutLimit(failure) {
+		return true
+	}
 	if retry || refusal == nil || q.half != nil {
 		return retry
 	}
