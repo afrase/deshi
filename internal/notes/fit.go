@@ -14,7 +14,7 @@ import (
 // Limits for the list of skills.
 const (
 	MaxSkillList = 16 << 10 // the most that the list of skills takes, in bytes
-	mostAbout    = 80       // characters of a description in the initial list
+	mostAbout    = 160      // characters of a description in the initial list
 	leastAbout   = 40       // a description isn't cut to fewer characters; it goes before that
 )
 
