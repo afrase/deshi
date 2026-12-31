@@ -3,6 +3,7 @@ package prompts
 
 import (
 	_ "embed"
+	"strconv"
 	"strings"
 )
 
@@ -67,7 +68,9 @@ func ViewImage() string { return text(viewImage) }
 var pruneContext string
 
 // PruneContext describes the optional tool for omitting old outputs.
-func PruneContext() string { return text(pruneContext) }
+func PruneContext(limit int) string {
+	return strings.Replace(text(pruneContext), "{limit}", strconv.Itoa(limit), 1)
+}
 
 //go:embed notes/continue.md
 var resume string

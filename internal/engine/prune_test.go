@@ -73,18 +73,18 @@ func TestPruneMoreThanOneBatch(t *testing.T) { both(t, testPruneMoreThanOneBatch
 func testPruneMoreThanOneBatch(t *testing.T, over API) {
 	var outputs fake.Reply
 	var ids []string
-	for i := range 21 {
+	for i := range 101 {
 		outputs = append(outputs, uses(`{"server":"oven","tool":"clean","arguments":{}}`))
 		ids = append(ids, fmt.Sprintf(`"c%d"`, i+1))
 	}
 	batch := func(n int) fake.Part { return pruning(`{"calls":[` + strings.Join(ids[:n], ",") + `]}`) }
 	b := newBakery(t, nil, outputs,
 		fake.Reply{fake.Thinking("Finished cleaning"), pruning(`{}`)},
-		fake.Reply{batch(21), batch(20), pruning(`{}`)},
-		fake.Reply{pruning(`{"calls":["c1","c21"]}`), pruning(`{"calls":["c21"]}`), pruning(`{}`)},
+		fake.Reply{batch(101), batch(100), pruning(`{}`)},
+		fake.Reply{pruning(`{"calls":["c1","c101"]}`), pruning(`{"calls":["c101"]}`), pruning(`{}`)},
 		fake.Reply{fake.Text("Clean.")}, fake.Reply{fake.Text("Yes.")})
 	b.over(over)
-	whole := strings.Repeat("breadcrumbs ", 500)
+	whole := strings.Repeat("breadcrumbs ", 400)
 	o := newOven(func(context.Context, string) (ToolResult, error) { return ToolResult{Text: whole}, nil })
 	o.change("Bakery", cleanTool, PruneContextTool())
 	c := b.create()
@@ -95,7 +95,7 @@ func testPruneMoreThanOneBatch(t *testing.T, over API) {
 	if count(events, func(r CommandResult) bool { return r.Failed }) != 2 {
 		t.Error("only the oversized and overlapping batches should fail")
 	}
-	for _, want := range []string{"20 of 21", "1 of 1", "\nc21 ", "No eligible outputs"} {
+	for _, want := range []string{"100 of 101", "1 of 1", "\nc101 ", "No eligible outputs"} {
 		if count(events, func(r CommandResult) bool { return strings.Contains(r.Text, want) }) != 1 {
 			t.Errorf("missing prune list: %s", want)
 		}
@@ -106,8 +106,8 @@ func testPruneMoreThanOneBatch(t *testing.T, over API) {
 	}
 	remaining := []int{1, 0, 0}
 	if over == APIMessages {
-		remaining = []int{21, 21, 0}
-		if count(events, func(s Shrunk) bool { return s.Why == ShrinkByModel && s.Outputs == 21 }) != 1 {
+		remaining = []int{101, 101, 0}
+		if count(events, func(s Shrunk) bool { return s.Why == ShrinkByModel && s.Outputs == 101 }) != 1 {
 			t.Error("the queued batches should take effect together")
 		}
 	}

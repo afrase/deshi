@@ -256,8 +256,8 @@ To opt in, return `deshi.PruneContextTool()` from a host's
 Omit it to disable further calls, including in an open chat. This does
 not restore outputs omitted earlier.
 
-The model calls `prune_context` with `{}` to list the oldest 20 eligible
-results and see how many remain. It can select up to 20 distinct IDs per
+The model calls `prune_context` with `{}` to list the oldest 100 eligible
+results and see how many remain. It can select up to 100 distinct IDs per
 call, for example `{"calls":["c1","c4"]}`, and repeat both steps in the
 same turn. A batch with an ineligible or repeated ID changes nothing.
 
