@@ -70,6 +70,7 @@ type BashArguments struct {
 	Description string `json:"description,omitempty"`
 }
 
+// BashArgs returns the arguments for a shell call when rebuilding a reply.
 func (c Call) BashArgs() BashArguments {
 	return BashArguments{Command: c.Command, Wait: c.Wait, Description: c.Description}
 }
