@@ -78,7 +78,7 @@ func room(records []log.Record, window int64) int {
 
 // anew makes the message that the model goes on from: a summary or what
 // stands for one, what it has to know of its commands, the instruction files
-// as they are now, and what was said in this turn. All together it fills no
+// as they are now, and the latest user input. All together it fills no
 // more than its room, and the three texts a third of that each.
 func (s *Session) anew(how, text string) log.Compact {
 	all := room(s.records, s.turn.plan.Options.Window)
@@ -114,10 +114,30 @@ func (s *Session) anew(how, text string) log.Compact {
 	if how == log.CompactModel {
 		images = max(0, all-used-third) / (view.ImageTokens * 3)
 	}
-	var before, mine string
+	var before, mine, prior string
 	before, mine, c.Images = again(now, news.Notes, third, images)
-	c.Text = format.Joined("\n", c.Text, before, state, mine) // the notes in the order they are true
+	if how == log.CompactModel && s.turn.summary.by == log.CompactByUser {
+		// A manual compaction has a turn of its own. The request belongs
+		// to an earlier turn, not to the work that starts after the summary.
+		prior = priorRequest(earlier, third-len(before)-len(mine)-1)
+	}
+	c.Text = format.Joined("\n", c.Text, prior, before, state, mine) // the notes in the order they are true
 	return c
+}
+
+func priorRequest(earlier []log.Input, limit int) string {
+	for _, in := range slices.Backward(earlier) {
+		if strings.TrimSpace(in.Text) == "" {
+			continue
+		}
+		heading := prompts.CompactPrior() + "\n"
+		text := shell.Cut(in.Text, chatFile, max(0, limit-len(heading)))
+		if len(heading)+len(text) > limit {
+			return "" // not even the omission notice fits
+		}
+		return heading + text
+	}
+	return ""
 }
 
 // said gives what the user and the harness said on the path: before the last

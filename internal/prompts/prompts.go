@@ -33,6 +33,12 @@ var compactPlain string
 // CompactPlain introduces the user messages that stand in for a missing summary.
 func CompactPlain() string { return text(compactPlain) }
 
+//go:embed compact-prior.md
+var compactPrior string
+
+// CompactPrior introduces the last request after a manual summary.
+func CompactPrior() string { return text(compactPrior) }
+
 //go:embed compact-log.md
 var compactLog string
 
