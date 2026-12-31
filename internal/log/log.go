@@ -291,7 +291,8 @@ func durable(b Body) bool {
 type scanner struct {
 	counter
 
-	r *bufio.Reader
+	r    *bufio.Reader
+	long bytes.Buffer // the last line that didn't fit in r's buffer
 }
 
 // brokenError is a whole line that is no record.
@@ -307,7 +308,7 @@ func newScanner(r io.Reader) *scanner { return &scanner{r: bufio.NewReader(r)} }
 // next gives the next record. It ends with io.EOF, also before a line that
 // has no end yet, or with a brokenError.
 func (s *scanner) next() (Record, error) {
-	line, err := s.r.ReadBytes('\n')
+	line, err := s.line()
 	if err != nil {
 		return Record{}, err
 	}
@@ -317,4 +318,20 @@ func (s *scanner) next() (Record, error) {
 	}
 	s.add(r, line)
 	return r, nil
+}
+
+// line gives the next line, or what there is of it beside an error. The next
+// call overwrites it. That is safe because decode copies all that it keeps.
+func (s *scanner) line() ([]byte, error) {
+	part, err := s.r.ReadSlice('\n')
+	if !errors.Is(err, bufio.ErrBufferFull) {
+		return part, err
+	}
+	s.long.Reset()
+	for errors.Is(err, bufio.ErrBufferFull) {
+		s.long.Write(part)
+		part, err = s.r.ReadSlice('\n')
+	}
+	s.long.Write(part)
+	return s.long.Bytes(), err
 }
