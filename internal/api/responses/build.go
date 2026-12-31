@@ -93,11 +93,6 @@ type callItem struct {
 	Arguments string `json:"arguments"`
 }
 
-type arguments struct {
-	Command string `json:"command"`
-	Wait    int    `json:"wait,omitempty"`
-}
-
 type resultItem struct {
 	Type   string `json:"type"`
 	CallID string `json:"call_id"`
@@ -200,7 +195,7 @@ func replyItems(r view.Reply) ([]any, error) {
 			input = c.Input
 		default:
 			var err error
-			if input, err = orderedjson.Encode(arguments{c.Command, c.Wait}); err != nil {
+			if input, err = orderedjson.Encode(c.BashArgs()); err != nil {
 				return nil, err
 			}
 		}

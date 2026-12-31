@@ -105,7 +105,7 @@ func reply(r log.Reply) Reply {
 		Stop: r.Stop, Cut: r.Cut, Usage: (*Usage)(r.Usage),
 	}
 	for _, c := range r.Calls {
-		e.Calls = append(e.Calls, Call{Call: c.Call, Command: c.Command, Tool: c.Tool, Input: c.Input})
+		e.Calls = append(e.Calls, Call{Call: c.Call, Command: c.Command, Description: c.Description, Tool: c.Tool, Input: c.Input})
 	}
 	return e
 }

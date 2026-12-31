@@ -101,6 +101,7 @@ or parse them. Use these fields instead:
 | Field | Contents |
 | --- | --- |
 | `Input.Text` | The message itself, without the generated blocks. |
+| `Call.Description` | Optional purpose of a shell script, supplied by the model. New chats offer the `description` argument. Existing chats retain their original tools. Show the command from `Call.Command` for inspection. Never run the description or use it to decide whether a command is safe. |
 | `CommandResult.Written` | What the command or tool wrote, without its last line break. `nil` if it wrote nothing. |
 | `CommandResult.Reason` | Why a call didn't run, broke off or was stopped, why some of its output is missing, or why the model didn't get an image. Empty if the user stopped it. |
 | `CommandResult.Files` | Images and other files from a tool that the model got only by name. `Images` has the ones it can see. |
