@@ -28,4 +28,5 @@ A coding agent as a Go library (`deshi`) and a command (`cmd/deshi`), for macOS 
 - Tests run against the scripted server in `fake`, with no network and no key, in a temporary home. No fixed sleeps: wait for the event.
 - Sample data is invented. A made-up key that has a vendor's shape is joined from two strings at run time.
 - Run the tests of the code you changed (`go test ./internal/api/...`, or `make tui-test`), or push and let GitHub Actions check it. Run the full `make check` only when the user asks for it.
+- CI runs on Linux. It compiles the macOS tests but can't run them. For macOS changes, run the affected tests on a Mac (`make test tui-test` for both suites).
 - Commits: one change each, subject `area: what changed`, at most 72 characters, no trailers.

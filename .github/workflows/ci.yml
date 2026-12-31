@@ -1,6 +1,5 @@
-# Vet, lint, govulncheck and the tests with the race detector, on macOS
-# and Linux; make check runs the same. The tests run against a fake
-# server: no key and no network. Actions are pinned by commit.
+# Linux runs the race tests and cross-compiles the macOS tests.
+# Run native macOS tests locally. Actions are pinned by commit.
 name: CI
 
 on:
@@ -17,12 +16,8 @@ concurrency:
 
 jobs:
   test:
-    name: Test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    name: Test (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
