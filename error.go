@@ -45,7 +45,7 @@ const (
 
 	KindNotWritten  = engine.KindNotWritten  // the chat could not be written to the disk
 	KindInterrupted = engine.KindInterrupted // the program or the turn ended before the reply did
-	KindNoSummary   = engine.KindNoSummary   // the model was asked for one and wrote none
+	KindNoSummary   = engine.KindNoSummary   // the model gave no usable summary
 	KindNoAnswer    = engine.KindNoAnswer    // the model was asked a question and gave no answer
 	KindInternal    = engine.KindInternal    // a fault in this program
 )
