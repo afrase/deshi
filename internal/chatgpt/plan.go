@@ -61,7 +61,10 @@ func (p *plan) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		resp, err := p.send(req, shaped)
 		if err == nil {
-			resp.Body = &events{from: resp.Body, lines: bufio.NewReader(io.LimitReader(resp.Body, maxReply))}
+			resp.Body = &events{
+				from: resp.Body, lines: bufio.NewReader(io.LimitReader(resp.Body, maxReply)),
+				secrets: p.account.service.Secrets(p.account.name),
+			}
 		}
 		return resp, err
 	default:
@@ -105,16 +108,17 @@ func (p *plan) send(req *http.Request, body []byte) (*http.Response, error) {
 	return nil, err
 }
 
+// limitReached is the code for a limit that is reached. OpenAI says that it may be one
+// of the plan or of this program, so nobody may take the whole plan for used up.
+const limitReached = "subscription_sharing_usage_limit_exceeded"
+
 // known are the errors that only a plan has. words are for the user, "" if OpenAI's own
 // will do. typ is how the same is called inside a reply.
 var known = map[string]struct {
 	kind       api.Kind
 	typ, words string
 }{
-	"subscription_sharing_usage_limit_exceeded": {
-		api.NoMoney, "billing_error",
-		"your ChatGPT plan's limit is reached, or the one that you set for Deshi. See " + Usage,
-	},
+	limitReached: {api.NoMoney, "billing_error", "ChatGPT reported a usage limit for Deshi"},
 	"subscription_sharing_user_not_eligible": {
 		api.NotAllowed, "permission_error", "ChatGPT doesn't let this account or its workspace use a plan here",
 	},
@@ -131,6 +135,20 @@ var known = map[string]struct {
 
 const notAllowed = "this sign-in doesn't allow the use of your ChatGPT plan: sign in again and allow it"
 
+// explained gives the words for the user for a known error, of which OpenAI says theirs.
+func explained(code, theirs string, secrets ...string) string {
+	theirs = line(theirs, secrets...)
+	words := cmp.Or(known[code].words, theirs)
+	if code != limitReached {
+		return words
+	}
+	// Only OpenAI knows which limit it is. Hosts look for the link at the very end.
+	if theirs = strings.TrimSuffix(theirs, "."); theirs != "" && theirs != code {
+		words += ". OpenAI says: " + theirs
+	}
+	return words + ". See " + Usage
+}
+
 // refused gives an answer that is an error in the form that all servers have. OpenAI
 // may refuse a plan before the API sees the request, and says it in another one.
 func refused(resp *http.Response, token string) (*http.Response, error) {
@@ -138,7 +156,8 @@ func refused(resp *http.Response, token string) (*http.Response, error) {
 	_ = resp.Body.Close()
 	body = []byte(clean(string(body), token))
 	var said struct {
-		Error struct{ Code, Param, Message string }
+		Error     struct{ Code, Param, Message string }
+		RequestID string `json:"request_id"`
 	}
 	var early struct{ Detail json.RawMessage }
 	_ = json.Unmarshal(body, &said) // what doesn't fit is not said
@@ -146,8 +165,9 @@ func refused(resp *http.Response, token string) (*http.Response, error) {
 	if k, ok := known[said.Error.Code]; ok {
 		after, never := api.Again(resp.Header)
 		return nil, &api.Error{ // cleaned again, as an escape in the JSON can hide a token
-			Kind: k.kind, Status: resp.StatusCode, Code: said.Error.Code, Param: line(clean(said.Error.Param, token)),
-			Message: cmp.Or(k.words, line(clean(said.Error.Message, token))), RequestID: line(clean(resp.Header.Get("X-Request-ID"), token)),
+			Kind: k.kind, Status: resp.StatusCode, Code: said.Error.Code, Param: line(said.Error.Param, token),
+			Message:    explained(said.Error.Code, said.Error.Message, token),
+			RequestID:  line(cmp.Or(resp.Header.Get("X-Request-ID"), said.RequestID), token),
 			RetryAfter: after, NoRetry: never,
 		}
 	}
@@ -177,10 +197,11 @@ func refused(resp *http.Response, token string) (*http.Response, error) {
 // events is the body of a reply. An error in it that only a plan has gets the words and
 // the type that say what it is.
 type events struct {
-	from  io.ReadCloser
-	lines *bufio.Reader
-	left  []byte
-	err   error
+	from    io.ReadCloser
+	lines   *bufio.Reader
+	secrets []string // that OpenAI may repeat
+	left    []byte
+	err     error
 }
 
 func (e *events) Read(p []byte) (int, error) {
@@ -190,7 +211,7 @@ func (e *events) Read(p []byte) (int, error) {
 		}
 		var got []byte
 		got, e.err = e.lines.ReadBytes('\n')
-		e.left = explain(got)
+		e.left = explain(got, e.secrets...)
 	}
 	n := copy(p, e.left)
 	e.left = e.left[n:]
@@ -200,7 +221,7 @@ func (e *events) Read(p []byte) (int, error) {
 func (e *events) Close() error { return e.from.Close() }
 
 // explain changes a line with such an error, and gives any other back.
-func explain(text []byte) []byte {
+func explain(text []byte, secrets ...string) []byte {
 	data, ok := bytes.CutPrefix(text, []byte("data:"))
 	if !ok || !bytes.Contains(data, []byte(`"subscription_sharing_`)) && !bytes.Contains(data, []byte(`"chatpass_`)) {
 		return text
@@ -214,10 +235,14 @@ func explain(text []byte) []byte {
 	var event struct {
 		said
 
-		Error    said
-		Response struct{ Error said }
+		Error     said
+		Response  struct{ Error said }
+		RequestID string `json:"request_id"`
 	}
-	if json.Unmarshal(data, &event) != nil || event.Type != "error" && event.Type != "response.failed" {
+	// A field of another type than expected is left empty. Else the code would be lost
+	// with it, and the request would be sent again.
+	_ = json.Unmarshal(data, &event)
+	if event.Type != "error" && event.Type != "response.failed" {
 		return text
 	}
 	for _, one := range []said{event.Error, event.Response.Error, event.said} {
@@ -225,8 +250,9 @@ func explain(text []byte) []byte {
 		if !ok {
 			continue
 		}
-		one.Type, one.Message = k.typ, cmp.Or(k.words, one.Message)
-		anew, err := encode(map[string]any{"type": "error", "error": one})
+		one.Type, one.Param = k.typ, line(one.Param, secrets...)
+		one.Message = explained(one.Code, one.Message, secrets...)
+		anew, err := encode(map[string]any{"type": "error", "error": one, "request_id": line(event.RequestID, secrets...)})
 		if err != nil {
 			return text
 		}

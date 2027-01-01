@@ -483,8 +483,13 @@ err := harness.SignInChatGPT(ctx, "chatgpt", openInBrowser) // func(address stri
   `harness.SignOutChatGPT` ends the login. `ErrChatGPTNotRevoked` means the
   user is signed out here but OpenAI did not confirm it.
 - `Connection.Account` is `AccountChatGPT` for these connections. Show that
-  the chat uses the plan and link to `ChatGPTUsage`. An error of
-  `KindNoMoney` means the plan reached its limit.
+  the chat uses the plan and link to `ChatGPTUsage`.
+- An error of `KindNoMoney` with the `Code`
+  `subscription_sharing_usage_limit_exceeded` means a usage limit was reached,
+  of the plan or of deshi alone. Don't tell the user that the plan is used up,
+  or guess when the limit resets. `Message` has OpenAI's reason, if it gave
+  one, and ends with `. See ` and `ChatGPTUsage`. `RequestID` and `RetryAfter`
+  are set if OpenAI sent them. The harness does not retry.
 
 ## Test without a provider
 
