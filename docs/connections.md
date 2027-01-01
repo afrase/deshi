@@ -54,9 +54,10 @@ but no tokens.
 
 - `deshi chatgpt status` shows who is signed in, without a network request.
 - `deshi chatgpt logout` removes the login and revokes it at OpenAI.
-- At the plan's limit, the turn fails with a link to
-  [your usage settings](https://chatgpt.com/settings/usage). OpenAI does not
-  say when the limit resets.
+- At a usage limit, the turn fails with OpenAI's reason, if it gives one, and a
+  link to [your usage settings](https://chatgpt.com/settings/usage). It can be a
+  limit of the plan or one for deshi alone, so it can come while the plan has
+  plenty left. deshi does not retry by itself.
 
 The list contains the models your plan offers. The connection has a fixed
 URL and API and takes no key. A connection with a key cannot become one

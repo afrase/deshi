@@ -101,7 +101,7 @@ func (s *Service) ask(req *http.Request, into any, secrets ...string) error {
 	}
 	if resp.StatusCode != http.StatusOK {
 		code, words := saidIn(body)
-		return &refusal{resp.StatusCode, line(clean(code, secrets...)), line(clean(words, secrets...))}
+		return &refusal{resp.StatusCode, line(code, secrets...), line(words, secrets...)}
 	}
 	if into != nil && json.Unmarshal(body, into) != nil { // its own error would quote the answer
 		return fmt.Errorf("%s gave an answer that can't be read", req.URL.Host)
@@ -124,15 +124,16 @@ func saidIn(body []byte) (code, words string) {
 	return cmp.Or(code, inner.Code, inner.Type), cmp.Or(said.Description, inner.Message, said.Message)
 }
 
-// line makes one short line of what a server says.
-func line(text string) string {
+// line makes one short line of what a server says, without the secrets. They go once
+// nothing unseen can split them any more, and before the cut could leave a part of one.
+func line(text string, secrets ...string) string {
 	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && !unicode.IsSpace(r) {
+		if unicode.IsControl(r) && !unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) { // Cf can turn the order of a text around
 			return -1
 		}
 		return r
 	}, strings.ToValidUTF8(text, ""))
-	text = strings.Join(strings.Fields(text), " ")
+	text = clean(strings.Join(strings.Fields(text), " "), secrets...)
 	if len(text) > maxWords {
 		text = strings.ToValidUTF8(text[:maxWords], "") + "..."
 	}
