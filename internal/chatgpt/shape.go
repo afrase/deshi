@@ -53,7 +53,9 @@ func (p *plan) list(req *http.Request) (*http.Response, error) {
 	return with(resp, listed(body)), nil
 }
 
-// listed gives a list that it can't read as it is, and whoever asked says so.
+// listed gives a list that it can't read as it is, and whoever asked says so. An entry
+// or a field that it can't read is one in the new list too, so that it is known to have
+// gaps.
 func listed(body []byte) []byte {
 	var plans struct{ Models []json.RawMessage }
 	if json.Unmarshal(body, &plans) != nil || plans.Models == nil {
@@ -67,7 +69,7 @@ func listed(body []byte) []byte {
 		Name      string   `json:"display_name,omitempty"`
 		Endpoints []string `json:"supported_endpoints"`
 		Window    int64    `json:"context_length,omitempty"`
-		Reasoning *efforts `json:"reasoning,omitempty"`
+		Reasoning any      `json:"reasoning,omitempty"`
 	}
 	all := []model{}
 	for _, raw := range plans.Models {
@@ -81,18 +83,25 @@ func listed(body []byte) []byte {
 			Window int64                     `json:"context_window"`
 			Levels []struct{ Effort string } `json:"supported_reasoning_levels"`
 		}
-		if json.Unmarshal(raw, &m) != nil || m.Slug == "" || m.Visibility != "list" {
+		if json.Unmarshal(raw, &m) != nil || m.Slug == "" {
+			all = append(all, model{})
+			continue
+		}
+		if m.Visibility != "list" {
 			continue
 		}
 		one := model{ID: m.Slug, Name: m.Name, Endpoints: []string{"/v1/responses"}}
 		if json.Unmarshal(raw, &more) == nil {
 			one.Window = more.Window
+			var levels []string
 			for _, level := range more.Levels {
-				if one.Reasoning == nil {
-					one.Reasoning = &efforts{}
-				}
-				one.Reasoning.All = append(one.Reasoning.All, level.Effort)
+				levels = append(levels, level.Effort)
 			}
+			if levels != nil {
+				one.Reasoning = efforts{levels}
+			}
+		} else {
+			one.Reasoning = "unreadable" // where an object has to be
 		}
 		all = append(all, one)
 	}

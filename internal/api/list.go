@@ -39,7 +39,7 @@ func (c *Connection) List(ctx context.Context) (connect.Listing, error) {
 			if form == connect.KeyHeader {
 				header = MessagesHeader()
 			}
-			models, err := at.models(ctx, header)
+			models, cut, err := at.models(ctx, header)
 			if err != nil {
 				if ctx.Err() != nil || !mayBeElsewhere(err) {
 					return connect.Listing{}, err
@@ -50,12 +50,16 @@ func (c *Connection) List(ctx context.Context) (connect.Listing, error) {
 				continue
 			}
 			at.complete(ctx, form == connect.KeyHeader, models)
+			gaps := connect.Gaps{Cut: cut, Of: map[string]connect.Gap{}}
+			for _, m := range models { // also those that aren't for a chat
+				gaps.Of[m.ID] = m.Gap
+			}
 			// A caller who gave up wants no list with half of the limits. One whose
 			// time is up still gets the list, which was there in time.
 			if errors.Is(ctx.Err(), context.Canceled) {
 				return connect.Listing{}, ctx.Err()
 			}
-			return connect.Listing{Root: &root, Key: form, Models: known(models)}, nil
+			return connect.Listing{Root: &root, Key: form, Models: known(models), Gaps: gaps}, nil
 		}
 	}
 	return connect.Listing{}, failed
@@ -106,9 +110,9 @@ func known(models []Model) []connect.Model {
 	return all
 }
 
-// models asks for a whole list, page by page.
-func (c *Connection) models(ctx context.Context, header http.Header) ([]Model, error) {
-	var models []Model
+// models asks for a whole list, page by page. cut says that the server has more
+// models than it gave: a page can't be asked for, or an entry has no id.
+func (c *Connection) models(ctx context.Context, header http.Header) (models []Model, cut bool, err error) {
 	query := url.Values{}
 	if header.Get("Anthropic-Version") != "" { // else it is a field that nobody knows
 		query.Set("limit", "1000")
@@ -120,19 +124,25 @@ func (c *Connection) models(ctx context.Context, header http.Header) ([]Model, e
 			LastID  string `json:"last_id"`
 		}
 		if err := c.Get(ctx, "/models", query, header, "data", &page); err != nil {
-			return nil, err
+			return nil, false, err
+		}
+		after := query.Get("after_id")
+		if page.HasMore && after != "" && page.LastID == after { // the same page again
+			return models, true, nil
 		}
 		for _, raw := range page.Data {
 			if m := readModel(raw); m.ID != "" {
 				models = append(models, m)
+			} else {
+				cut = true
 			}
 		}
 		if !page.HasMore || page.LastID == "" {
-			break
+			return models, cut || page.HasMore, nil
 		}
 		query.Set("after_id", page.LastID)
 	}
-	return models, nil
+	return models, true, nil
 }
 
 // listed has the fields by which servers say something of a model. Each server
@@ -152,33 +162,40 @@ type listed struct {
 		Output count `json:"max_completion_tokens"`
 	} `json:"top_provider"` // OpenRouter
 
-	Supported []string `json:"supported_endpoints"` // LiteLLM
-	Endpoints []string // OpenRouter
+	Supported texts `json:"supported_endpoints"` // LiteLLM
+	Endpoints texts // OpenRouter
 
-	Parameters []string `json:"supported_parameters"` // OpenRouter
-	Reasoning  struct {
-		Efforts []string `json:"supported_efforts"`
-	}
+	Parameters   texts           `json:"supported_parameters"` // OpenRouter
+	Reasoning    reasoning       // OpenRouter
 	Capabilities json.RawMessage // Anthropic; it may have any form on a compatible server
 }
 
 func readModel(raw json.RawMessage) Model {
 	var l listed
-	_ = json.Unmarshal(raw, &l) // what doesn't fit is not said
+	odd := json.Unmarshal(raw, &l) != nil // what doesn't fit is not said
 	var can capabilities
-	_ = json.Unmarshal(l.Capabilities, &can)
+	if len(l.Capabilities) > 0 {
+		odd = json.Unmarshal(l.Capabilities, &can) != nil || odd
+	}
+	for _, n := range []count{l.Input, l.Context, l.Length, l.Output, l.Tokens, l.Top.Output} {
+		odd = odd || n.odd
+	}
+	efforts, parameters := l.Reasoning.efforts, l.Parameters
+	short := efforts.odd || parameters.odd || l.Supported.odd || l.Endpoints.odd || can.oddEffort()
 	m := Model{
 		ID: l.ID, Name: cmp.Or(l.Display, l.Name, l.ID),
-		Window: int64(cmp.Or(l.Input, l.Context, l.Length)), Output: int64(cmp.Or(l.Output, l.Tokens, l.Top.Output)),
-		Adaptive: can.adaptive(), Efforts: can.efforts(),
+		Window: cmp.Or(l.Input.n, l.Context.n, l.Length.n), Output: cmp.Or(l.Output.n, l.Tokens.n, l.Top.Output.n),
+		Adaptive: can.adaptive(), Efforts: can.efforts(), Gap: connect.Gap{Odd: odd || short || can.odd(), Short: short},
 	}
 	switch {
-	case l.Reasoning.Efforts != nil:
-		m.Efforts = l.Reasoning.Efforts
-	case l.Parameters != nil && !slices.Contains(l.Parameters, "reasoning_effort"):
+	case efforts.all != nil:
+		m.Efforts = efforts.all
+	case efforts.odd || parameters.odd: // that says nothing, least of all that there are none
+	case parameters.all != nil && !slices.Contains(parameters.all, "reasoning_effort"):
 		m.Efforts = []string{}
 	}
-	m.APIs, m.Other = apisOf(append(l.Supported, l.Endpoints...))
+	m.APIs, m.Other = apisOf(append(l.Supported.all, l.Endpoints.all...))
+	m.Other = m.Other || m.APIs == nil && (l.Supported.blank || l.Endpoints.blank)
 	if m.APIs == nil && (m.Adaptive != nil || can.efforts() != nil) {
 		m.APIs = []connect.API{connect.Messages} // in whose terms it is described
 	}

@@ -28,6 +28,17 @@ func TestWhatAListSays(t *testing.T) {
 		`"supported_parameters":["tools"],"endpoints":[]`:                                                                                                                                                       `0/0 null|[]`,
 		`"endpoints":["/api/v1/messages/batches"]`:                                                                                                                                                              `0/0 null|null other`,
 		`"endpoints":[{"url":"/v1/messages"}]`:                                                                                                                                                                  `0/0 null|null other`,
+		// An entry that can't be read is neither an effort nor a sign that there are none.
+		`"reasoning":{"supported_efforts":[]}`:                                            `0/0 null|[]`,
+		`"reasoning":{"supported_efforts":[42]}`:                                          `0/0 null|null`,
+		`"reasoning":{"supported_efforts":["low",null]}`:                                  `0/0 null|["low"]`,
+		`"reasoning":{"supported_efforts":"low"},"supported_parameters":["tools"]`:        `0/0 null|null`,
+		`"reasoning":"low","supported_parameters":["tools"]`:                              `0/0 null|null`,
+		`"supported_parameters":[42]`:                                                     `0/0 null|null`,
+		`"supported_parameters":["tools",{"name":"reasoning_effort"}]`:                    `0/0 null|null`,
+		`"supported_endpoints":["/v1/responses",42]`:                                      `0/0 null|null responses`,
+		`"capabilities":{"effort":{"low":{"supported":"yes"},"max":{"supported":false}}}`: `0/0 null|null`,
+		`"capabilities":{"effort":{"supported":false,"low":{"supported":"no"}}}`:          `0/0 null|[] messages`,
 		// vLLM.
 		`"max_model_len":32768`: `32768/0 null|null`,
 		// Anthropic, and what others make of it.

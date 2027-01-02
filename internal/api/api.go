@@ -118,4 +118,5 @@ type Model struct {
 	APIs           []connect.API
 	Prices         *connect.Prices // nil: not said
 	Other          bool            // the server says that it isn't for a chat
+	Gap            connect.Gap
 }

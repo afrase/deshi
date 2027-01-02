@@ -114,7 +114,8 @@ func TestTheLongestReplyLeavesRoomForTheChat(t *testing.T) {
 }
 
 // A Refresh that is called off while the gateway is asked for the limits changes
-// nothing. If its time is up then, the list that was there in time is kept.
+// nothing. If its time is up then, the list that was there in time is kept, unless
+// limits that were known would be lost.
 func TestARefreshThatEndsEarly(t *testing.T) {
 	var hangs func() // called when the gateway is asked for the limits
 	b := newBakery(t, func(c *Config) {
@@ -148,8 +149,17 @@ func TestARefreshThatEndsEarly(t *testing.T) {
 	hangs = func() {}
 	ctx, cancel = context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	if models, err := b.Refresh(ctx, "work"); err != nil || len(models) != 2 {
+	if models, err := b.Refresh(ctx, "work"); !keptTheList(err) {
 		t.Errorf("out of time, it gave %+v, %v", models, err)
+	}
+	if models, err := b.Models("work"); err != nil || len(models) != 1 || models[0].Limits.Window != 100_000 {
+		t.Errorf("then there is %+v, %v", models, err)
+	}
+	b.server.SetModels(fake.Model{ID: "bun", Silent: true}, fake.Model{ID: "rye", Silent: true})
+	ctx, cancel = context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if models, err := b.Refresh(ctx, "work"); err != nil || len(models) != 2 {
+		t.Errorf("out of time with nothing to lose, it gave %+v, %v", models, err)
 	}
 }
 
