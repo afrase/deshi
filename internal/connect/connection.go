@@ -53,7 +53,8 @@ type Connection struct {
 	Limits    map[string]Limits // by model id, as the user typed them
 	Models    map[string]Said   // by model id, what else the user says of them
 
-	old bool // an older version made it, for the only API that it had
+	old bool   // an older version made it, for the only API that it had
+	rev string // as in the file when it was read; Save ignores it
 }
 
 // Limits are what is known of a model's size, in tokens. 0 is unknown.

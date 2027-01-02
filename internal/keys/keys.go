@@ -100,6 +100,10 @@ func (s *Store) Get(ctx context.Context, account string) (key []byte, err error)
 	return key, err
 }
 
+// Known gives the key of an account if it has been read or set before, else nil.
+// Another program may have changed it since.
+func (s *Store) Known(account string) []byte { return s.knows(account) }
+
 // knows gives the key if it is known, else nil.
 func (s *Store) knows(account string) []byte {
 	s.mu.Lock()

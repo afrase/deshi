@@ -24,6 +24,7 @@ type Listing struct {
 	// Public gives what a public list says of a model, by its id. nil: there is none.
 	Public func(id string) Public
 	Usual  []string // the efforts that most models of that list take
+	Gaps   Gaps     // only for SaveListing, which doesn't keep them
 }
 
 // KeyForm is the header in which a key is sent.
@@ -73,7 +74,8 @@ func union(all, more []string) []string {
 
 // savedModels is a Listing in models.json, where it stands by connection.
 type savedModels struct {
-	From   string                   `json:"from"` // the address that was asked
+	From   string                   `json:"from"`          // the address that was asked
+	Rev    string                   `json:"rev,omitempty"` // credential revision at the time of the request
 	Root   *string                  `json:"root,omitempty"`
 	Key    KeyForm                  `json:"key_as,omitempty"`
 	Models []savedModel             `json:"models"`
@@ -89,7 +91,14 @@ type savedModel struct {
 	Adaptive *bool    `json:"adaptive,omitempty"`
 	Efforts  []string `json:"efforts,omitzero"` // an empty list is an answer too
 	Prices   *Prices  `json:"prices,omitempty"`
+	Details  string   `json:"details,omitempty"` // inList or elsewhere; "" in older versions
 }
+
+// Where the details of a model came from.
+const (
+	inList    = "list" // the list itself had all of them
+	elsewhere = "elsewhere"
+)
 
 // Listing gives what c's server said when it was last asked, and after its
 // models those the user typed. A limit the user typed wins over the server's. In
@@ -142,21 +151,34 @@ func (m savedModel) limits(typed Limits) Limits {
 	return limits
 }
 
-// SaveListing keeps what c's server answered, in place of all that was known of
-// it. It is an error if the connection has another address by now.
+// SaveListing replaces the saved list and clears past refusals. It rejects
+// replies if the address or credential revision changed during the request.
+// A LossError leaves the saved list and refusals intact.
 func (s *Store) SaveListing(c Connection, l Listing) error {
-	saved := savedModels{From: c.Address(), Root: l.Root, Key: l.Key, Models: []savedModel{}}
+	saved := savedModels{From: c.Address(), Rev: c.rev, Root: l.Root, Key: l.Key, Models: []savedModel{}}
 	for _, m := range l.Models {
+		details := inList
+		if l.Gaps.Of[m.ID].Added {
+			details = elsewhere
+		}
 		saved.Models = append(saved.Models, savedModel{
 			ID: m.ID, Name: m.Name, Window: m.Limits.Window, Output: m.Limits.Output,
 			APIs: m.APIs, Adaptive: m.Adaptive, Efforts: m.Efforts, Prices: m.Prices,
+			Details: details,
 		})
 	}
 	return s.locked(func() error {
-		if current, err := s.current(c); err != nil {
+		if current, rev, err := s.current(c); err != nil {
 			return err
-		} else if !current {
+		} else if !current || rev != c.rev {
 			return fmt.Errorf("the connection %q was changed or deleted meanwhile", c.Name)
+		}
+		// Skip comparison if the saved list is unreadable or the credentials
+		// changed. Different accounts may have access to different models.
+		if before, err := s.saved(c); err == nil && before.Rev == c.rev {
+			if err := l.Gaps.loss(before.Models, saved.Models); err != nil {
+				return err
+			}
 		}
 		return s.save(c, saved)
 	})
@@ -204,7 +226,7 @@ func (s *Store) Moved(c Connection, model string, from []API, to API) error {
 // is known of the new one.
 func (s *Store) add(c Connection, more func(*savedModels)) error {
 	return s.locked(func() error {
-		if current, err := s.current(c); err != nil || !current {
+		if current, _, err := s.current(c); err != nil || !current {
 			return err
 		}
 		saved, err := s.saved(c)
@@ -219,14 +241,18 @@ func (s *Store) add(c Connection, more func(*savedModels)) error {
 	})
 }
 
-// current says whether c still has the address that is in the file.
-func (s *Store) current(c Connection) (bool, error) {
+// current checks the address and returns the credential revision on disk.
+func (s *Store) current(c Connection) (same bool, rev string, err error) {
 	f, err := s.read()
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	i, err := f.find(c.Name)
-	return err == nil && Connection{BaseURL: f.entries[i].URL}.Address() == c.Address(), nil
+	if err != nil {
+		return false, "", nil //nolint:nilerr // it was deleted
+	}
+	e := f.entries[i]
+	return Connection{BaseURL: e.URL}.Address() == c.Address(), e.Rev, nil
 }
 
 // saved gives what is kept for c, or nothing if that is of another address.

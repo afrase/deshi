@@ -3,9 +3,12 @@ package connect
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"sync"
 )
 
 // Keys is where the keys are kept, each under a name of its own. That a key
@@ -14,6 +17,10 @@ type Keys interface {
 	Get(ctx context.Context, name string) ([]byte, error)
 	Set(ctx context.Context, name string, key []byte) error
 	Delete(ctx context.Context, name string) error
+	// Known returns the cached key or nil without asking the system.
+	Known(name string) []byte
+	// Fresh bypasses the cache because another program may have changed the key.
+	Fresh(ctx context.Context, name string) ([]byte, error)
 }
 
 // Store is the connections in one folder. Any number of programs may use
@@ -21,11 +28,20 @@ type Keys interface {
 type Store struct {
 	home string
 	keys Keys
+	turn chan struct{} // holds a token while the system is asked for a key
+
+	mu   sync.Mutex
+	seen map[revision]bool // revisions for which we can reuse the cached key
 }
+
+// revision is the Rev of a connection, and the name of its key.
+type revision struct{ key, rev string }
 
 // New gives the connections in home, a folder that is made when it is
 // needed.
-func New(home string, keys Keys) *Store { return &Store{home: home, keys: keys} }
+func New(home string, keys Keys) *Store {
+	return &Store{home: home, keys: keys, turn: make(chan struct{}, 1), seen: map[revision]bool{}}
+}
 
 // List gives the connections in the order they were made. One that can't
 // be used, because somebody edited the file, is left out, and the error
@@ -92,6 +108,15 @@ func (s *Store) Save(c Connection) error {
 		if err := s.dropKey(e, origin); err != nil {
 			return err
 		}
+		if e.KeyEnv != c.KeyEnv || !maps.Equal(e.Headers, c.Headers) { // headers can also carry credentials
+			was := revision{keyName(c.Name, origin), e.Rev}
+			e.Rev = rand.Text()
+			// While KeyEnv supplies the key, another program can change the
+			// stored key without changing Rev.
+			if e.KeyEnv == "" && s.hasSeen(was) {
+				s.see(revision{was.key, e.Rev})
+			}
+		}
 		return e.set(c)
 	})
 }
@@ -121,16 +146,23 @@ func (s *Store) SetKey(name string, key []byte) error {
 		if err := s.dropKey(e, origin); err != nil {
 			return err
 		}
-		if err := s.keys.Set(context.Background(), keyName(name, origin), key); err != nil {
+		stored := keyName(name, origin)
+		same := e.KeyFor != "" && s.hasSeen(revision{stored, e.Rev}) && bytes.Equal(s.keys.Known(stored), key)
+		if err := s.keys.Set(context.Background(), stored, key); err != nil {
 			return err
 		}
 		e.KeyFor = origin
+		if !same && e.KeyEnv == "" { // KeyEnv takes precedence over the stored key
+			e.Rev = rand.Text()
+		}
+		s.see(revision{stored, e.Rev})
 		return e.set(c)
 	})
 }
 
-// Key reads the stored key of a connection. It is nil if none was stored
-// for the address in c. A variable that c names is the caller's to read.
+// Key returns the stored key for this address, or nil if there is none.
+// The caller handles KeyEnv. An unseen revision forces a fresh read
+// because another program may have changed the stored key.
 func (s *Store) Key(ctx context.Context, c Connection) ([]byte, error) {
 	if !c.HasKey {
 		return nil, nil
@@ -139,7 +171,44 @@ func (s *Store) Key(ctx context.Context, c Connection) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.keys.Get(ctx, keyName(c.Name, origin))
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r := revision{keyName(c.Name, origin), c.rev}
+	if s.hasSeen(r) { // check the revision before reading a cache that can change
+		if known := s.keys.Known(r.key); known != nil {
+			return known, nil
+		}
+	}
+	// Serialize reads so a request for a new revision cannot reuse the
+	// result of a read that began before the key changed.
+	select {
+	case s.turn <- struct{}{}:
+		defer func() { <-s.turn }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	read := s.keys.Get
+	if s.keys.Known(r.key) != nil && !s.hasSeen(r) {
+		read = s.keys.Fresh
+	}
+	key, err := read(ctx, r.key)
+	if err == nil {
+		s.see(r)
+	}
+	return key, err
+}
+
+func (s *Store) hasSeen(r revision) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seen[r]
+}
+
+func (s *Store) see(r revision) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seen[r] = true
 }
 
 // Delete removes a connection, its key and its models.

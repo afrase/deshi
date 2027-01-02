@@ -51,7 +51,11 @@ type entryFields struct {
 	Account string `json:"account,omitempty"`
 	// KeyFor is where the stored key may go. After an edit by hand it can
 	// be another place than URL, and then the key isn't used.
-	KeyFor    string                     `json:"key_for,omitempty"`
+	KeyFor string `json:"key_for,omitempty"`
+	// Rev is a random value that changes when credentials may have changed.
+	// It tells other programs when to reread the key. SaveListing compares
+	// only lists with the same revision.
+	Rev       string                     `json:"rev,omitempty"`
 	Headers   map[string]string          `json:"headers,omitempty"`
 	Extra     json.RawMessage            `json:"extra,omitempty"` // of older versions, for API
 	Extras    map[API]json.RawMessage    `json:"extras,omitempty"`
@@ -78,7 +82,7 @@ func (f *file) find(name string) (int, error) {
 func (e *entry) connection() (Connection, error) {
 	c := Connection{
 		Name: e.Name, API: e.Speaks, old: e.API == Messages, BaseURL: e.URL, KeyEnv: e.KeyEnv, Account: e.Account,
-		Headers: e.Headers, Extra: e.Extras, Reasoning: e.Reasoning, Cache: e.Cache,
+		Headers: e.Headers, Extra: e.Extras, Reasoning: e.Reasoning, Cache: e.Cache, rev: e.Rev,
 	}
 	err := e.err
 	if err == nil {
@@ -138,12 +142,11 @@ func writeEach[T any](old map[string]json.RawMessage, all map[string]T) (map[str
 	return raws, nil
 }
 
-// set changes all but KeyFor, which says what is stored and not what the
-// user wants, and API. That tells how an older version reached the server, which
-// is no longer true at another address, not even one of the same server.
+// set preserves KeyFor and Rev because the store manages both. The API
+// that older versions recorded applies only to the original address.
 func (e *entry) set(c Connection) error {
 	fields := entryFields{
-		Name: c.Name, API: e.API, Speaks: c.API, URL: c.BaseURL, KeyEnv: c.KeyEnv, KeyFor: e.KeyFor, Account: c.Account,
+		Name: c.Name, API: e.API, Speaks: c.API, URL: c.BaseURL, KeyEnv: c.KeyEnv, KeyFor: e.KeyFor, Rev: e.Rev, Account: c.Account,
 		Headers: c.Headers, Extras: c.Extra, Reasoning: c.Reasoning, Cache: c.Cache,
 	}
 	if e.URL != "" && (Connection{BaseURL: e.URL}).Address() != c.Address() {
