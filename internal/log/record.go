@@ -146,6 +146,8 @@ type Told struct {
 	Elsewhere []string `json:"elsewhere,omitempty"` // commands of the chat this one was copied from
 	Folder    string   `json:"folder,omitempty"`    // where commands run from here on
 	LeftOut   bool     `json:"left_out,omitempty"`  // commands ran in a part that is left out
+	// ContextPercent is the threshold reached as a percentage of CompactAt.
+	ContextPercent int `json:"context_percent,omitempty"`
 	// Servers are the tool servers by name. nil is one that is gone.
 	Servers map[string]*Server `json:"servers,omitempty"`
 	// Skills are the skills by name, each with a hash of its file. "" is one that is
