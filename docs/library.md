@@ -433,6 +433,42 @@ request. The source fields distinguish `FromUser`, `FromServer`,
 A nil `Efforts` slice means unknown. An empty, non-nil slice means the
 model takes no effort setting.
 
+`harness.Refresh` compares the new list with the usable models saved for
+this connection and server address. It rejects the update if:
+
+- The server lists no usable chat models.
+- A saved model disappears and deshi detects a missing page, an entry
+  without an ID, or an unreadable field for that model.
+- A model loses known details and deshi cannot read one of its fields.
+- A model loses known details and a request for extra details fails or
+  omits that model. Deshi skips this check if the saved list shows that
+  the main response supplied all the model's details.
+
+In these cases, `Refresh` returns `nil` and a `*deshi.Error` of kind
+`deshi.KindBroken`. The harness keeps the list and what it learned from
+refusals. Call `harness.Models` to read the saved list.
+
+A complete list with usable models can remove models or details.
+For optional details, deshi treats HTTP 404, 405, 410 and 501 as signs
+that the server does not support the endpoint.
+
+`Refresh` can save an empty or partial list if no usable list exists for
+this credential revision. `SaveConnection` changes the revision when you
+change `KeyEnv` or `Headers`.
+
+- With `KeyEnv` set, neither `SetKey` nor a change to the variable's value
+  changes the revision. The connection uses the variable, not the stored key.
+- With `KeyEnv` unset, `SetKey` changes the revision after a successful
+  write unless the key matches a copy already in memory.
+- Signing in to ChatGPT again keeps the same revision because the
+  connection stays with one account.
+
+The revision is an opaque value that contains no key material. Deshi
+instances that share a home directory can detect changes through it.
+The check normally needs no extra key store access. A revision change
+can trigger one new read. Deshi may miss changes from older versions
+or direct edits to the key store or connection file.
+
 The library uses no public catalog by default. Set `Config.Catalog` to
 `deshi.ModelsDev` or another catalog URL to enable it. Use
 `Config.UseCatalog` to let users disable it at runtime.

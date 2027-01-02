@@ -86,7 +86,7 @@ func chatGPTLogin(ctx context.Context, harness *deshi.Harness, name string, std 
 	say(std.out, "You are using your ChatGPT plan. See and limit its use at "+deshi.ChatGPTUsage)
 	models, err := harness.Refresh(ctx, name)
 	if err != nil {
-		return fmt.Errorf("you are signed in, but ChatGPT gave no list of models: %w", err)
+		return fmt.Errorf("you are signed in, but deshi could not refresh the model list from ChatGPT: %w", err)
 	}
 	say(std.out, fmt.Sprintf("It has %d models. To see them: deshi models %s", len(models), name))
 	return nil
