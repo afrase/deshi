@@ -151,7 +151,7 @@ func requestWith(chat view.Request, c Connection, o log.Options) api.Request {
 // goroutine of its own, since the key store, the server and the host's
 // environment may all take their time.
 func (s *Session) exchange(ctx context.Context, t *turn, over string, request api.Request, why string) (log.Reply, error) {
-	adapter, err := s.h.adapter(ctx, t.conn, over, s.id)
+	adapter, err := s.h.adapter(ctx, t.conn, over, s.id, "")
 	if err != nil {
 		return log.Reply{}, err
 	}

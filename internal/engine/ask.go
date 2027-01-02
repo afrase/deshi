@@ -54,6 +54,7 @@ type inquiry struct {
 	h       *Harness
 	models  attempt.Models // which picks the options for another API
 	session string         // the chat that asks; "" for none
+	title   string         // what the app is called in X-Title; "" for the usual name
 	conn    Connection
 	plan    attempt.State
 	// build makes the request as the plan has it now, and estimates its size in tokens.
@@ -111,7 +112,7 @@ func (q *inquiry) send(ctx context.Context, noCalls bool) (log.Reply, error) {
 		if err != nil {
 			return log.Reply{}, err
 		}
-		adapter, err := q.h.adapter(ctx, q.conn, q.plan.Options.API, q.session)
+		adapter, err := q.h.adapter(ctx, q.conn, q.plan.Options.API, q.session, q.title)
 		if err != nil {
 			return log.Reply{}, err
 		}

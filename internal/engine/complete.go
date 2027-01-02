@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"unicode"
 
 	"github.com/afrase/deshi/internal/api"
 	"github.com/afrase/deshi/internal/api/messages"
@@ -21,11 +22,19 @@ const longestCompletion = 1024
 
 // Complete asks a model for one text, outside any chat.
 func (h *Harness) Complete(ctx context.Context, connection, model, instructions, text string) (Answer, error) {
+	return h.CompleteWithTitle(ctx, connection, model, instructions, text, "")
+}
+
+// CompleteWithTitle is Complete under another app title, unless that is blank.
+func (h *Harness) CompleteWithTitle(ctx context.Context, connection, model, instructions, text, title string) (Answer, error) {
 	switch {
 	case strings.TrimSpace(instructions) == "":
 		return Answer{}, errors.New("the instructions are empty")
 	case strings.TrimSpace(text) == "":
 		return Answer{}, errors.New("the text is empty")
+	case strings.ContainsFunc(title, unicode.IsControl):
+		// Found only with the other headers, it would look like a fault of the connection.
+		return Answer{}, errors.New("the title has a line break or another control character in it")
 	}
 	ctx, done, err := h.checking(ctx)
 	if err != nil {
@@ -34,20 +43,22 @@ func (h *Harness) Complete(ctx context.Context, connection, model, instructions,
 	defer done()
 	var a Answer
 	err = errFault // if it panics: this is the caller's goroutine
-	h.protect("", func() { a, err = h.complete(ctx, Options{Connection: connection, Model: model}, instructions, text) })
+	h.protect("", func() {
+		a, err = h.complete(ctx, Options{Connection: connection, Model: model}, instructions, text, strings.TrimSpace(title))
+	})
 	if err != nil && ctx.Err() != nil {
 		err = context.Cause(ctx)
 	}
 	return a, public(err)
 }
 
-func (h *Harness) complete(ctx context.Context, o Options, instructions, text string) (Answer, error) {
+func (h *Harness) complete(ctx context.Context, o Options, instructions, text, title string) (Answer, error) {
 	conn, l, err := h.selection(o)
 	if err != nil {
 		return Answer{}, err
 	}
 	models := frugal{h}
-	q := inquiry{h: h, models: models, limited: true, conn: conn, plan: attempt.New(models.OptionsFor(conn, l, o, ""))}
+	q := inquiry{h: h, models: models, limited: true, title: title, conn: conn, plan: attempt.New(models.OptionsFor(conn, l, o, ""))}
 	// Made here and not from records, so that nothing of a chat can get into it.
 	chat := view.Request{System: instructions, Messages: []view.Message{{Parts: []view.Part{{Text: text}}}}}
 	q.build = func(bool) (api.Request, int64, error) {

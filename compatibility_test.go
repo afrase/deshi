@@ -169,3 +169,39 @@ turn:
 		t.Errorf("rewind: %+v, %v", got, err)
 	}
 }
+
+func TestCompletionAsAnEmbedder(t *testing.T) {
+	model := fake.New(fake.Reply{fake.Text("Rye")}, fake.Reply{fake.Text("Oat")})
+	web := httptest.NewServer(model)
+	defer web.Close()
+	h, err := deshi.New(deshi.Config{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := h.Close(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := h.SaveConnection(deshi.Connection{Name: "bakery", API: deshi.APIMessages, BaseURL: web.URL}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SetKey("bakery", []byte("warm-key")); err != nil {
+		t.Fatal(err)
+	}
+	first, err := h.Complete(t.Context(), "bakery", "loaf", "Name it", "A dark loaf")
+	if err != nil || first.Text != "Rye" {
+		t.Errorf("got %+v, %v", first, err)
+	}
+	second, err := h.CompleteWithTitle(t.Context(), "bakery", "loaf", "Name it", "A dark loaf", "Bakery")
+	if err != nil || second.Text != "Oat" {
+		t.Errorf("got %+v, %v", second, err)
+	}
+	sent := model.Requests()
+	if len(sent) != 2 || sent[0].Header.Get("X-Title") != "Deshi" || sent[1].Header.Get("X-Title") != "Bakery" {
+		t.Fatalf("the wrong titles in %d requests", len(sent))
+	}
+	if !bytes.Equal(sent[0].Body, sent[1].Body) {
+		t.Error("the title changed the body")
+	}
+}

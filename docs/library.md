@@ -207,6 +207,19 @@ was refused, cut off or empty is a `*deshi.Error` of `KindNoAnswer`. A model
 that always reasons at length can reach the limit, so choose a small one.
 An error can repeat words of the request. Don't log it if they are private.
 
+Requests name the app in the `X-Title` header, as `Deshi`. To use your own
+app's name for one call, pass it last to `harness.CompleteWithTitle`:
+
+```go
+answer, err := harness.CompleteWithTitle(ctx, "work", "MODEL", instructions, text, "Bakery")
+```
+
+It otherwise works like `Complete`. Retries of the call keep the title. A
+blank title means `Deshi`, and a title with a control character is an error.
+If the [connection's headers](connections.md#request-headers) set or remove
+`X-Title`, they win. Chats, model lists and other completions keep their own
+title. The server can read it, so don't put anything private in it.
+
 ## Rewind or fork a chat
 
 Pass the event number from `chat.History` to `chat.Rewind(ctx, at)`
