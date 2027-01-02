@@ -106,7 +106,7 @@ func TestRequestAfterAConnectionEdit(t *testing.T) {
 			}
 			req, _, err := s.request(records, conn, opts, false)
 			b.must(err)
-			a, err := b.adapter(t.Context(), conn, opts.API, s.id)
+			a, err := b.adapter(t.Context(), conn, opts.API, s.id, "")
 			b.must(err)
 			body, err := a.Build(req)
 			b.must(err)

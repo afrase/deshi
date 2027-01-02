@@ -217,8 +217,10 @@ what deshi remembers.
 
 Requests to a model server identify the app with `X-Title: Deshi` and
 `User-Agent: deshi`. Chat requests also include the chat ID in
-`X-Session-Id`. The app title is constant: it contains no chat text or
-folder name.
+`X-Session-Id`. deshi never puts chat text or a folder name in the app
+title. Only a program that uses the library can change the default, for a
+single call of
+[`harness.CompleteWithTitle`](library.md#ask-without-a-chat).
 
 A header in the connection entry replaces a default header of the same
 name. An empty value removes it. These settings omit the app title and

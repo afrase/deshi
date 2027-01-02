@@ -152,12 +152,13 @@ func public(err error) error {
 }
 
 // adapter makes what speaks to a connection over an API, with its key, for a chat
-// or for none.
-func (h *Harness) adapter(ctx context.Context, c Connection, over, session string) (api.Adapter, error) {
+// or for none. title is what the app is called there; "" for the usual name.
+func (h *Harness) adapter(ctx context.Context, c Connection, over, session, title string) (api.Adapter, error) {
 	conn, err := h.reach(ctx, c, API(over), session)
 	if err != nil {
 		return nil, err
 	}
+	conn.Title = title
 	switch API(over) {
 	case APIResponses:
 		return responses.New(conn), nil

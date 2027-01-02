@@ -157,6 +157,20 @@ func (h *Harness) Complete(ctx context.Context, connection, model, instructions,
 	return h.core.Complete(ctx, connection, model, instructions, text)
 }
 
+// CompleteWithTitle is Complete for an app that goes by a name of its own. Each
+// request of this call, also when it is sent again, has title in its X-Title header
+// instead of Deshi. A blank title stands for Deshi, and one with a line break or
+// another control character is an error.
+//
+// An X-Title in the connection's Headers still wins, however it is written, and an
+// empty one there removes the header. Nothing of the title is kept: chats, model
+// lists and other completions, also those that run at the same time, don't get it.
+// The server and any gateway before it can read it, so it should be the name of the
+// app and nothing private.
+func (h *Harness) CompleteWithTitle(ctx context.Context, connection, model, instructions, text, title string) (Answer, error) {
+	return h.core.CompleteWithTitle(ctx, connection, model, instructions, text, title)
+}
+
 // Close closes every open chat, as Session.Close does, all at once, and ends the
 // checks of MCP servers, the sign-ins and the completions that go on.
 func (h *Harness) Close(ctx context.Context) error {

@@ -32,6 +32,8 @@ type Connection struct {
 	Learned func(connect.KeyForm, string)
 	// Session is the id of the chat that the requests are of; "" for none.
 	Session string
+	// Title is what X-Title calls the app; "" for Deshi. Headers win over it.
+	Title string
 	// Headers are added to each request. ${NAME} stands for a variable of
 	// Env, and an empty value removes a header. ${DESHI_SESSION} is Session,
 	// whatever Env says, and a header with it is left out if there is none.
@@ -103,7 +105,7 @@ var variable = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 func (c *Connection) header(base http.Header) (http.Header, error) {
 	h := base.Clone()
 	h.Set("User-Agent", "deshi")
-	h.Set("X-Title", "Deshi")
+	h.Set("X-Title", cmp.Or(c.Title, "Deshi"))
 	// Compressed, a reply could sit in a buffer and look like silence.
 	h.Set("Accept-Encoding", "identity")
 	switch {
