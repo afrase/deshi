@@ -57,4 +57,6 @@ const ShrinkByModel = engine.ShrinkByModel
 // PruneContextTool gives a host a tool to offer from ToolServer.Tools when
 // the user allows it. Deshi handles the call on the calling session, without
 // calling ToolServer.Call. A server that merely uses its name can't prune.
+// While the host offers this tool, Deshi tells the model when context use
+// reaches 70%, 85% and 95% of the automatic compaction threshold.
 func PruneContextTool() Tool { return engine.PruneContextTool() }

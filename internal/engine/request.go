@@ -93,10 +93,18 @@ func (s *Session) send() {
 	if !s.take() {
 		return
 	}
-	if t.summary == nil && t.trial == nil &&
-		(t.full || isFull(view.Tokens(s.records), t.plan.Options.Window)) && s.mayCompact(s.records, false) {
-		t.compactions++
-		t.summary = &summary{by: log.CompactByHarness}
+	if t.summary == nil && t.trial == nil {
+		window := t.plan.Options.Window
+		tokens := view.Tokens(s.records)
+		if t.full || isFull(tokens, window) {
+			if s.mayCompact(s.records, false) {
+				t.compactions++
+				t.summary = &summary{by: log.CompactByHarness}
+			}
+		} else if err := s.tellContext(tokens, window); err != nil {
+			s.halt(log.EndFailed, notWritten(err))
+			return
+		}
 	}
 	why, noCalls := log.ForTurn, false
 	more := t.plan.LeftOut(t.trial)

@@ -126,3 +126,61 @@ func (s *Session) candidates(all []view.Candidate) string {
 	}
 	return b.String()
 }
+
+// canPrune checks the same offers as the server notes. A tool with the
+// same name from another server doesn't grant permission.
+func (s *Session) canPrune() bool {
+	for _, o := range s.offers {
+		if o.listed && slices.ContainsFunc(o.tools, func(t Tool) bool { return t.prune }) {
+			return true
+		}
+	}
+	return false
+}
+
+// tellContext records only the highest threshold reached by this request.
+func (s *Session) tellContext(tokens, window int64) error {
+	limit := view.CompactAt(window)
+	level := contextLevel(tokens, limit)
+	if level == 0 || !s.canPrune() || level <= lastContextLevel(s.records) {
+		return nil
+	}
+	text := fmt.Sprintf("About %d of %d context tokens used. Automatic compaction starts above %d tokens.", tokens, window, limit)
+	if level == 95 {
+		text += " Automatic compaction is near."
+	}
+	if level >= 85 {
+		text += " Consider using prune_context to omit old tool outputs you no longer need."
+	}
+	return s.add(log.Input{
+		Steered: true,
+		Notes:   []string{view.Tag("context-usage", nil, text)},
+		Told:    &log.Told{ContextPercent: level},
+	})
+}
+
+func contextLevel(tokens, limit int64) int {
+	if limit > 0 {
+		for _, level := range []int{95, 85, 70} {
+			if tokens*100 >= limit*int64(level) {
+				return level
+			}
+		}
+	}
+	return 0
+}
+
+// Follow rewinds and don't repeat a warning on retries or after reopening.
+func lastContextLevel(records []log.Record) int {
+	for _, r := range slices.Backward(view.Path(records)) {
+		switch b := r.Body.(type) {
+		case log.Input:
+			if b.Told != nil && b.Told.ContextPercent != 0 {
+				return b.Told.ContextPercent
+			}
+		case log.Compact, log.Shrink:
+			return 0
+		}
+	}
+	return 0
+}

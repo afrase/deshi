@@ -226,6 +226,9 @@ func again(now []log.Input, known []string, limit, images int) (told, text strin
 // skills, which are told anew, and the text of a skill, which is so long that it would
 // push out the others. The first ones are the lists, and that text is the last.
 func withoutLists(in log.Input) []string {
+	if in.Told != nil && in.Told.ContextPercent != 0 {
+		return nil // A context estimate stands alone and expires on compaction.
+	}
 	notes := in.Notes
 	if in.Told != nil && in.Told.Servers != nil {
 		notes = notes[1:]

@@ -267,8 +267,15 @@ It does not enable the tool or change an existing chat's prompt.
 
 To opt in, return `deshi.PruneContextTool()` from a host's
 [`ToolServer.Tools`](#provide-tools). Deshi handles this tool itself.
-Omit it to disable further calls, including in an open chat. This does
-not restore outputs omitted earlier.
+Omit it to disable further calls and context warnings, including in an
+open chat. This does not restore outputs omitted earlier.
+
+While the host offers the tool and the model's context window is known,
+Deshi checks estimated usage before each regular request, even within a
+turn. At 70%, 85% and 95% of the automatic compaction threshold, Deshi
+adds a `<context-usage>` note for the model. If usage crosses several
+thresholds at once, only the highest applies. The model decides whether
+to prune. Automatic compaction still applies.
 
 The model calls `prune_context` with `{}` to list the oldest 100 eligible
 results and see how many remain. It can select up to 100 distinct IDs per
