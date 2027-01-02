@@ -86,7 +86,7 @@ func addConnection(ctx context.Context, args []string, std streams) error {
 	}
 	models, err := harness.Refresh(ctx, c.Name)
 	if err != nil {
-		return fmt.Errorf("the connection %s is saved, but %s gave no list of models: %w", c.Name, c.Address(), err)
+		return fmt.Errorf("the connection %s is saved, but deshi could not refresh the model list from %s: %w", c.Name, c.Address(), err)
 	}
 	count := "1 model"
 	if len(models) != 1 {

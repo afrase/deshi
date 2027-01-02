@@ -22,6 +22,8 @@ var errNone = errors.New("no such key")
 type memory struct {
 	keys map[string]string
 	fail error
+
+	fresh int // how often a key was read again
 }
 
 func (m *memory) Get(_ context.Context, name string) ([]byte, error) {
@@ -30,6 +32,18 @@ func (m *memory) Get(_ context.Context, name string) ([]byte, error) {
 		return nil, errNone
 	}
 	return []byte(key), m.fail
+}
+
+func (m *memory) Known(name string) []byte {
+	if key, ok := m.keys[name]; ok {
+		return []byte(key)
+	}
+	return nil
+}
+
+func (m *memory) Fresh(ctx context.Context, name string) ([]byte, error) {
+	m.fresh++
+	return m.Get(ctx, name)
 }
 
 func (m *memory) Set(_ context.Context, name string, key []byte) error {
@@ -97,6 +111,7 @@ func TestSaveAndList(t *testing.T) {
 	all, err := New(s.home, nil).List()
 	must(t, err)
 	for i := range all {
+		all[i].rev = "" // it is random
 		for api, extra := range all[i].Extra {
 			all[i].Extra[api], err = marshal(extra)
 			must(t, err)

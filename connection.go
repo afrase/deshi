@@ -90,16 +90,27 @@ func (h *Harness) Models(connection string) ([]Model, error) {
 	return h.core.Models(connection)
 }
 
-// Refresh asks the server of a connection for its models and keeps the list, in
-// place of all that was learned of the server before. An error of the server is
-// an *Error. That there is a list doesn't say that the key is right: some
-// servers show theirs to anybody.
+// Refresh asks the server for its models. On success it replaces the saved
+// list and clears what the harness learned from refusals. Server errors have
+// type *Error. Some servers list models even without a valid key.
+//
+// If the connection has a saved list of usable models for this address,
+// Refresh rejects a list with none. It also rejects incomplete replies that
+// would lose saved models or details. In these cases Refresh returns nil and
+// an *Error of KindBroken. The harness keeps the list and what it learned
+// from refusals. Call Models to read the saved list.
+//
+// Refresh compares lists only for the same credential revision. SaveConnection
+// changes the revision when KeyEnv or Headers changes. While KeyEnv supplies
+// the key, neither SetKey nor a change to the variable's value affects the
+// revision. Otherwise SetKey treats a stored key as new unless it matches
+// the cached key. Older versions do not track revisions.
 //
 // The list is asked for as clients of OpenAI's APIs do it and, if that gives
 // none or leaves something out, as those of Anthropic's do. What is still missing
 // is looked for in /v1/model/info and /model_group/info, where LiteLLM's proxy
 // has it. That takes a few seconds at most, and the longest reply is then no more
-// than a quarter of the window. If nothing comes of it the list stands as it is.
+// than a quarter of the window. Servers can omit both endpoints.
 //
 // With Config.Catalog the public list is fetched beside it, if the copy is over a
 // day old, and not again for some minutes if that fails. Refresh never fails for it,

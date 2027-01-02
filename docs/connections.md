@@ -82,8 +82,24 @@ For missing window sizes or effort levels, deshi checks `/v1/model/info`
 and `/model_group/info` with the same key. LiteLLM proxies can supply
 these details. Servers can omit both endpoints.
 
-If the server returns no list, deshi reports the error but keeps the
-connection. You can still specify a model ID from your provider.
+If a refresh fails, deshi reports the error but keeps the connection.
+You can still specify a model ID from your provider.
+
+If the server lists no usable chat models, deshi keeps the previous
+usable list for this connection and address. It also keeps that list
+when it detects an incomplete reply that would remove models or known
+details. A complete list can contain fewer models. Run `deshi models`
+to see the saved list.
+
+To reuse the stored key, press Enter at the empty key prompt. If you
+retype it, deshi treats it as new unless it already has a copy in memory.
+After a new key or a change to `--key-env`, deshi can save an empty or
+partial list.
+
+While `--key-env` supplies the key, updating the stored key does not reset
+the [refresh checks](library.md#models-and-catalog). Changing only the
+variable's value or signing in to ChatGPT again also leaves them in place.
+Deshi may miss credential changes that older versions make.
 
 ## Choose an API
 
@@ -210,8 +226,8 @@ deshi omits one field at a time until the request works. If the error
 mentions an unknown field, deshi remembers the last one it omitted for
 that model. Otherwise it forgets the result when the program ends.
 
-Refreshing the connection's model list with `deshi connect add` clears
-what deshi remembers.
+`deshi connect add` clears what deshi remembers about refusals only
+when the model list refresh succeeds.
 
 ## Request headers
 

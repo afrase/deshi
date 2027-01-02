@@ -136,11 +136,22 @@ func (h *Harness) Refresh(ctx context.Context, connection string) ([]Model, erro
 		listed.Key = connect.KeyHeader
 	}
 	if err := h.connections.SaveListing(c, listed); err != nil {
-		return nil, err
+		if loss, ok := errors.AsType[connect.LossError](err); ok {
+			err = &api.Error{Kind: api.Broken, Message: lossWords[loss]}
+		}
+		return nil, public(err)
 	}
 	h.refused.forget(c)
 	settle()
 	return h.models(c)
+}
+
+// lossWords explains why deshi kept the previous list. Quoting a refusal
+// for extra details could imply that the server refused the list itself.
+var lossWords = map[connect.LossError]string{
+	connect.ErrLostAll:     "the server listed no usable models. deshi kept the previous list",
+	connect.ErrLostModels:  "the model list was incomplete. deshi kept the previous list",
+	connect.ErrLostDetails: "some model details were missing. deshi kept the previous list",
 }
 
 // public gives an error of a server its public type.
